@@ -242,7 +242,6 @@ def blade(g, base, delta, width, color, arch=.03, broad=False):
             g.face((root, shoulder, mid+sign*side*width), color)
 
 
-GRASS = list(map(tint, ("657d38","809645","9ca850","527947","49663a","b2a766","91a658")))
 FERN = list(map(tint, ("517e51","739b54","8ea657","648b46","488368")))
 
 
@@ -310,17 +309,6 @@ def flowers(kind):
                   R.choice(FERN), .019)
         blossom(g, top, R.uniform(.035,.053), (.48*m.cos(a),.65*m.sin(a)-.34,.78), 5+kind)
     return g
-
-
-def ivy():
-    g = Mesh(2)
-    for i in range(6):
-        a = i*2.39
-        root = V((.038*m.cos(a),.038*m.sin(a),.038*i))
-        delta = V((.09*m.cos(a),.09*m.sin(a),-.09))
-        blade(g, root, delta, .047, R.choice(FERN), .025, True)
-    return g
-
 
 
 POOL = (1.72, 4.16, .18)

@@ -28,7 +28,7 @@ function shaft(foot, top, radius, gain, weather) {
   const a = new THREE.Vector3(...foot), b = new THREE.Vector3(...top);
   const axis = b.clone().sub(a), length = axis.length();
   const material = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    transparent: true, depthWrite: false,
     uniforms: { radius: {value: radius}, lengthM: {value: length}, gain: {value: gain}, weather },
     vertexShader: `
       varying vec3 surface, eye;
@@ -89,6 +89,8 @@ function canopyLighting(mat, atlas, clock, weather, isGround) {
           float lightLevel=dot(baked,vec3(.22,.66,.12));
           vec3 transmitted=diffuseColor.rgb*(.08+1.8*lightLevel)+baked*.20;
           outgoingLight=outgoingLight*cloud*.56+transmitted*min(1.,source*8.);
+          float air=1.-exp(-.0016*length(cameraPosition-meadow));
+          outgoingLight=mix(outgoingLight,vec3(.18,.26,.34),air);
         `}
         #include <opaque_fragment>`);
   };
@@ -252,7 +254,7 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
     clock.value = rain.material.uniforms.time.value = t;
     weather.value = rain.material.uniforms.amount.value = amount;
     rain.visible = amount > .001;
-    sky?.color.copy(CLEAR).lerp(OVERCAST, amount * .79);
+    sky?.color.copy(CLEAR).lerp(OVERCAST, amount * .79).multiplyScalar(.79);
     beams.forEach(beam => { beam.visible = amount < .999; });
     for (const {lamp,power} of patches) lamp.intensity = power*(1-amount);
     sun.intensity = THREE.MathUtils.lerp(.48, .24, amount);
