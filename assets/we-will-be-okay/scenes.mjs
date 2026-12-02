@@ -3,6 +3,8 @@ import * as THREE from './vendor/three.module.min.mjs';
 // Extra pieces for the re-edit's 3D shots, layered on the Blender sets by tokyo.mjs:
 //   carriage (0:40)  the last carriage at Tabata, seen from behind the wet fence across the tracks
 //   vending  (3:46)  a half-flooded vending machine at street level, a wake passing through its reflection
+//   tokyoHigh (2:19) a lit train on a viaduct, measuring the blocks between two overpasses
+//   tabataMorning (5:04) the dawn train, seen only as window light travelling over the wet paving
 // Each shot can move the train (train), add meshes and set them up before the render (before), and draw
 // 2D on top of the frame with the 3D camera's projection (after).
 const W = 1280;
@@ -160,6 +162,61 @@ function floodWater(mirror) {
   return { material, uniforms };
 }
 
+function lightTexture() {
+  const c = canvas(64, 64);
+  const pen = c.getContext('2d');
+  const g = pen.createRadialGradient(32, 32, 4, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,226,170,1)');
+  g.addColorStop(.6, 'rgba(255,214,150,.55)');
+  g.addColorStop(1, 'rgba(255,214,150,0)');
+  pen.fillStyle = g;
+  pen.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+// A short commuter train on a viaduct with an overpass at each end; the cars hide while under an overpass.
+const ROUTE = { from: V(-112, 62, 0), dir: new THREE.Vector3(.93, 0, .37).normalize(), deck: 12, bridges: [-182, 182] };
+function rulerTrain() {
+  const group = new THREE.Group();
+  const concrete = new THREE.MeshStandardMaterial({ color: '#4c5456', roughness: .95 });
+  const body = new THREE.MeshStandardMaterial({ color: '#2e3f3c', roughness: .6 });
+  const lit = new THREE.MeshStandardMaterial({ color: '#ffe2a8', emissive: '#ffcf86', emissiveIntensity: 2.6 });
+  const at = s => ROUTE.from.clone().addScaledVector(ROUTE.dir, s);
+  const turn = Math.atan2(-ROUTE.dir.z, ROUTE.dir.x);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(640, 1.4, 5), concrete);
+  deck.position.copy(at(0)).setY(ROUTE.deck - .7);
+  deck.rotation.y = turn;
+  group.add(deck);
+  for (const s of ROUTE.bridges) {
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(14, 2, 60), concrete);
+    bridge.position.copy(at(s)).setY(ROUTE.deck + 7);
+    bridge.rotation.y = turn;
+    group.add(bridge);
+  }
+  const cars = Array.from({ length: 5 }, () => {
+    const car = new THREE.Group();
+    const shell = new THREE.Mesh(new THREE.BoxGeometry(19.4, 3.4, 3.1), body);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(18.6, .3, 1.9), lit);
+    strip.position.y = 1.85;
+    car.add(shell, strip);
+    car.rotation.y = turn;
+    group.add(car);
+    return car;
+  });
+  return {
+    group,
+    cars,
+    // front: distance of the train's nose along the route; cars under an overpass or beyond it are hidden.
+    place(front) {
+      cars.forEach((car, i) => {
+        const s = front - 10 - i * 20;
+        car.position.copy(at(s)).setY(ROUTE.deck + 1.7);
+        car.visible = s > ROUTE.bridges[0] + 6 && s + 9.7 < ROUTE.bridges[1] - 5;
+      });
+    },
+  };
+}
+
 export function createScenes({ renderer, scene, camera }) {
   const group = new THREE.Group();
   group.visible = false;
@@ -212,7 +269,57 @@ export function createScenes({ renderer, scene, camera }) {
     water.visible = true;
   }
 
+  // ---- Tokyo overhead: the train as a ruler ----
+  const ruler = rulerTrain();
+  group.add(ruler.group);
+
+  // ---- Tabata dawn: window light from a train below the crest ----
+  const patchTexture = lightTexture();
+  const patchMaterial = new THREE.MeshBasicMaterial({ map: patchTexture, color: '#ffd9a0', transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
+  const patchGeometry = new THREE.PlaneGeometry(2.2, 1.15);
+  const patches = new THREE.Group();
+  const windows = [];
+  for (let car = 0; car < 3; car++) for (let k = 0; k < 6; k++) windows.push(-3.85 + 1.54 * k + 10 * car);
+  windows.forEach(() => patches.add(new THREE.Mesh(patchGeometry, patchMaterial)));
+  group.add(patches);
+  let paving = null; // ground height along the strip beside the tracks, sampled once
+
   const shots = {
+    tokyoHigh: {
+      before(frame) {
+        // The nose comes out from under the first overpass at 1.8 s and goes under the second just before the cut.
+        ruler.place(ROUTE.bridges[0] + 26 * (frame.local - 1.8));
+      },
+      after(pen) {
+        // A soft halo so the lit train reads from this height and pulls the eye along the blocks.
+        pen.save();
+        pen.globalCompositeOperation = 'lighter';
+        for (const car of ruler.cars) {
+          if (!car.visible) continue;
+          const [x, y] = project(car.position);
+          const halo = pen.createRadialGradient(x, y, 0, x, y, 26);
+          halo.addColorStop(0, 'rgba(255,214,150,.5)');
+          halo.addColorStop(1, 'rgba(255,214,150,0)');
+          pen.fillStyle = halo;
+          pen.fillRect(x - 26, y - 26, 52, 52);
+        }
+        pen.restore();
+      },
+    },
+    tabataMorning: {
+      hideTrain: true,
+      before(frame, model) {
+        // On the wet path, which climbs 0.1176 m per metre from 0.3 m at y -12 (Floor . paint in the GLB).
+        const offset = -36 + 96 * clamp((frame.local - 3) / 5.6);
+        patches.children.forEach((patch, i) => {
+          const y = windows[i] + offset;
+          patch.visible = y > -12 && y < 39;
+          patch.position.copy(V(-.35, y, .3 + (y + 12) * .1176 + .03));
+          patch.rotation.set(-Math.PI / 2 + Math.atan(.1176), 0, 0);
+        });
+      },
+      after() {},
+    },
     carriage: {
       // Train offset along the track (metres toward +y): enters from the right at 3 s, last carriage clears by 11 s.
       train: local => -46.3 + 50.6 * clamp((local - 2.6) / 8.6),
@@ -260,6 +367,8 @@ export function createScenes({ renderer, scene, camera }) {
       const shot = shots[name];
       group.visible = !!shot;
       vend.visible = name === 'vending';
+      ruler.group.visible = name === 'tokyoHigh';
+      patches.visible = name === 'tabataMorning';
       return shot;
     },
     hide() {
@@ -267,6 +376,7 @@ export function createScenes({ renderer, scene, camera }) {
     },
     dispose() {
       mirror.dispose();
+      patchTexture.dispose();
       machine.userData.dispose();
       group.traverse(obj => {
         if (!obj.isMesh) return;

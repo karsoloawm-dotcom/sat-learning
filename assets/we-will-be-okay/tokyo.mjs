@@ -61,9 +61,21 @@ const SHOTS = {
     set: 'tabata', start: [4.3, -16.9, 1.0], end: [4.25, -16.8, 1.0],
     from: [3.2, -14.2, .7], to: [3.2, -14.2, .7], fov: 40, mist: .012, light: .32,
   },
+  roofWide: {
+    set: 'rooftop', start: [4.6, -6.2, 27.9], end: [4.15, -4.6, 27.55],
+    from: [-.5, 7, 24.5], to: [-.3, 8.6, 24.5], fov: 52, mist: .0105, light: .1,
+    shadow: [0, 2, 24, 24], direction: [-26, -9, 33],
+  },
+  // Tracks along the rail toward the gate and stops where the storm's bead shot picks up.
+  fencePush: {
+    set: 'rooftop', start: [-1.95, -4.6, 25.25], end: [-1.2, .6, 25.1], noActor: true,
+    from: [-.7, 9.76, 25.45], to: [.25, 9.76, 25.55], fov: 42, mist: .0105, light: .1,
+    shadow: [0, 2, 24, 24], direction: [-26, -9, 33],
+  },
+  // Locked: the dawn train shows only as light travelling over the wet paving (scenes.mjs).
   tabataMorning: {
-    set: 'tabata', start: [-2.3, 15.3, 6.23], end: [1.1, 22.4, 7.4],
-    from: [-16, 43.2, 2.7], to: [-22, 44, 1.6], fov: 48, mist: .011, light: .96,
+    set: 'tabata', start: [-2.3, 15.3, 6.23], end: [-2.3, 15.3, 6.23],
+    from: [-16, 43.2, 2.7], to: [-16, 43.2, 2.7], fov: 48, mist: .011, light: .96,
   },
 };
 
@@ -370,8 +382,11 @@ export function createTokyoRenderer(redraw) {
       sun.intensity = mix(.90, 4.25, shot.light) * (1 + frame.pulse*.06);
       model.water.time.value = frame.reduced ? 0 : frame.time;
       model.water.sun.value = shot.light;
-      if (model.train) model.train.position.z = extra?.train ? -extra.train(frame.local) : 38 - 81*p;
-      actor.visible = shot.set === 'rooftop' && shot.light < .5;
+      if (model.train) {
+        model.train.position.z = extra?.train ? -extra.train(frame.local) : 38 - 81*p;
+        model.train.visible = !extra?.hideTrain;
+      }
+      actor.visible = shot.set === 'rooftop' && shot.light < .5 && !shot.noActor;
       if (actor.visible) actor.position.copy(V(.78 + .25*p, 8.6 + 2.5*p, 24.03));
       extra?.before(frame, model);
       renderer.render(scene, camera);

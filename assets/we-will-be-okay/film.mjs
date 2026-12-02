@@ -1,6 +1,6 @@
 import { drawCity } from "./city.mjs";
 import { drawFlight } from "./flight.mjs";
-import { clamp, drawGlass, drawShelter, drawSignal, drawSky, smooth } from "./graphics.mjs";
+import { clamp, drawCanopy, drawGlass, drawShelter, drawSignal, drawSky, smooth } from "./graphics.mjs";
 
 const WIDTH = 1280;
 const HEIGHT = 720;
@@ -8,7 +8,7 @@ const END = 336.104082;
 const BEAT = .46875;
 const RETURN = 211.387;
 const TAU = Math.PI * 2;
-const RENDERERS = { city: drawCity, flight: drawFlight, glass: drawGlass, sky: drawSky, shelter: drawShelter, signal: drawSignal };
+const RENDERERS = { canopy: drawCanopy, city: drawCity, flight: drawFlight, glass: drawGlass, sky: drawSky, shelter: drawShelter, signal: drawSignal };
 
 export const CHAPTERS = [
   { time: 0, title: "Rain over the lines" },
@@ -20,56 +20,52 @@ export const CHAPTERS = [
 
 // The instrumental entrance, bridge, and final lift use measured track onsets.
 // Other cuts follow the vocal phrases and the subdivision of the returning beat.
+// [start, renderer, mode, transition into the shot, 3D location, 2D framing {x, y, s}]
+// The re-edit (see the repetition audit): fewer weather charts and glass beads, each umbrella beat once, off-centre
+// 2D framing, one shutter and one aperture, and shot lengths that vary after the storm (18.75, 3.75, 7.5, 3.75, 15...).
 const SHOTS = [
   [0, "glass", "title"],
   [12.4, "city", "night", "dissolve"],
   [22.7, "shelter", "crossing", "shutter"],
-  [32.6, "glass", "rush"],
-  [40.3, "city", "approach", "shutter", "carriage"],
+  [32.6, "city", "approach", "dissolve", "tabataRain"],
+  [40.3, "city", "approach", null, "carriage"],
   [53.734, "city", "rooftop", "aperture", "roofRain"],
-  [62.78, "shelter", "empty", "dissolve"],
+  [62.78, "shelter", "empty", "dissolve", null, { x: 120, s: 1.2 }],
   [72.15, "flight", "fold", "dissolve"],
-  [83.42, "sky", "isobars"],
+  [83.42, "sky", "isobars", null, null, { x: 120, y: -40, s: 1.2 }],
   [91.402, "flight", "rise", "line"],
-  [95.15, "glass", "reverse"],
-  [98.9, "city", "approach", "shutter"],
-  [102.65, "sky", "sun", "aperture"],
-  [106.4, "flight", "rise"],
-  [110.15, "sky", "sun"],
-  [114.239, "signal", "pulse", "dissolve"],
+  [95.15, "city", "approach"],
+  [102.65, "sky", "sun", "dissolve"],
+  [114.239, "signal", "pulse", "dissolve", null, { x: -120, s: 1.2 }],
   [117.62, "glass", "still", "dissolve"],
-  [121.372, "sky", "break", "aperture"],
-  [128.87, "flight", "flight", "dissolve"],
-  [139.18, "sky", "return", "line"],
-  [147.62, "city", "flood", "shutter", "tokyoHigh"],
-  [155.12, "flight", "flight"],
-  [162.62, "sky", "isobars", "dissolve"],
-  [170.12, "shelter", "close", "line"],
-  [177.62, "city", "flood", "shutter"],
-  [185.12, "flight", "rise"],
-  [192.62, "sky", "radar"],
+  [121.372, "sky", "break", "line", null, { x: -110, s: 1.18 }],
+  [128.87, "flight", "flight", "dissolve", null, { x: -120, y: 60, s: 1.2 }],
+  [139.18, "city", "flood", "dissolve", "tokyoHigh"],
+  [155.12, "canopy", "shadow", "dissolve"],
+  [166.37, "shelter", "close", "dissolve"],
+  [177.62, "city", "flood", null, null, { y: 60, s: 1.18 }],
+  [185.12, "city", "rooftop", null, "roofWide"],
+  [192.62, "sky", "radar", null, null, { x: -110, y: 40, s: 1.2 }],
   [196.744, "signal", "pulse", "dissolve"],
-  [202.949, "shelter", "empty", "dissolve"],
+  [202.949, "city", "rooftop", "dissolve", "fencePush"],
   // storm.mjs: the bead under the rail, the drop into the puddle on the return, the tilt up to the gate.
-  [207.637, "sky", "ascension", "dissolve", "storm"],
+  [207.637, "sky", "ascension", null, "storm"],
   [226.387, "city", "flood", null, "vending"],
-  [230.137, "shelter", "close", "shutter"],
-  [233.887, "city", "flood"],
-  [241.387, "sky", "return", "aperture"],
-  [248.887, "flight", "flight", null, "tokyoLow"],
-  [256.387, "city", "approach", "shutter"],
-  [263.887, "shelter", "return", "dissolve"],
-  [271.387, "sky", "sun", "line"],
-  [278.887, "city", "flood"],
-  [286.387, "flight", "release", "dissolve"],
+  [230.137, "city", "flood", "dissolve", null, { y: -60, s: 1.18 }],
+  [237.637, "sky", "return", null, null, { x: 120, y: 30, s: 1.2 }],
+  [241.387, "city", "flood", "dissolve", "tokyoLow"],
+  [256.387, "city", "approach", "pass"],
+  [263.887, "shelter", "offer", "dissolve"],
+  [275.137, "flight", "release", "dissolve", null, { x: 110, y: -40, s: 1.18 }],
+  [284.512, "city", "rooftop", "dissolve", "roofLight"],
   [291.082, "sky", "break", "line"],
   [292.947, "signal", "pulse"],
-  [295.93, "shelter", "return", "aperture"],
-  [299.852, "city", "dawn", "shutter"],
+  [295.93, "shelter", "take"],
+  [299.852, "city", "dawn"],
   [302.657, "flight", "release"],
-  [303.602, "sky", "return"],
+  [303.602, "shelter", "crossing"], // a one-second callback to the overhead umbrellas
   [304.649, "city", "dawn", "dissolve", "tabataMorning"],
-  [318.11, "flight", "release", "dissolve"],
+  [318.11, "flight", "release", "dissolve", null, { x: -110, s: 1.18 }],
   [325.07, "signal", "final", "dissolve"],
 ];
 
@@ -117,7 +113,7 @@ function energyAt(time) {
 }
 
 function drawShot(ctx, index, time, reduced, drawLocation) {
-  const [start, renderer, mode, , location] = SHOTS[index];
+  const [start, renderer, mode, , location, framing] = SHOTS[index];
   const end = SHOTS[index + 1]?.[0] ?? END;
   const energy = energyAt(time);
   const beats = (time - RETURN) / BEAT;
@@ -127,7 +123,15 @@ function drawShot(ctx, index, time, reduced, drawLocation) {
   ctx.save();
   try {
     const frame = { time, local, progress: clamp(local / (end - start)), pulse, mode, reduced, energy };
-    if (!location || !drawLocation(ctx, { ...frame, mode: location })) RENDERERS[renderer](ctx, frame);
+    if (!location || !drawLocation(ctx, { ...frame, mode: location })) {
+      // Off-centre framing: the 2D renderers compose on the centre, so push the picture over and scale it to cover.
+      if (framing) {
+        ctx.translate(WIDTH / 2 + (framing.x || 0), HEIGHT / 2 + (framing.y || 0));
+        ctx.scale(framing.s, framing.s);
+        ctx.translate(-WIDTH / 2, -HEIGHT / 2);
+      }
+      RENDERERS[renderer](ctx, frame);
+    }
   } finally {
     ctx.restore();
   }
@@ -135,8 +139,14 @@ function drawShot(ctx, index, time, reduced, drawLocation) {
 
 function blend(ctx, previous, style, progress, reduced) {
   ctx.save();
+  const passing = style === "pass" && !reduced;
+  const front = -300 + (WIDTH + 600) * progress; // the trailing edge of a dark building passing close to the lens
   if (style === "dissolve" || reduced) {
     ctx.globalAlpha = 1 - progress;
+  } else if (passing) {
+    ctx.beginPath();
+    ctx.rect(front, 0, WIDTH, HEIGHT);
+    ctx.clip();
   } else if (style === "aperture") {
     const radius = progress * 1480;
     ctx.beginPath();
@@ -156,6 +166,16 @@ function blend(ctx, previous, style, progress, reduced) {
   }
   ctx.drawImage(previous, 0, 0, WIDTH, HEIGHT);
   ctx.restore();
+  if (passing) {
+    // The building itself: a dark wall with a few unlit windows, wider than the frame is tall.
+    ctx.save();
+    ctx.fillStyle = "#070b13";
+    ctx.fillRect(front - 340, 0, 340, HEIGHT);
+    ctx.fillStyle = "#121a28";
+    for (let row = 0; row < 7; row++) for (let col = 0; col < 3; col++) ctx.fillRect(front - 310 + col * 104, 40 + row * 98, 62, 54);
+    ctx.restore();
+    return;
+  }
   if (reduced || style === "dissolve" || progress < .011 || progress > .987) return;
   ctx.save();
   ctx.strokeStyle = style === "line" ? "#eea476" : "#e0eae0";
@@ -208,7 +228,7 @@ export function createFilm(canvas, { use3D = true } = {}) {
     lastTime = time;
     const index = shotIndex(time);
     const [start, , , transition] = SHOTS[index];
-    const duration = transition === "dissolve" || motion.matches ? 1.18 : transition === "aperture" ? .94 : .59;
+    const duration = transition === "dissolve" || motion.matches ? 1.18 : transition === "pass" ? 1.3 : transition === "aperture" ? .94 : .59;
     const progress = clamp((time - start) / duration);
     ctx.save();
     try {

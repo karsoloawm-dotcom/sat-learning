@@ -392,8 +392,10 @@ function figure(g, x, y, feet, lean = 0) {
 }
 
 export function drawShelter(g, f) {
-  const closing = f.mode === "close" || f.mode === "return";
-  const warm = f.mode === "return";
+  // offer (4:24) and take (4:56) are the two halves of the umbrella exchange.
+  const exchange = f.mode === "offer" || f.mode === "take";
+  const closing = f.mode === "close" || f.mode === "return" || exchange;
+  const warm = f.mode === "return" || exchange;
   const overhead = f.mode === "crossing";
   const lonely = f.mode === "empty";
   const p = smooth(0, 1, f.progress);
@@ -448,11 +450,19 @@ export function drawShelter(g, f) {
   }
 
   const swing = f.reduced ? 0 : Math.sin(time * 2.1) * 4;
-  const shelters = lonely
+  const shelters = exchange
+    ? [[center - 84, y + 14, 0, "blue", 0], [center + 96, y - 16, 0, "blue", 0]] // the shorter one left, the taller one right
+    : lonely
     ? [[center - 82, y + 21, 104, "blue", -.12]]
     : [[center - move, y + swing, closing ? 133 : 108, "blue", -.13], [center + move, y - swing - (overhead ? 79 : 20), closing ? 108 : 98, "warm", .12]];
   const shared = [center, y - 33, 149, "warm", swing * .022];
-  const canopies = warm ? [shared] : shelters;
+  const offer = f.mode === "offer";
+  // Offer: the umbrella travels from over the taller figure to over the gap and waits there.
+  // Take: the other hand takes the handle, then a tilt sends water off the right edge.
+  const reach = offer ? smooth(.03, .2, f.progress) : 1;
+  const tilt = offer ? 0 : smooth(.42, .66, f.progress) * .26;
+  const held = [mix(center + 96, center - 8, reach), y - 54, 130, "warm", -.08 * reach + tilt];
+  const canopies = exchange ? [held] : warm ? [shared] : shelters;
   for (const [x, y, width, color, angle] of canopies) {
     if (overhead) {
       for (let i = 0; i < 10; i++) {
@@ -500,10 +510,12 @@ export function drawShelter(g, f) {
     }
     for (const [x, y, width, color, angle] of canopies) {
       umbrella(g, x, y - width * .02, width, color, angle + swing * .009);
+      if (exchange) continue;
       g.fillStyle = "#e9c6a6";
       ell(g, x + (color === "warm" ? 9 : -5), y + 29, 4, 4);
       g.fill();
     }
+    if (exchange) exchangeDetails(g, f, held, shelters, swing, offer, time);
   }
   if (lonely || f.mode === "close") {
     g.globalAlpha = lonely ? .6 : .7 * (1 - p);
@@ -511,6 +523,189 @@ export function drawShelter(g, f) {
     g.globalAlpha = 1;
   }
   rain(g, f, warm ? .51 : .88);
+}
+
+function exchangeDetails(g, f, [cx, cy, width, , angle], [[lx, ly], [rx, ry]], swing, offer, time) {
+  const a = angle + swing * .009;
+  const top = cy - width * .02;
+  const grip = [cx - Math.sin(a) * width * .64, top + Math.cos(a) * width * .64];
+  const arm = (x0, y0, x1, y1, k) => {
+    g.strokeStyle = "#0c1526";
+    g.lineWidth = 8;
+    g.lineCap = "round";
+    g.beginPath();
+    g.moveTo(x0, y0);
+    g.quadraticCurveTo((x0 + x1) / 2, Math.max(y0, y1) + 14, mix(x0, x1, k), mix(y0, y1, k));
+    g.stroke();
+    g.fillStyle = "#e9c6a6";
+    ell(g, mix(x0, x1, k), mix(y0, y1, k), 4.5, 4.5);
+    g.fill();
+  };
+  arm(rx - 12, ry + 26, grip[0], grip[1], 1);
+  if (offer) {
+    // The taller figure's far shoulder is out in the rain: drops break on it.
+    g.strokeStyle = "rgba(226,244,248,.7)";
+    g.lineWidth = 1.2;
+    for (let i = 0; i < 5; i++) {
+      const life = fract(time * 1.7 + i * .23);
+      const x = rx + 10 + i * 4, y = ry + 18 - i * 2;
+      g.globalAlpha = 1 - life;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + 6 + life * 6, y - 4 - life * 5);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    return;
+  }
+  // Take: the other hand rises to the handle and takes the weight.
+  const k = smooth(.1, .36, f.progress);
+  arm(lx + 10, ly + 26, grip[0] - 6, grip[1] + 4, k);
+  // Water runs off the lowered edge onto the first person's shoe.
+  const flow = smooth(.5, .64, f.progress);
+  if (flow <= 0) return;
+  const edge = [cx + Math.cos(a) * width, top + Math.sin(a) * width * .68 + 4];
+  const shoe = [rx + 14, 556];
+  g.fillStyle = "rgba(220,240,248,.8)";
+  for (let i = 0; i < 14; i++) {
+    const p = fract(time * 2.6 + i / 14);
+    const x = mix(edge[0], shoe[0], p * .7), y = edge[1] + p * p * (shoe[1] - edge[1]);
+    g.globalAlpha = flow * (1 - p * .4);
+    ell(g, x, y, 1.6, 3.2);
+    g.fill();
+  }
+  g.globalAlpha = flow * .8;
+  g.strokeStyle = "rgba(220,240,248,.8)";
+  g.lineWidth = 1.2;
+  for (let i = 0; i < 3; i++) {
+    const p = fract(time * 2.2 + i / 3);
+    g.beginPath();
+    g.ellipse(shoe[0], shoe[1], 4 + p * 16, 1 + p * 3, 0, Math.PI, TAU);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+
+// 2:35 A shadow gets there first: looking up through a translucent station canopy, the paper bird's angular shadow
+// races across the ribs, breaks over the open gap between two roofs and lands on a sleeve, which turns over as it leaves.
+export function drawCanopy(g, f) {
+  const time = f.time * (f.reduced ? .2 : 1);
+  const t = f.local;
+  fill(g, linear(g, 0, 0, W, H, [[0, "#8fb3c6"], [.5, "#dfe7df"], [1, "#f6dcb8"]]));
+  for (let i = 0; i < 7; i++) {
+    const p = particles[i + 200];
+    glow(g, fract(p.x + time * .006 * (1 + p.z)) * 1500 - 110, p.y * 520, 170 + p.z * 160, [[0, "#ffffffb0"], [.6, "#ffffff40"], [1, "#ffffff00"]]);
+  }
+  const gap = x => 452 - x * .16; // the open strip between the far roof and the near one
+  const far = pen => { pen.beginPath(); pen.moveTo(0, 0); pen.lineTo(W, 0); pen.lineTo(W, gap(W) - 26); pen.lineTo(0, gap(0) - 26); pen.closePath(); };
+  const near = pen => { pen.beginPath(); pen.moveTo(0, gap(0) + 26); pen.lineTo(W, gap(W) + 26); pen.lineTo(W, H); pen.lineTo(0, H); pen.closePath(); };
+  const roof = (shape, vx, vy, spacing, weight) => {
+    g.save();
+    shape(g);
+    g.clip();
+    g.fillStyle = "rgba(236,240,234,.38)";
+    g.fillRect(0, 0, W, H);
+    g.beginPath();
+    for (let i = -14; i <= 22; i++) { g.moveTo(vx, vy); g.lineTo(i * spacing, H + 60); }
+    g.strokeStyle = "#2a3946";
+    g.lineWidth = weight;
+    g.stroke();
+    g.beginPath();
+    for (let j = 0; j < 10; j++) { const yy = vy + (j + 1) * (j + 1) * 9 + j * 30; g.moveTo(0, yy + 40); g.lineTo(W, yy - 160); }
+    g.lineWidth = weight * .6;
+    g.stroke();
+    for (let i = 0; i < 40; i++) {
+      const p = particles[i + 120];
+      const x = p.x * W, y = fract(p.y + (i % 7 === 0 ? time * .05 : 0)) * H;
+      g.fillStyle = "rgba(255,255,255,.7)";
+      ell(g, x, y, 2 + p.z * 3, 2.6 + p.z * 4);
+      g.fill();
+    }
+    g.restore();
+  };
+  roof(far, 560, -620, 120, 5);
+  roof(near, 760, 210, 150, 9);
+  // The shadow races down-right from 3.4 s: it rides the far roof, vanishes over the gap, crosses the near roof.
+  const run = clamp((t - 3.4) / 2.6);
+  if (run > 0 && run < 1) {
+    const sx = mix(-180, 1180, run), sy = mix(60, 610, run);
+    g.save();
+    if (sy < gap(sx)) far(g); else near(g);
+    g.clip();
+    g.filter = "blur(2px)";
+    bird(g, sx, sy, 170 + 70 * run, time, "rgba(18,28,42,.62)");
+    g.filter = "none";
+    g.restore();
+  }
+  // The near roof's edge beam, close to the lens.
+  g.fillStyle = "#1c2833";
+  g.beginPath();
+  g.moveTo(0, gap(0) + 18); g.lineTo(W, gap(W) + 18); g.lineTo(W, gap(W) + 40); g.lineTo(0, gap(0) + 40);
+  g.closePath();
+  g.fill();
+  // A raised arm in the lower right; the shadow lands on the sleeve and the hand turns over as it leaves.
+  const turn = smooth(6.1, 7.0, t);
+  g.save();
+  g.translate(1010, 640);
+  g.rotate(-.5);
+  const sleeve = pen => { pen.beginPath(); pen.roundRect(-20, -62, 520, 124, 44); };
+  g.fillStyle = "#26344c";
+  sleeve(g);
+  g.fill();
+  g.fillStyle = "#33445f";
+  g.fillRect(40, -62, 8, 124);
+  g.fillStyle = "#1a2538";
+  g.beginPath();
+  g.roundRect(-34, -66, 36, 132, 14);
+  g.fill();
+  const face = Math.cos(turn * Math.PI); // back of the hand, edge-on, then the open palm
+  g.save();
+  g.translate(-110, 0);
+  g.scale(1, Math.max(.16, Math.abs(face)) * (face < 0 ? -1 : 1));
+  g.fillStyle = face > 0 ? "#cfa587" : "#efcdb0";
+  g.beginPath();
+  g.ellipse(0, 0, 84, 56, 0, 0, TAU);
+  g.fill();
+  g.beginPath();
+  g.ellipse(-8, -58, 40, 18, -.5, 0, TAU);
+  g.fill();
+  if (face < 0) {
+    g.strokeStyle = "rgba(170,120,100,.6)";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(-50, 10); g.quadraticCurveTo(-10, 26, 40, 6);
+    g.stroke();
+  }
+  g.restore();
+  const across = clamp((t - 5.5) / .9);
+  if (across > 0 && across < 1) {
+    sleeve(g);
+    g.clip();
+    g.filter = "blur(1.5px)";
+    bird(g, mix(-60, 520, across), mix(-30, 40, across), 190, time, "rgba(6,10,20,.6)");
+    g.filter = "none";
+  }
+  g.restore();
+  rain(g, f, .12);
+}
+
+// The paper bird's flat, angular silhouette, flapping.
+function bird(g, x, y, size, time, colour) {
+  const flap = Math.sin(time * 9) * .5 + .5;
+  g.save();
+  g.translate(x, y);
+  g.rotate(.52);
+  g.fillStyle = colour;
+  g.beginPath();
+  g.moveTo(size * .5, 0);
+  g.lineTo(size * .05, -size * (.15 + .5 * flap));
+  g.lineTo(-size * .1, -size * .04);
+  g.lineTo(-size * .5, -size * .06);
+  g.lineTo(-size * .1, size * .04);
+  g.lineTo(size * .05, size * (.15 + .5 * flap));
+  g.closePath();
+  g.fill();
+  g.restore();
 }
 
 export function drawSignal(g, f) {
