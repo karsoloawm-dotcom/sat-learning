@@ -1721,7 +1721,8 @@ const Search=(()=>{
         ctl(false);
       };
       import("./assets/we-will-be-okay/we-will-be-okay.mjs").then(m=>{
-        if(lastEgg==="wewillbeokay"&&norm(inp.value)==="wewillbeokay")return m.openWeWillBeOkay({onClose:close});
+        const wanted=()=>lastEgg==="wewillbeokay"&&norm(inp.value)==="wewillbeokay";
+        if(wanted())return m.openWeWillBeOkay({onClose:close,wanted});
         close();
       }).catch(error=>{
         console.warn("We Will Be Okay unavailable",error);

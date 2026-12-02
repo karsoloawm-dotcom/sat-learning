@@ -203,12 +203,12 @@ function drawShot(ctx, index, time, reduced, drawLocation) {
 function blend(ctx, previous, style, progress, reduced) {
   ctx.save();
   const passing = style === "pass" && !reduced;
-  const front = -300 + (WIDTH + 600) * progress; // the trailing edge of a dark building passing close to the lens
+  const front = (WIDTH + 340) * progress; // the leading edge of a 340 px dark building crossing from just off-left to fully off-right
   if (style === "dissolve" || reduced) {
     ctx.globalAlpha = 1 - progress;
   } else if (passing) {
     ctx.beginPath();
-    ctx.rect(front, 0, WIDTH, HEIGHT);
+    ctx.rect(front, 0, WIDTH - front + 1, HEIGHT); // the outgoing shot: everything ahead of the building
     ctx.clip();
   } else if (style === "aperture") {
     const radius = progress * 1480;

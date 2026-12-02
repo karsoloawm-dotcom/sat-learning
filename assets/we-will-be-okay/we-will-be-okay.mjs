@@ -428,7 +428,10 @@ function showPlayer(onClose) {
     sources = list;
     useSource(0);
   });
-  Promise.all([film.ready, sourcesReady]).then(() => {
+  // Start on the soundtrack alone: the 2D shots play while the 3D models load (each 3D shot draws its 2D version
+  // until its model arrives, then redraws).
+  Promise.resolve(film.ready).then(() => { if (!closed) render(true); });
+  sourcesReady.then(() => {
     if (closed) return;
     visReady = true;
     render(true);
@@ -441,10 +444,14 @@ function showPlayer(onClose) {
   });
 }
 
-export async function openWeWillBeOkay({ onClose } = {}) {
+export async function openWeWillBeOkay({ onClose, wanted } = {}) {
   if (activeDialog) return;
   if (!opening) {
-    opening = loadStyles().then(() => showPlayer(onClose)).finally(() => { opening = undefined; });
+    // wanted() rechecks the Search box once the stylesheet has loaded: the viewer may have typed on by then.
+    opening = loadStyles().then(() => {
+      if (wanted && !wanted()) return onClose?.();
+      return showPlayer(onClose);
+    }).finally(() => { opening = undefined; });
   }
   return opening;
 }
