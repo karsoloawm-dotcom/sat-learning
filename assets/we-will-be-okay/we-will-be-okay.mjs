@@ -86,6 +86,7 @@ function showPlayer(onClose) {
       </div>
       <button class="wwbo-icon wwbo-close" type="button" aria-label="Close film" title="Close film (Esc)" autofocus></button>
     </header>
+    <p class="wwbo-note" role="status" hidden>Soundtrack missing. Add <b>we-will-be-okay.m4a</b> under <b>Sounds → Add songs</b>.</p>
     <div class="wwbo-center">
       <p class="wwbo-status" role="status"></p>
       <button class="wwbo-cta" type="button" hidden>
@@ -123,6 +124,7 @@ function showPlayer(onClose) {
   const centerButton = get('.wwbo-cta');
   const centerButtonText = get('.wwbo-cta-text');
   const status = get('.wwbo-status');
+  const note = get('.wwbo-note');
   const seek = get('.wwbo-seek');
   const chapterList = get('.wwbo-chapters');
   const chapterName = get('.wwbo-chapter');
@@ -151,7 +153,7 @@ function showPlayer(onClose) {
     const source = sources[index];
     audio.src = source.url;
     audio.volume = Math.max(0, Math.min(1, source.volume ?? 1));
-    if (source.silent && typeof Search !== 'undefined') Search.say('🎵 We will be okay is playing without its song. Add it under Sounds → Add songs.');
+    note.hidden = !source.silent; // in the modal, where the page's own toast would be hidden behind it
   }
 
   function state(name, message = '') {
@@ -350,7 +352,7 @@ function showPlayer(onClose) {
     if (audio.paused) render(true);
   }, { passive: true });
   swapButton.addEventListener('click', () => {
-    film.swap();
+    film.swap(!audio.paused);
     render(true);
     wakeChrome();
   });
@@ -394,6 +396,7 @@ function showPlayer(onClose) {
     if (closed || audio.ended || !visReady || audio.error) return;
     stopFrames();
     state('paused');
+    film.clearSwapFlash();
     render(true);
     wakeChrome();
   });

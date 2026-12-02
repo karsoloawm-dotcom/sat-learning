@@ -64,13 +64,7 @@ const SHOTS = [
   [299.852, "city", "dawn"],
   [302.657, "flight", "release"],
   [303.602, "shelter", "crossing"], // a one-second callback to the overhead umbrellas
-  [300, "city", "flood", null, "c1"],
-  [302, "city", "flood", null, "c2"],
-  [304, "city", "flood", null, "c3"],
-  [306, "city", "flood", null, "c4"],
-  [308, "city", "flood", null, "c5"],
-  [310, "city", "flood", null, "c6"],
-  [320.649, "city", "dawn", "dissolve", "tabataMorning"],
+  [304.649, "city", "dawn", "dissolve", "tabataMorning"],
   [318.11, "flight", "release", "dissolve", null, { x: -110, s: 1.18 }],
   [325.07, "signal", "final", "dissolve"],
 ];
@@ -130,6 +124,9 @@ function drawSplit(ctx, frame, spec, drawLocation) {
 }
 
 const mix = (a, b, p) => a + (b - a) * p;
+
+// shotIndex is a binary search, so a shot out of order would make the ones after it unreachable.
+console.assert(SHOTS.every((shot, i) => !i || shot[0] > SHOTS[i - 1][0]), 'We will be okay: SHOTS must be in time order');
 
 function shotIndex(time) {
   let lo = 0, hi = SHOTS.length;
@@ -336,9 +333,13 @@ export function createFilm(canvas, { use3D = true } = {}) {
       if (!seam.touched) seam.pos = seam.x;
       seam.touched = true;
     },
-    swap() {
+    // flash: false while paused, or the still frame would keep the flash.
+    swap(flash = true) {
       seam.swapped = !seam.swapped;
-      seam.flashAt = performance.now();
+      seam.flashAt = flash ? performance.now() : -1e9;
+    },
+    clearSwapFlash() {
+      seam.flashAt = -1e9;
     },
     ready: locationsReady,
     setQuality(value) {

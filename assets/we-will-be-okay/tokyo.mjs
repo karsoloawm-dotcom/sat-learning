@@ -66,12 +66,6 @@ const SHOTS = {
     from: [-.5, 7, 24.5], to: [-.3, 8.6, 24.5], fov: 52, mist: .0105, light: .1,
     shadow: [0, 2, 24, 24], direction: [-26, -9, 33],
   },
-  c1: { set: 'tokyo', start: [200, 150, 45], end: [200, 150, 45], from: [40, -300, 10], to: [40, -300, 10], fov: 50, mist: .0012, light: .9 },
-  c2: { set: 'tokyo', start: [150, -250, 6], end: [150, -250, 6], from: [150, 60, 4], to: [150, 60, 4], fov: 50, mist: .0012, light: .9 },
-  c3: { set: 'tokyo', start: [300, -320, 20], end: [300, -320, 20], from: [40, -60, 4], to: [40, -60, 4], fov: 50, mist: .0012, light: .9 },
-  c4: { set: 'tokyo', start: [120, 320, 30], end: [120, 320, 30], from: [180, -200, 8], to: [180, -200, 8], fov: 50, mist: .0012, light: .9 },
-  c5: { set: 'tokyo', start: [60, -420, 12], end: [60, -420, 12], from: [100, 0, 3], to: [100, 0, 3], fov: 50, mist: .0012, light: .9 },
-  c6: { set: 'tokyo', start: [240, 40, 24], end: [240, 40, 24], from: [60, -300, 6], to: [60, -300, 6], fov: 50, mist: .0012, light: .9 },
   // The sunlit halves of the weather splits, elsewhere in Tokyo (both keep Tokyo Tower out of frame):
   // the river and its bridge from a high roof, and the rooftops of the blocks to the north.
   riverSun: {

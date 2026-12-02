@@ -7,6 +7,7 @@ html.wwbo-film-open {
   --wwbo-silver: #b7c5d3;
   --wwbo-amber: #f4cd91;
   --wwbo-padding: clamp(16px, 4.1vw, 62px);
+  --wwbo-top-padding: max(clamp(16px, 3.2vh, 38px), env(safe-area-inset-top));
   box-sizing: border-box;
   position: fixed;
   inset: 0;
@@ -79,7 +80,7 @@ html.wwbo-film-open {
   align-items: flex-start;
   justify-content: space-between;
   margin: 0;
-  padding: max(clamp(16px, 3.2vh, 38px), env(safe-area-inset-top)) var(--wwbo-padding) 50px;
+  padding: var(--wwbo-top-padding) var(--wwbo-padding) 50px;
   background: linear-gradient(180deg, rgb(2 5 10 / 92%), rgb(2 5 10 / 53%) 55%, transparent);
   text-shadow: 0 1px 12px #03070b;
 }
@@ -236,6 +237,26 @@ html.wwbo-film-open {
   align-items: center;
   gap: 6px;
   min-height: 39px;
+}
+
+.wwbo-note {
+  box-sizing: border-box;
+  position: absolute;
+  inset: calc(var(--wwbo-top-padding) + clamp(24px, 3.1vw, 39px) + 28px) auto auto 50%;
+  z-index: 2;
+  width: max-content;
+  max-width: min(560px, 86vw);
+  margin: 0;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border: 1px solid rgb(255 214 160 / 40%);
+  border-radius: 8px;
+  background: rgb(8 14 26 / 78%);
+  color: var(--wwbo-white);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
 }
 
 .wwbo-swap {
