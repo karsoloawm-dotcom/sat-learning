@@ -689,6 +689,106 @@ export function drawCanopy(g, f) {
   rain(g, f, .12);
 }
 
+// A teru teru bozu, the paper-and-cloth charm hung in a window to ask for fine weather, the same in both halves of the
+// 3:12 split: mode "rain" outside a dark wet window, "sun" with warm light on the cloth.
+export function drawCharm(g, f) {
+  const sun = f.mode === "sun";
+  const time = f.time * (f.reduced ? .2 : 1);
+  fill(g, linear(g, 0, 0, 0, H, sun
+    ? [[0, "#9cc6e0"], [.55, "#f3e6c9"], [1, "#f7c993"]]
+    : [[0, "#0a1426"], [.6, "#1b3350"], [1, "#22405a"]]));
+  if (sun) {
+    glow(g, 1010, 120, 700, [[0, "#fff4d6f0"], [.3, "#ffe3a870"], [1, "#ffffff00"]]);
+    g.save();
+    g.globalAlpha = .16;
+    g.fillStyle = "#fff3d0";
+    for (let i = 0; i < 5; i++) {
+      g.beginPath();
+      g.moveTo(1010, 120);
+      g.lineTo(-200 + i * 260, H);
+      g.lineTo(-90 + i * 260, H);
+      g.closePath();
+      g.fill();
+    }
+    g.restore();
+  } else {
+    // Beads and runs on the glass.
+    for (let i = 0; i < 70; i++) {
+      const p = particles[i + 60];
+      const run = i % 5 === 0 ? fract(p.phase + time * (.05 + p.z * .08)) : 0;
+      const x = p.x * W, y = (p.y + run) % 1 * H;
+      g.fillStyle = "rgba(170,210,236,.45)";
+      ell(g, x, y, 2 + p.z * 4, 3 + p.z * 5);
+      g.fill();
+      if (run) {
+        g.strokeStyle = "rgba(150,196,230,.22)";
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(x, y - 60 * p.z - 10);
+        g.lineTo(x, y);
+        g.stroke();
+      }
+    }
+    rain(g, f, .9);
+  }
+  // The window frame: a cross of mullions and the sill.
+  g.fillStyle = sun ? "#5a4636" : "#0b111c";
+  g.fillRect(0, 0, W, 26);
+  g.fillRect(0, H - 70, W, 70);
+  g.fillRect(W / 2 - 230, 0, 18, H);
+  g.fillRect(0, H / 2 + 40, W / 2 - 230, 16);
+  // The charm hangs off-centre from a string and sways.
+  const sway = Math.sin(time * 1.25) * .07;
+  const top = [700, 26];
+  g.save();
+  g.translate(...top);
+  g.rotate(sway);
+  g.strokeStyle = sun ? "#7a6a58" : "#55687c";
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.lineTo(0, 238);
+  g.stroke();
+  const cloth = sun ? ["#fffaf0", "#f2dcc0"] : ["#c9d8e6", "#7e93aa"];
+  g.fillStyle = linear(g, -90, 300, 90, 420, [[0, cloth[0]], [1, cloth[1]]]);
+  g.beginPath();
+  g.moveTo(-58, 300);
+  for (let i = 0; i <= 8; i++) {
+    const x = -112 + i * 28, wave = Math.sin(time * 2 + i * 1.3) * 6;
+    g.quadraticCurveTo(x - 14, 476 + wave + (i % 2) * 10, x, 462 + wave);
+  }
+  g.lineTo(58, 300);
+  g.closePath();
+  g.fill();
+  g.fillStyle = cloth[0];
+  g.beginPath();
+  g.arc(0, 292, 62, 0, TAU);
+  g.fill();
+  g.fillStyle = sun ? "#e9cfae" : "#8ea2b8";
+  g.beginPath();
+  g.ellipse(18, 304, 40, 46, 0, -1.2, 1.3);
+  g.fill();
+  g.strokeStyle = sun ? "#d0a26a" : "#5f748c";
+  g.lineWidth = 6;
+  g.beginPath();
+  g.moveTo(-50, 340);
+  g.quadraticCurveTo(0, 356, 50, 340);
+  g.stroke();
+  // A small drawn face, smiling in the sun, flat in the rain.
+  g.fillStyle = "#3a3a46";
+  ell(g, -20, 284, 5, 6);
+  g.fill();
+  ell(g, 18, 284, 5, 6);
+  g.fill();
+  g.strokeStyle = "#3a3a46";
+  g.lineWidth = 3;
+  g.beginPath();
+  g.moveTo(-14, 310);
+  g.quadraticCurveTo(0, sun ? 322 : 310, 14, 310);
+  g.stroke();
+  g.restore();
+}
+
 // The paper bird's flat, angular silhouette, flapping.
 function bird(g, x, y, size, time, colour) {
   const flap = Math.sin(time * 9) * .5 + .5;

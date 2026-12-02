@@ -66,6 +66,16 @@ const SHOTS = {
     from: [-.5, 7, 24.5], to: [-.3, 8.6, 24.5], fov: 52, mist: .0105, light: .1,
     shadow: [0, 2, 24, 24], direction: [-26, -9, 33],
   },
+  // The sunlit halves of the weather splits: the same cameras as roofRain and tabataRain.
+  roofSun: {
+    set: 'rooftop', start: [.1, -11.4, 25.65], end: [-.65, 2.9, 25.9],
+    from: [.45, 10, 25.55], to: [.12, 11.7, 25.7], fov: 49, mist: .0065, light: .87,
+    shadow: [0, 8, 24, 23], direction: [13, 20, 9],
+  },
+  tabataSun: {
+    set: 'tabata', start: [1.66, -9.1, 2.39], end: [-1.1, 6.8, 4.14],
+    from: [-.6, 23, 4.4], to: [-4, 23, 4.0], fov: 52, mist: .011, light: .96,
+  },
   // Tracks along the rail toward the gate and stops where the storm's bead shot picks up.
   fencePush: {
     set: 'rooftop', start: [-1.95, -4.6, 25.25], end: [-1.2, .6, 25.1], noActor: true,

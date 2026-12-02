@@ -105,6 +105,7 @@ function showPlayer(onClose) {
         </button>
         <div class="wwbo-clock" aria-hidden="true">0:00 / 0:00</div>
         <div class="wwbo-chapter" aria-hidden="true"></div>
+        <button class="wwbo-swap" type="button" hidden title="Swap the rain and the sun (or move the pointer across the film)">⇄ Swap weather</button>
         <select class="wwbo-quality" aria-label="Film rendering quality" title="Film rendering quality">
           <option value="auto">Auto</option>
           <option value="4k">4K Ultra</option>
@@ -127,6 +128,7 @@ function showPlayer(onClose) {
   const chapterName = get('.wwbo-chapter');
   const clock = get('.wwbo-clock');
   const quality = get('.wwbo-quality');
+  const swapButton = get('.wwbo-swap');
   const audio = new Audio();
   audio.preload = 'auto';
 
@@ -204,6 +206,7 @@ function showPlayer(onClose) {
       clock.textContent = newClock;
       seek.setAttribute('aria-valuetext', formatTime(now) + ' of ' + formatTime(duration));
     }
+    swapButton.hidden = !film?.splitAt(now);
     const title = CHAPTERS.findLast(chapter => chapter.time <= now)?.title || '';
     if (title !== lastChapter) {
       lastChapter = title;
@@ -322,6 +325,18 @@ function showPlayer(onClose) {
     wakeChrome();
   });
   stage.addEventListener('click', toggle);
+  // The weather splits: the pointer moves the seam, the button trades the sides. Paused frames redraw to follow.
+  stage.addEventListener('pointermove', event => {
+    if (!film?.splitAt(audio.currentTime)) return;
+    const box = canvas.getBoundingClientRect();
+    film.pointer((event.clientX - box.left) / box.width);
+    if (audio.paused) render(true);
+  }, { passive: true });
+  swapButton.addEventListener('click', () => {
+    film.swap();
+    render(true);
+    wakeChrome();
+  });
   dialog.addEventListener('pointermove', wakeChrome, { passive: true });
   dialog.addEventListener('cancel', event => {
     event.preventDefault();

@@ -1,6 +1,6 @@
 import { drawCity } from "./city.mjs";
 import { drawFlight } from "./flight.mjs";
-import { clamp, drawCanopy, drawGlass, drawShelter, drawSignal, drawSky, smooth } from "./graphics.mjs";
+import { clamp, drawCanopy, drawCharm, drawGlass, drawShelter, drawSignal, drawSky, smooth } from "./graphics.mjs";
 
 const WIDTH = 1280;
 const HEIGHT = 720;
@@ -8,7 +8,7 @@ const END = 336.104082;
 const BEAT = .46875;
 const RETURN = 211.387;
 const TAU = Math.PI * 2;
-const RENDERERS = { canopy: drawCanopy, city: drawCity, flight: drawFlight, glass: drawGlass, sky: drawSky, shelter: drawShelter, signal: drawSignal };
+const RENDERERS = { canopy: drawCanopy, charm: drawCharm, city: drawCity, flight: drawFlight, glass: drawGlass, sky: drawSky, shelter: drawShelter, signal: drawSignal };
 
 export const CHAPTERS = [
   { time: 0, title: "Rain over the lines" },
@@ -32,10 +32,10 @@ const SHOTS = [
   [53.734, "city", "rooftop", "aperture", "roofRain"],
   [62.78, "shelter", "empty", "dissolve", null, { x: 120, s: 1.2 }],
   [72.15, "flight", "fold", "dissolve"],
-  [83.42, "sky", "isobars", null, null, { x: 120, y: -40, s: 1.2 }],
+  [83.42, "split", "roof", "dissolve"],
   [91.402, "flight", "rise", "line"],
   [95.15, "city", "approach"],
-  [102.65, "sky", "sun", "dissolve"],
+  [102.65, "split", "tabata", "dissolve"],
   [114.239, "signal", "pulse", "dissolve", null, { x: -120, s: 1.2 }],
   [117.62, "glass", "still", "dissolve"],
   [121.372, "sky", "break", "line", null, { x: -110, s: 1.18 }],
@@ -45,7 +45,7 @@ const SHOTS = [
   [166.37, "shelter", "close", "dissolve"],
   [177.62, "city", "flood", null, null, { y: 60, s: 1.18 }],
   [185.12, "city", "rooftop", null, "roofWide"],
-  [192.62, "sky", "radar", null, null, { x: -110, y: 40, s: 1.2 }],
+  [192.62, "split", "charm"],
   [196.744, "signal", "pulse", "dissolve"],
   [202.949, "city", "rooftop", "dissolve", "fencePush"],
   // storm.mjs: the bead under the rail, the drop into the puddle on the return, the tilt up to the gate.
@@ -68,6 +68,62 @@ const SHOTS = [
   [318.11, "flight", "release", "dissolve", null, { x: -110, s: 1.18 }],
   [325.07, "signal", "final", "dissolve"],
 ];
+
+// Weather splits, in the spirit of the site's Zenzenzense film: the same place at the same moment, raining on one side
+// of a slanted seam and sunlit on the other. The seam drifts on its own (so renders are fixed), follows the pointer for a
+// while after it moves over the film, and "Swap weather" in the player trades the sides. close: the rain side takes the
+// whole frame at the end of the shot.
+const SPLITS = {
+  roof: { a: { location: "roofRain" }, b: { location: "roofSun" }, phase: 0 },
+  tabata: { a: { location: "tabataRain" }, b: { location: "tabataSun" }, phase: 2.1 },
+  charm: { a: { renderer: "charm", mode: "rain" }, b: { renderer: "charm", mode: "sun" }, phase: 4.2, close: true },
+};
+const seam = { x: .5, at: -1e9, touched: false, pos: .5, swapped: false, flashAt: -1e9 };
+
+function drawSplit(ctx, frame, spec, drawLocation) {
+  const half = side => {
+    if (side.location && drawLocation(ctx, { ...frame, mode: side.location })) return;
+    RENDERERS[side.renderer || "sky"](ctx, { ...frame, mode: side.mode || "isobars" });
+  };
+  const [a, b] = seam.swapped ? [spec.b, spec.a] : [spec.a, spec.b];
+  const drift = .5 + .17 * Math.sin(frame.local * .5 + spec.phase) + .05 * Math.sin(frame.local * 1.3);
+  const live = seam.touched && performance.now() - seam.at < 3000;
+  seam.pos = seam.touched ? seam.pos + ((live ? seam.x : drift) - seam.pos) * .16 : drift;
+  let d = mix(-.2, seam.pos, smooth(0, .1, frame.progress)); // the second weather slides in from the left edge
+  if (spec.close) d = mix(d, seam.swapped ? -.2 : 1.2, smooth(.72, .97, frame.progress));
+  const x = d * WIDTH, lean = 90;
+  half(a);
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x + lean, 0);
+  ctx.lineTo(WIDTH + 10, 0);
+  ctx.lineTo(WIDTH + 10, HEIGHT);
+  ctx.lineTo(x - lean, HEIGHT);
+  ctx.closePath();
+  ctx.clip();
+  half(b);
+  ctx.restore();
+  // The seam: a thin warm line with a soft glow.
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.strokeStyle = "rgba(255,226,180,.18)";
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.moveTo(x + lean, 0);
+  ctx.lineTo(x - lean, HEIGHT);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255,240,214,.75)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  const flash = 1 - (performance.now() - seam.flashAt) / 420;
+  if (flash > 0) {
+    ctx.fillStyle = `rgba(255,246,228,${.35 * flash})`;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  }
+  ctx.restore();
+}
+
+const mix = (a, b, p) => a + (b - a) * p;
 
 function shotIndex(time) {
   let lo = 0, hi = SHOTS.length;
@@ -123,6 +179,7 @@ function drawShot(ctx, index, time, reduced, drawLocation) {
   ctx.save();
   try {
     const frame = { time, local, progress: clamp(local / (end - start)), pulse, mode, reduced, energy };
+    if (renderer === "split") return drawSplit(ctx, frame, SPLITS[mode], drawLocation);
     if (!location || !drawLocation(ctx, { ...frame, mode: location })) {
       // Off-centre framing: the 2D renderers compose on the centre, so push the picture over and scale it to cover.
       if (framing) {
@@ -265,6 +322,18 @@ export function createFilm(canvas, { use3D = true } = {}) {
   return {
     draw,
     resize,
+    // The weather splits: is one on screen, and the viewer's hand on the seam.
+    splitAt: seconds => SHOTS[shotIndex(clamp(seconds, 0, END))][1] === "split",
+    pointer(x) {
+      seam.x = clamp(x);
+      seam.at = performance.now();
+      if (!seam.touched) seam.pos = seam.x;
+      seam.touched = true;
+    },
+    swap() {
+      seam.swapped = !seam.swapped;
+      seam.flashAt = performance.now();
+    },
     ready: locationsReady,
     setQuality(value) {
       ultra = value === "4k";
