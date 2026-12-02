@@ -8,14 +8,25 @@ const CLEAR = new THREE.Color('#ffffff');
 
 const CLOUD_DRIFT = `
   vec2 driftingCloudUV(vec2 uv, float seconds) {
-    // Hold the opening and bright rim in place so the shaft stays aligned.
-    float distanceToOpening = length((uv - vec2(.50625,.6145)) / vec2(.107,.092));
-    float bank = smoothstep(.86,1.68,distanceToOpening);
+    // Work in the opening's elliptical coordinates to roll the cloud rim.
+    vec2 scale = vec2(.107,.092);
+    vec2 p = (uv - vec2(.50625,.6145))/scale;
+    float bank = smoothstep(1.02,1.95,length(p)), ring = 1.-bank;
+    float angle = .24*sin(seconds*.28)*ring;
+    float c = cos(angle), s = sin(angle);
+    vec2 twisted = mat2(c,s,-s,c)*p*(1.-.047*sin(seconds*.62)*ring);
+    vec2 opening = vec2(.0036*sin(seconds*.39),.0023*sin(seconds*.30));
     vec2 edge = smoothstep(vec2(0.),vec2(.07),min(uv,1.-uv));
     vec2 drift = vec2(-.029*sin(seconds*.17), .009*sin(seconds*.21));
-    return uv + drift*bank*edge;
+    return uv + (twisted-p)*scale - opening*ring + drift*bank*edge;
   }
 `;
+
+const SHAFTS = [
+  [[1.56,-.30,-5.50],[6.34,24.8,-53],.78,.108],
+  [[2.48,-.26,-5.84],[5.71,24.1,-51],.32,.105],
+  [[.62,-.20,-5.98],[5.35,24.6,-52],.28,.071],
+];
 
 function animateSky(material, clock) {
   material.onBeforeCompile = shader => {
@@ -46,7 +57,10 @@ async function loadModel(file) {
 // The entry/exit distances are clipped to both ends of the cylinder.
 function shaft(foot, top, radius, gain, weather) {
   const a = new THREE.Vector3(...foot), b = new THREE.Vector3(...top);
-  const axis = b.clone().sub(a), length = axis.length();
+  const axis = new THREE.Vector3();
+  const up = new THREE.Vector3(0,1,0);
+  const aperture = new THREE.Vector3();
+  const length = a.distanceTo(b);
   const material = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     uniforms: { radius: {value: radius}, lengthM: {value: length}, gain: {value: gain}, weather },
@@ -80,10 +94,22 @@ function shaft(foot, top, radius, gain, weather) {
       }`,
   });
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 24), material);
-  mesh.position.copy(a).lerp(b,.5);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis.normalize());
   mesh.renderOrder = 2;
-  return mesh;
+  return {
+    mesh,
+    update(seconds, index) {
+      // Convert the same UV displacement as CLOUD_DRIFT to metres at this shaft.
+      aperture.copy(b);
+      aperture.x += -b.z*THREE.MathUtils.degToRad(160)*.0036*Math.sin(seconds*.39);
+      aperture.y -= -b.z*630/300*.0023*Math.sin(seconds*.30);
+      axis.copy(aperture).sub(a);
+      mesh.position.copy(a).lerp(aperture,.5);
+      mesh.scale.y = axis.length()/length;
+      mesh.quaternion.setFromUnitVectors(up,axis.normalize());
+      mesh.visible = weather.value < .999;
+      material.uniforms.gain.value = gain*(.91+.09*Math.cos(seconds*.95+index*1.2)+.045*Math.sin(seconds*2.1+index*.8));
+    },
+  };
 }
 
 function projectMeadow(shader, clock, weather, { bend, sampleCanopy }) {
@@ -122,10 +148,10 @@ function projectMeadow(shader, clock, weather, { bend, sampleCanopy }) {
       .replace('#include <worldpos_vertex>', 'vec4 worldPosition = roofPoint;');
 }
 
-function canopyLighting(mat, atlas, clock, weather, isGround) {
+function canopyLighting(mat, atlas, clock, weather, surface) {
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { roofAtlas: {value: atlas}, clock, weather });
-    projectMeadow(shader, clock, weather, { bend: !isGround, sampleCanopy: true });
+    projectMeadow(shader, clock, weather, { bend: surface === 'foliage', sampleCanopy: true });
     shader.fragmentShader = 'uniform sampler2D roofAtlas; uniform float clock,weather; varying vec3 meadow;\n'
       + shader.fragmentShader.replace('#include <opaque_fragment>', `
         vec2 p=vec2(meadow.x,-meadow.z);
@@ -134,7 +160,12 @@ function canopyLighting(mat, atlas, clock, weather, isGround) {
         vec3 dry=texture2D(roofAtlas,uv,1.).rgb, wet=texture2D(roofAtlas,uv+vec2(.5,-.5),1.).rgb;
         float cloud=.91+.09*sin(p.x*1.8+p.y*.72-clock*.32+sin(p.y*.97+clock*.13));
         vec3 baked=mix(dry*cloud,wet,weather);
-        ${isGround ? 'outgoingLight=baked*.84;' : `
+        ${surface === 'ground' ? 'outgoingLight=baked*.84;' : surface === 'craft' ? `
+          float nearGround = 1.-smoothstep(.04,.68,meadow.y);
+          outgoingLight *= 1.-nearGround*clamp(.32-length(baked)*.25,.03,.30);
+          outgoingLight += diffuseColor.rgb*(.045+baked*.18);
+          outgoingLight = mix(outgoingLight,vec3(.16,.21,.28),1.-exp(-.0032*length(cameraPosition-meadow)));
+        ` : `
           float source=max(.04,dot(diffuseColor.rgb,vec3(.22,.66,.12)));
           float lightLevel=dot(baked,vec3(.22,.66,.12));
           vec3 transmitted=diffuseColor.rgb*(.08+1.8*lightLevel)+baked*.20;
@@ -144,7 +175,7 @@ function canopyLighting(mat, atlas, clock, weather, isGround) {
         `}
         #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => isGround ? 'roof-ground' : 'roof-foliage';
+  mat.customProgramCacheKey = () => 'roof-' + surface;
 }
 function rainCurtain() {
   // Fixed seed and absolute film time keep cuts, seeks and swapped halves identical.
@@ -187,10 +218,11 @@ function rainCurtain() {
   return rain;
 }
 
-function reflectSky(material, skyMap, clock, weather) {
+function reflectSky(material, skyMap, clock, weather, gate) {
   // The horizon, cloud opening and glitter in the water follow the actual viewing ray.
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { vault: { value: skyMap }, clock, weather });
+    if (gate) shader.uniforms.gateFromWorld = { value: gate };
     shader.vertexShader = 'varying vec3 rooftopPoint;\n' + shader.vertexShader.replace(
       '#include <worldpos_vertex>',
       '#include <worldpos_vertex>\nrooftopPoint = (modelMatrix * vec4(transformed, 1.)).xyz;'
@@ -199,7 +231,29 @@ function reflectSky(material, skyMap, clock, weather) {
       varying vec3 rooftopPoint;
       uniform sampler2D vault;
       uniform float clock, weather;
-    ` + CLOUD_DRIFT + shader.fragmentShader.replace('#include <opaque_fragment>', `
+    ` + CLOUD_DRIFT + (gate ? `
+      uniform mat4 gateFromWorld;
+      float boxSilhouette(vec2 p, vec2 center, vec2 halfSize) {
+        vec2 d = abs(p-center)-halfSize;
+        return 1.-smoothstep(-.008,.025,max(d.x,d.y));
+      }
+      // Wet concrete gets a distorted planar silhouette of the torii joinery.
+      vec3 toriiReflection(vec3 start, vec3 ray, vec3 sky) {
+        vec3 p=(gateFromWorld*vec4(start,1.)).xyz;
+        vec3 r=(gateFromWorld*vec4(ray,0.)).xyz;
+        float distanceToGate=-p.z/min(-.0001,r.z);
+        if (r.z>=-.0001 || distanceToGate<=0. || distanceToGate>22.) return sky;
+        vec2 q=p.xy+r.xy*distanceToGate;
+        float post=boxSilhouette(vec2(abs(q.x)+.057*q.y,q.y),vec2(.80,1.05),vec2(.135,.91));
+        float bar=boxSilhouette(q,vec2(0.,1.48),vec2(1.03,.064));
+        float tag=boxSilhouette(q,vec2(0.,1.69),vec2(.09,.16));
+        float sweep=.19*pow(abs(q.x)/1.23,3.1);
+        float lintel=boxSilhouette(vec2(q.x,q.y-sweep),vec2(0.,1.96),vec2(1.16,.084));
+        float cap=boxSilhouette(vec2(q.x,q.y-sweep),vec2(0.,2.039),vec2(1.23,.045));
+        vec3 red=mix(vec3(.23,.051,.027),vec3(.095,.071,.045),cap*.72);
+        return mix(sky,red,max(max(post,bar),max(max(lintel,tag),cap))*.72);
+      }
+    ` : '') + shader.fragmentShader.replace('#include <opaque_fragment>', `
       vec2 p = rooftopPoint.xz;
       vec2 n = vec2(sin(49.*p.y + 2.4*sin(11.*p.x) + clock),
                     sin(38.*p.x - 13.*p.y + clock*1.4));
@@ -209,14 +263,16 @@ function reflectSky(material, skyMap, clock, weather) {
                      (540.-300.*refl.y/max(.025,length(refl.xz)))/630.);
       uv = clamp(uv,.001,.999);
       vec3 reflected = texture2D(vault, driftingCloudUV(uv, clock)).rgb * mix(vec3(.87,.94,.96),vec3(.47,.56,.64),weather);
+      ${gate ? 'reflected = toriiReflection(rooftopPoint,refl,reflected);' : ''}
       outgoingLight = mix(outgoingLight*.35, reflected, .25+.62*pow(1.-max(0.,eye.y),1.6));
       #include <opaque_fragment>`);
   };
+  material.customProgramCacheKey = () => gate ? 'roof-water-torii' : 'roof-water';
 }
 
 /**
  * Load one independent location into a film pass. quality uses the player's 'auto'
- * or '4k' value. presets.lowWide, .highWide and .flowers are PerspectiveCameras
+ * or '4k' value. presets.lowWide, .highWide, .flowers and .toriiClose are PerspectiveCameras
  * authored in the .blend at 16:9. update takes seconds and rain from 0 (sun) to 1.
  * The caller owns renderer size, tone mapping, shadow enablement and pass order.
  */
@@ -225,9 +281,10 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
   const file = 'overgrown-rooftop' + (ultra ? '-ultra' : '') + '.glb';
   const { scene: group } = await loadModel(file);
   group.name = 'Overgrown rooftop';
-  const presets = Object.fromEntries(['lowWide', 'highWide', 'flowers'].map(name => [name, group.getObjectByName('preset_' + name)]));
+  const presets = Object.fromEntries(['lowWide', 'highWide', 'flowers', 'toriiClose'].map(name => [name, group.getObjectByName('preset_' + name)]));
   const geometries = new Set(), materials = new Set(), textures = new Set(), instances = [];
   const foliage = [];
+  const craft = new Set();
   let sky, water, ground;
   const anisotropy = Math.min(8, renderer?.capabilities.getMaxAnisotropy() ?? 1);
   group.traverse(mesh => {
@@ -250,15 +307,17 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
       if (mat.name === 'Puddle') water = mat;
       if (mat.name === 'Canopy lightmap') ground = mat;
       if (mat.name === 'Botanical pigment' || mat.name === 'Flower bank') foliage.push(mesh);
+      if (mat.name.startsWith('Torii ') || mat.name.startsWith('Shrine ')) craft.add(mat);
     }
   });
   const clock = { value: 0 }, weather = { value: 0 };
   if (sky) animateSky(sky, clock);
   if (ground?.map) {
-    canopyLighting(ground, ground.map, clock, weather, true);
+    canopyLighting(ground, ground.map, clock, weather, 'ground');
     for (const mat of new Set(foliage.map(mesh => mesh.material))) {
-      canopyLighting(mat, ground.map, clock, weather, false);
+      canopyLighting(mat, ground.map, clock, weather, 'foliage');
     }
+    for (const mat of craft) canopyLighting(mat, ground.map, clock, weather, 'craft');
     const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     const distance = new THREE.MeshDistanceMaterial();
     for (const mat of [depth, distance]) {
@@ -270,7 +329,9 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
       mesh.customDistanceMaterial = distance;
     }
   }
-  if (water && sky?.map) reflectSky(water, sky.map, clock, weather);
+  const anchor = group.getObjectByName('ToriiReflectionAnchor');
+  group.updateMatrixWorld(true);
+  if (water && sky?.map) reflectSky(water, sky.map, clock, weather, anchor?.matrixWorld.clone().invert());
   const rain = rainCurtain();
   geometries.add(rain.geometry);
   materials.add(rain.material);
@@ -285,12 +346,8 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
   sun.shadow.normalBias = .009;
   sun.shadow.autoUpdate = false;
   sun.shadow.needsUpdate = true;
-  const beams = [
-    shaft([1.56,-.30,-3.9],[6.34,24.8,-53],.78,.108,weather),
-    shaft([2.48,-.26,-4.8],[5.71,24.1,-51],.32,.105,weather),
-    shaft([.62,-.20,-5.0],[5.35,24.6,-52],.28,.071,weather),
-  ];
-  for (const beam of beams) {
+  const beams = SHAFTS.map(([foot,top,radius,gain]) => shaft(foot,top,radius,gain,weather));
+  for (const { mesh: beam } of beams) {
     group.add(beam);
     geometries.add(beam.geometry);
     materials.add(beam.material);
@@ -299,6 +356,7 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
     [[1.9,7,-16.7],[1.72,.18,-4.16],2700,14],
     [[.2,7.1,-16],[.52,.25,-5.05],390,7],
     [[3.05,4.85,-14.3],[3.63,1.10,-7.26],440,11],
+    [[-.14,1.88,-4.14],[1.15,1.32,-6.55],18,46],
   ].map(([pos, aim, power, angle]) => {
     const lamp = new THREE.SpotLight('#ffdcaa',power,0,THREE.MathUtils.degToRad(angle)/2,.7);
     lamp.position.fromArray(pos);
@@ -321,7 +379,7 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
     weather.value = rain.material.uniforms.amount.value = amount;
     rain.visible = amount > .001;
     sky?.color.copy(CLEAR).lerp(OVERCAST, amount * .79).multiplyScalar(.79);
-    beams.forEach(beam => { beam.visible = amount < .999; });
+    beams.forEach((beam,index) => beam.update(t,index));
     for (const {lamp,power} of patches) lamp.intensity = power*(1-amount);
     sun.intensity = THREE.MathUtils.lerp(.48, .24, amount);
     fill.intensity = THREE.MathUtils.lerp(.49, .62, amount);
