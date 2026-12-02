@@ -320,10 +320,13 @@ SHRINE_OFFSET = (-.06,-.28,.31)
 # Endpoints and width in metres. The distant ends project onto different
 # patches of the painted opening. Emitters, light pools and web rays share them.
 SHAFTS = [
-    ((1.48,6.09,-.29),(6.34,53,24.8),.86,1.14,.188),
-    ((2.39,6.30,-.25),(5.71,51,24.1),.38,.52,.138),
-    ((.64,6.19,-.20),(5.35,52,24.6),.31,.36,.098),
+    ((1.48,6.09,-.29),(6.34,53,24.8),.86,1.14,.142),
+    ((2.39,6.30,-.25),(5.71,51,24.1),.38,.52,.106),
+    ((.64,6.19,-.20),(5.35,52,24.6),.31,.36,.080),
 ]
+STORM_EYE = (.3,.2,.62)
+STORM_OPENING = (m.radians(1),m.radians(27))
+STORM_RADIUS = (.171,.085)
 PUDDLES = [(1.52,3.00,.69,.46), (.72,2.33,.30,.17)]
 FLOWER_CAM = ((2.94,5.77,1.34),(3.64,7.08,1.11))
 CANOPY_MIN = (-5,-3)
@@ -673,6 +676,248 @@ def native_cloud_motion(scene):
         advection = math('MULTIPLY',movement,math('MULTIPLY',outer,edge))
         offset.append(math('ADD',coordinate,math('ADD',deform,math('ADD',drift,advection))))
     tree.links.new(vector(*offset), texture.inputs['Vector'])
+
+
+def storm_density(azimuth, elevation, lattice):
+    """Overlapping billows at three scales, compressed into banks near the horizon."""
+    u=azimuth*11
+    v=elevation*21 + .8*np.tanh(elevation*3)
+    warp=sample(lattice,u*.31+12,v*.43+28,True)-.5
+    v=v+.64*warp+.24*np.sin(u*.37)
+    u=u+sample(lattice,u*.42-15,v*.37+16,True)*1.24
+    result=0.
+    for octave,weight in enumerate((.57,.25,.12,.06)):
+        frequency=1.92**octave
+        result+=weight*sample(lattice,u*frequency+21*octave,v*frequency+17*octave,True)
+    return result
+
+
+def bake_storm_texture(directory, lattice):
+    # Reproject the existing procedural painting to pick up fine cumulus detail.
+    # Blue in that painting gives way to opaque charcoal clouds in this atlas.
+    sky=bpy.data.materials['Painted sky']
+    paint=image_bytes(next(n.image for n in sky.node_tree.nodes if n.type=='TEX_IMAGE'),directory)
+    azimuth=(np.arange(1536,dtype=np.float32)[None,:]/1535-.5)*TAU
+    elevation=(.5-np.arange(768,dtype=np.float32)[:,None]/767)*m.pi
+    density=storm_density(azimuth,elevation,lattice)
+    front=storm_density(azimuth+.020,elevation+.036,lattice)
+    sculpt=np.clip(.53+(density-front)*2.65,0,1)
+    x=np.clip(np.round((.5+azimuth/m.radians(160))*(paint.shape[1]-1)),0,paint.shape[1]-1).astype(int)
+    y=np.clip(np.round((540-300*np.tan(np.clip(elevation,-.32,1.06)))/630*(paint.shape[0]-1)),
+              0,paint.shape[0]-1).astype(int)
+    pigment=paint[y,x].astype(np.float32)/255
+    old_blue=smooth((pigment[:,:,2]-pigment[:,:,0]-.065)*4.4)
+    cloud_detail=pigment.mean(axis=2)
+    paint_weight=(1-old_blue*.82)*smooth((m.radians(80)-abs(azimuth))/.42)*.44
+    luma=np.clip((.30*sculpt+.70*smooth((density-.19)*1.58))*(1-paint_weight)
+                 + paint_weight*cloud_detail,0,1)
+    high=smooth((elevation-.40)/.37)
+    ledges=np.zeros_like(luma)
+    for height,phase,weight in ((.09,1.,.56),(.225,2.4,.41),(.355,.3,.27)):
+        crest=height+.032*np.sin(azimuth*8+phase)+.012*np.sin(azimuth*17-phase)
+        ledges+=weight*np.exp(-((elevation-crest)/.040)**2)
+    luma=np.clip(luma*(1-.40*high)+ledges*(.23+.57*sculpt),0,1)
+    fog=np.exp(-np.maximum(elevation,0)*6.4)
+    a,e=STORM_OPENING
+    distance=np.hypot((azimuth-a)*m.cos(e)/STORM_RADIUS[0],(elevation-e)/STORM_RADIUS[1])
+    silver=np.exp(-((distance-1.18)/.43)**2) * (.47+.53*sculpt)
+    rgb=np.array([33.,51.,64.]) + luma[:,:,None]*np.array([113.,127.,134.])
+    rgb-=high[:,:,None]*np.array([20.,23.,24.])
+    rgb=rgb*(1-.39*fog[:,:,None])+np.array([83.,109.,125.])*(.39*fog[:,:,None])
+    rgb+=silver[:,:,None]*np.array([76.,77.,67.])
+    grit=sample(lattice,azimuth*121+11,elevation*131-9,True)-.5
+    rgb+=grit[:,:,None]*8.
+    # Sampleable from either side of the equirectangular seam.
+    rgb[:,-1]=rgb[:,0]
+    return packed_jpeg(directory,'Storm clouds - slate and silver atlas',rgb)
+
+
+def aperture_sky(directory):
+    """The remaining blue is a small patch of clear sky above the cloud meshes."""
+    height,width=256,512
+    u=np.linspace(-1,1,width,dtype=np.float32)[None,:]
+    v=np.linspace(1,0,height,dtype=np.float32)[:,None]
+    light=np.exp(-((u-.074)/.125)**2-((v-.354)/.057)**2)
+    rgb=np.array([63.,127.,181.])+light[:,:,None]*np.array([61.,42.,18.])
+    return packed_jpeg(directory,'Blue above the storm',rgb)
+
+
+def storm_cloud_shell(coll, name, material, lattice, inner, outer, rows):
+    """A displaced annular shell seen from below. Shared rings form the only opening."""
+    azimuth,elevation=STORM_OPENING
+    forward=np.array([m.sin(azimuth)*m.cos(elevation),m.cos(azimuth)*m.cos(elevation),m.sin(elevation)])
+    across=np.array([m.cos(azimuth),-m.sin(azimuth),0.])
+    upward=np.cross(across,forward)
+    around=112
+    theta=np.arange(around)*TAU/around
+    c,s=np.cos(theta),np.sin(theta)
+    edge=1/np.hypot(c/STORM_RADIUS[0],s/STORM_RADIUS[1])
+    edge+=.010*np.sin(7*theta+.6)+.006*np.cos(13*theta-1)+.004*np.sin(19*theta)
+    blend=np.linspace(inner,outer,rows)[:,None]
+    angle=edge+(m.pi-.001-edge)*blend
+    tangent=c[:,None]*across+s[:,None]*upward
+    direction=np.cos(angle)[:,:,None]*forward+np.sin(angle)[:,:,None]*tangent
+    lon=np.arctan2(direction[:,:,0],direction[:,:,1])
+    lat=np.arcsin(direction[:,:,2])
+    density=storm_density(lon,lat,lattice)
+    radius=118-48*density-12*np.exp(-blend*46)*(.5+.5*np.cos(6*theta))
+    positions=(direction*radius[:,:,None]).reshape(-1,3)
+    uv=np.column_stack(((lon/TAU+.5).ravel(),(lat/m.pi+.5).ravel()))
+    faces=[]
+    for r in range(rows-1):
+        for i in range(around):
+            j=(i+1)%around
+            faces.append((r*around+i,(r+1)*around+i,(r+1)*around+j,r*around+j))
+    if outer==1:
+        faces.append(tuple((rows-1)*around+i for i in range(around)))
+    data=bpy.data.meshes.new(name)
+    data.from_pydata(positions.tolist(),[],faces)
+    layer=data.uv_layers.new(name='Storm panorama')
+    for poly in data.polygons:
+        coords=uv[list(poly.vertices)].copy()
+        if np.ptp(coords[:,0])>.5:
+            coords[coords[:,0]<.5,0]+=1.
+        for index,coord in zip(poly.loop_indices,coords):
+            layer.data[index].uv=coord
+    data.materials.append(material)
+    cloud=obj(coll,name,data,STORM_EYE)
+    if inner==0:
+        rgba=np.ones((rows,around,4),np.float32)
+        rgba[:,:,3]=smooth(blend/.024)
+        alpha=data.color_attributes.new(name='Cloud rim opacity',type='BYTE_COLOR',domain='POINT')
+        alpha.data.foreach_set('color',rgba.ravel())
+        cloud.shape_key_add(name='Basis')
+        taper=np.exp(-(blend*22)**2)
+        wider=angle+edge*.10*taper
+        roll=theta+.25*taper
+        tilted=np.cos(roll)[:,:,None]*across+np.sin(roll)[:,:,None]*upward
+        morphs=(
+            ('Opening breath',np.cos(wider)[:,:,None]*forward+np.sin(wider)[:,:,None]*tangent,.62),
+            ('Cloud rim swirl',np.cos(angle)[:,:,None]*forward+np.sin(angle)[:,:,None]*tilted,.28),
+        )
+        fps=bpy.context.scene.render.fps/bpy.context.scene.render.fps_base
+        for key,target,speed in morphs:
+            shape=cloud.shape_key_add(name=key)
+            shape.data.foreach_set('co',np.float32(target*radius[:,:,None]).ravel())
+            shape.slider_min=-1.
+            shape.driver_add('value').driver.expression=f'sin((frame-1)*{speed/fps})'
+    for ray in ('shadow','diffuse','transmission','volume_scatter'):
+        setattr(cloud,'visible_'+ray,False)
+    drift_cloud(cloud)
+
+
+def drift_cloud(cloud):
+    fps=bpy.context.scene.render.fps/bpy.context.scene.render.fps_base
+    cloud.driver_add('rotation_euler',2).driver.expression=f'-.01005*sin((frame-1)*{.39/fps})'
+    cloud.driver_add('rotation_euler',0).driver.expression=f'-.0048*sin((frame-1)*{.30/fps})'
+
+
+def storm_shelves(coll):
+    """Nearer 3D cloud banks, with translucent rims over the continuous deck."""
+    center=V(STORM_EYE)
+    points,faces,rgba=[],[],[]
+    sides,rows=48,7
+    for i,(az,el,width,height,depth) in enumerate((
+        (-.50,.17,.36,.051,66),(.55,.15,.42,.050,67),
+        (-.41,.31,.28,.059,71),(.50,.34,.28,.073,74),
+        (-.58,.46,.24,.066,75),(.63,.46,.26,.068,79),
+    )):
+        first=len(points)
+        for row in range(rows):
+            r=max(.002,row/(rows-1))
+            for j in range(sides):
+                t=j*TAU/sides
+                shoulder=1+.16*m.sin(t*5+i)+.09*m.cos(t*11-i)
+                yaw=az+width*r*shoulder*m.cos(t)
+                pitch=el+height*r*shoulder*m.sin(t)+.022*m.sin((yaw-az)*7+i)
+                distance=depth-6*(1-r*r)+1.8*m.sin(t*7+i)*r
+                p=(distance*m.sin(yaw)*m.cos(pitch),distance*m.cos(yaw)*m.cos(pitch),distance*m.sin(pitch))
+                points.append(p)
+                v=r*m.sin(t)
+                fringe=float(smooth((v+.39)*1.27))
+                shade=.81+.19*m.sin(yaw*34+.3*i)+.07*m.cos(yaw*69+i)
+                rgb=(.102+.25*fringe,.170+.25*fringe,.205+.25*fringe)
+                opacity=.67*float(smooth((1-r)*3.5))*(.55+.45*float(smooth((v+.64)*1.34)))
+                rgba.append([channel*shade for channel in rgb]+[opacity])
+        for row in range(rows-1):
+            for j in range(sides):
+                k=(j+1)%sides
+                a=first+row*sides
+                faces.append((a+j,a+sides+j,a+sides+k,a+k))
+    mat=bpy.data.materials.new('Storm shelf mist')
+    mat.use_nodes=True
+    tree=mat.node_tree
+    codes=tree.nodes.new('ShaderNodeVertexColor')
+    codes.layer_name='Shelf pigment'
+    emission=tree.nodes.new('ShaderNodeEmission')
+    tree.links.new(codes.outputs['Color'],emission.inputs['Color'])
+    drive(emission.inputs['Strength'],'default_value',1.,.65)
+    blend=tree.nodes.new('ShaderNodeMixShader')
+    tree.links.new(codes.outputs['Alpha'],blend.inputs[0])
+    tree.links.new(tree.nodes.new('ShaderNodeBsdfTransparent').outputs[0],blend.inputs[1])
+    tree.links.new(emission.outputs[0],blend.inputs[2])
+    tree.links.new(blend.outputs[0],tree.nodes['Material Output'].inputs[0])
+    data=bpy.data.meshes.new('Scalloped rain banks')
+    data.from_pydata(points,[],faces)
+    color=data.color_attributes.new(name='Shelf pigment',type='BYTE_COLOR',domain='POINT')
+    color.data.foreach_set('color',np.asarray(rgba,np.float32).ravel())
+    data.materials.append(mat)
+    cloud=obj(coll,'Storm shelf banks',data,center)
+    for ray in ('shadow','diffuse','transmission','volume_scatter'):
+        setattr(cloud,'visible_'+ray,False)
+    drift_cloud(cloud)
+
+
+def prepare_storm(scene, directory):
+    if scene.get('storm_cloud_meshes'):
+        return False
+    lattice=np.random.default_rng(851).random((192,192),dtype=np.float32)
+    mat=bpy.data.materials.new('Storm cloud cover')
+    mat.use_nodes=True
+    tree=mat.node_tree
+    tree.nodes.remove(tree.nodes.get('Principled BSDF'))
+    tex=tree.nodes.new('ShaderNodeTexImage')
+    tex.image=bake_storm_texture(directory,lattice)
+    emission=tree.nodes.new('ShaderNodeEmission')
+    tree.links.new(tex.outputs[0],emission.inputs['Color'])
+    tree.links.new(emission.outputs[0],tree.nodes['Material Output'].inputs[0])
+    drive(emission.inputs['Strength'],'default_value',.94,.66)
+    rim=mat.copy()
+    rim.name='Storm aperture feather'
+    nodes=rim.node_tree.nodes
+    links=rim.node_tree.links
+    ramp=nodes.new('ShaderNodeVertexColor')
+    ramp.layer_name='Cloud rim opacity'
+    mix=nodes.new('ShaderNodeMixShader')
+    links.new(ramp.outputs['Alpha'],mix.inputs[0])
+    links.new(nodes.new('ShaderNodeBsdfTransparent').outputs[0],mix.inputs[1])
+    links.new(next(n for n in nodes if n.type=='EMISSION').outputs[0],mix.inputs[2])
+    links.new(mix.outputs[0],nodes['Material Output'].inputs[0])
+    coll=collection('Storm cloud meshes')
+    storm_cloud_shell(coll,'Storm aperture billows',rim,lattice,0.,.155,19)
+    storm_cloud_shell(coll,'Storm canopy',mat,lattice,.155,1.,45)
+    storm_shelves(coll)
+    backdrop=next(n for n in bpy.data.materials['Painted sky'].node_tree.nodes if n.type=='TEX_IMAGE')
+    backdrop.image=aperture_sky(directory)
+    lamps=(
+        ('Sunlit meadow',25300.),('West edge of opening',3370.),('Flower bank rim',4300.),
+        ('Warm return off the wet roof',82.),('Sun pool at the torii',4450.),
+    )
+    for name,power in lamps:
+        drive(scene.objects[name].data,'energy',power,0.)
+    background=scene.world.node_tree.nodes['Background']
+    drive(background.inputs['Strength'],'default_value',.36,.47)
+    shaft_collection=scene.objects['Sun pool at the torii'].users_collection[0]
+    for old in list(scene.objects):
+        if old.name.startswith('Shaft aperture ') and old.type=='EMPTY':
+            bpy.data.objects.remove(old,do_unlink=True)
+    animate_shafts(scene,shaft_collection)
+    rain=bpy.data.materials['Falling rain'].node_tree
+    mix=next(n for n in rain.nodes if n.type=='MIX_SHADER')
+    drive(mix.inputs[0],'default_value',.048,.24)
+    scene['storm_cloud_meshes']=True
+    scene.frame_set(1)
+    return True
 
 
 def animate_shafts(scene, coll):
@@ -1234,7 +1479,7 @@ def bake_canopy(directory):
     data.type='ORTHO'
     data.ortho_scale=CANOPY_SIZE
     scene.camera=cam
-    exclude=[o for o in scene.objects if o.name.startswith('Sun shaft') or
+    exclude=[o for o in scene.objects if o.name.startswith(('Sun shaft','Storm ')) or
              o.name in {'Suspended moisture','Rain streaks','Painted sky','Southern sky'}]
     for o in exclude:
         o.hide_render=True
@@ -1408,6 +1653,27 @@ def runtime_scene(source):
     sky_image = next(n for n in sky_material.node_tree.nodes if n.type == 'TEX_IMAGE')
     for link in list(sky_image.inputs['Vector'].links):
         sky_material.node_tree.links.remove(link)
+    fog_bank=bpy.data.materials.new('Storm bank alpha')
+    fog_bank.use_nodes=True
+    nodes=fog_bank.node_tree.nodes
+    pigment=nodes.new('ShaderNodeVertexColor')
+    pigment.layer_name='Shelf pigment'
+    fog_bank.node_tree.links.new(pigment.outputs['Color'],nodes.get('Principled BSDF').inputs['Base Color'])
+    fog_bank.node_tree.links.new(pigment.outputs['Alpha'],nodes.get('Principled BSDF').inputs['Alpha'])
+    aperture=bpy.data.materials.new('Storm aperture alpha')
+    aperture.use_nodes=True
+    nodes=aperture.node_tree.nodes
+    alpha=nodes.new('ShaderNodeVertexColor')
+    alpha.layer_name='Cloud rim opacity'
+    map_node=nodes.new('ShaderNodeTexImage')
+    map_node.image=next(n.image for n in bpy.data.materials['Storm cloud cover'].node_tree.nodes if n.type=='TEX_IMAGE')
+    surface=nodes.get('Principled BSDF')
+    # Keep vertex color and opacity on the same glTF color stream, with the
+    # panorama in a separate emissive slot so the exported alpha survives.
+    aperture.node_tree.links.new(alpha.outputs['Color'],surface.inputs['Base Color'])
+    aperture.node_tree.links.new(alpha.outputs['Alpha'],surface.inputs['Alpha'])
+    aperture.node_tree.links.new(map_node.outputs[0],surface.inputs['Emission Color'])
+    surface.inputs['Emission Strength'].default_value=1.
     anchor=obj(coll,'ToriiReflectionAnchor',None,TORII_CENTER,TORII_ANGLE)
     anchor.empty_display_size=.12
     for o in native:
@@ -1416,6 +1682,12 @@ def runtime_scene(source):
         if o.name in ('Painted sky','Southern sky'):
             mesh=o.data.copy()
             mesh.materials[0] = sky_material
+        elif o.name=='Storm shelf banks':
+            mesh=o.data.copy()
+            mesh.materials[0]=fog_bank
+        elif o.name=='Storm aperture billows':
+            mesh=o.data.copy()
+            mesh.materials[0]=aperture
         elif o.data in shared:
             mesh=shared[o.data]
         else:
@@ -1474,11 +1746,12 @@ def main():
             raise ValueError('Expected the prepared native meadow; use --base for the original Blender scene')
         native_updated = add_native_motion()
         polished = polish_opening(bpy.context.scene, directory)
+        storm = prepare_storm(bpy.context.scene, directory)
         if args.proof:
             gpu()
             still('lowWide',args.proof,960,10)
             return
-        if args.base or native_updated or polished:
+        if args.base or native_updated or polished or storm:
             bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE),compress=True)
         if args.stills:
             gpu()
