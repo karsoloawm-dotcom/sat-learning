@@ -332,7 +332,7 @@ SHAFTS = [
     ((.62,5.0,-.20),(5.35,52,24.6),.28,.33,.071),
 ]
 PUDDLES = [(1.52,3.00,.69,.46), (.72,2.33,.30,.17)]
-FLOWER_CAM = ((2.66,5.29,.89),(3.63,7.26,.74))
+FLOWER_CAM = ((2.94,5.77,1.34),(3.64,7.08,1.11))
 CANOPY_MIN = (-5,-3)
 CANOPY_SIZE = 13
 
@@ -553,8 +553,10 @@ def native_details():
     data=flowers(0).data('Buttercup calyx and stamens',plant_mat)
     for i in range(42):
         x,y=(3.63,7.26) if i<22 else (1.72,4.53)
-        obj(coll,'Buttercup',data,(x+R.uniform(-.58,.58),y+R.uniform(-.42,.44),.035),
+        flower=obj(coll,'Buttercup',data,(x+R.uniform(-.58,.58),y+R.uniform(-.42,.44),.035),
             R.uniform(0,TAU),R.uniform(1.19,1.89))
+        if i<22:
+            flower.scale.z *= 1.64
     water=Mesh()
     for x,y,rx,ry in PUDDLES:
         ring=[]
@@ -647,7 +649,7 @@ def prepare_native(directory):
     for name,loc,aim,watts,spread in (
         ('Sunlit meadow',(1.9,16.7,7.0),POOL,42500,14.0),
         ('West edge of opening',(.20,16,7.1),(.52,5.05,.25),4900,7),
-        ('Flower bank rim',(3.05,14.3,4.85),(3.63,7.26,.6),6300,11)):
+        ('Flower bank rim',(3.05,14.3,4.85),(3.63,7.26,1.10),6300,11)):
         lamp=bpy.data.lights.new(name,'SPOT')
         light=obj(coll,name,lamp,loc)
         light.rotation_euler=(V(aim)-light.location).to_track_quat('-Z','Y').to_euler()
