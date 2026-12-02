@@ -316,12 +316,13 @@ TORII_CENTER = (1.15, 6.55, 0.)
 TORII_ANGLE = -.12
 TORII_CAMERA = ((-.79,3.84,1.05),(1.18,6.76,1.31))
 TORII_PUDDLE = (.51,1.65,.45,.40)
+SHRINE_OFFSET = (-.06,-.28,.31)
 # Endpoints and width in metres. The distant ends project onto different
 # patches of the painted opening. Emitters, light pools and web rays share them.
 SHAFTS = [
-    ((1.56,5.50,-.30),(6.34,53,24.8),.78,1.06,.108),
-    ((2.48,5.84,-.26),(5.71,51,24.1),.32,.50,.105),
-    ((.62,5.98,-.20),(5.35,52,24.6),.28,.33,.071),
+    ((1.48,6.09,-.29),(6.34,53,24.8),.86,1.14,.188),
+    ((2.39,6.30,-.25),(5.71,51,24.1),.38,.52,.138),
+    ((.64,6.19,-.20),(5.35,52,24.6),.31,.36,.098),
 ]
 PUDDLES = [(1.52,3.00,.69,.46), (.72,2.33,.30,.17)]
 FLOWER_CAM = ((2.94,5.77,1.34),(3.64,7.08,1.11))
@@ -751,15 +752,9 @@ def weathered_craft(name, roughness, scale, coat=0.):
     grain.inputs['Scale'].default_value = scale
     grain.inputs['Detail'].default_value = 4.
     coordinates = tree.nodes.new('ShaderNodeTexCoord').outputs['Object']
-    if name == 'Torii vermilion':
-        grain_axis = tree.nodes.new('ShaderNodeVectorMath')
-        grain_axis.operation = 'MULTIPLY'
-        grain_axis.inputs[1].default_value = (1.,1.,.15)
-        tree.links.new(coordinates,grain_axis.inputs[0])
-        coordinates=grain_axis.outputs[0]
     tree.links.new(coordinates,grain.inputs[0])
     mottling = tree.nodes.new('ShaderNodeMapRange')
-    mottling.inputs['To Min'].default_value = .34 if name == 'Torii vermilion' else .48
+    mottling.inputs['To Min'].default_value = .48
     mottling.inputs['To Max'].default_value = 1.12
     tree.links.new(grain.outputs['Fac'],mottling.inputs['Value'])
     mult = tree.nodes.new('ShaderNodeMixRGB')
@@ -773,6 +768,48 @@ def weathered_craft(name, roughness, scale, coat=0.):
     bump.inputs['Distance'].default_value = .012
     tree.links.new(grain.outputs['Fac'],bump.inputs['Height'])
     tree.links.new(bump.outputs[0],surface.inputs['Normal'])
+    return mat
+
+
+def vermilion_finish(directory):
+    """Bake rain streaks and broken paint on the two posts, swept beam and joinery."""
+    size=1024
+    n=size//2
+    y,x=np.mgrid[:n,:n].astype(np.float32)/n
+    noise=np.random.default_rng(151).random((128,128),dtype=np.float32)
+    color=np.empty((size,size,3),np.uint8)
+    normal=np.empty_like(color)
+    for tile in range(4):
+        posts=tile<2
+        def field(u,v,seed):
+            return sample(noise,u+tile*19+seed,v+tile*11,True)
+        grain=field(x*(64 if posts else 8),y*(5 if posts else 64),11)
+        weather=field(x*13,y*11,27)
+        spores=field(x*87,y*92,43)
+        run=field(x*29,y*3.1,5)*.62+field(x*52,y*8,12)*.38
+        heel=smooth((y-.74)*5.8) if posts else smooth((np.abs(x-.5)-.27)*5.)
+        exposed=smooth((.55*weather+.27*grain+.18*spores+.23*heel-.58)*11)
+        sludge=smooth((.61-run)*3.8)*(.24+.47*heel)
+        stain=run*(.75 if posts else .57)+weather*.25
+        vermilion=np.array([153,82,62]) + (stain-.43)[:,:,None]*np.array([83,48,33])
+        cedar=np.array([109,110,99]) + (grain-.46)[:,:,None]*np.array([62,60,50])
+        pigment=vermilion*(1-exposed[:,:,None])+cedar*exposed[:,:,None]
+        pigment*=1-.40*sludge[:,:,None]
+        dirt=smooth((.60*weather+.40*spores+.40*heel-.70)*9)
+        pigment=pigment*(1-.74*dirt[:,:,None])+np.array([58,65,36])*(.74*dirt[:,:,None])
+        row,col=(1-tile//2)*n,(tile%2)*n
+        color[row:row+n,col:col+n]=np.clip(pigment,0,255)
+        dy,dx=np.gradient(grain*.34+spores*.09-exposed*.44)
+        normal[row:row+n,col:col+n]=127.5+127.5*np.stack(
+            (-1.9*dx,1.9*dy,np.ones_like(dx)),axis=2)/np.sqrt(1+3.61*(dx*dx+dy*dy))[:,:,None]
+    mat=material('Torii vermilion',.86)
+    nodes=mat.node_tree.nodes
+    nodes['Colour atlas'].image=packed_jpeg(directory,'Faded vermilion and exposed cedar',color)
+    nodes['Normal atlas'].image=packed_jpeg(directory,'Flaking paint relief',normal,True)
+    surface=nodes.get('Principled BSDF')
+    surface.inputs['Specular IOR Level'].default_value=.18
+    surface.inputs['Coat Weight'].default_value=.026
+    drive(surface.inputs['Coat Roughness'],'default_value',.58,.39)
     return mat
 
 
@@ -792,24 +829,27 @@ def stone_block(mesh, center, width, depth, height, color, rng):
         mesh.face((rings[-1][0],rings[-1][i],rings[-1][i+1]),color)
 
 
-def torii_wood(mesh, rng):
+def torii_wood(mesh):
     # Inward-leaning cedar posts, with toe rings darkened by decades of splashback.
     bands = ((.12,.150),(.30,.145),(.64,.138),(1.05,.132),(1.42,.126),(1.74,.120),(1.97,.113))
     for side in (-1,1):
-        rings = [[(side*(.80-.057*z)+r*m.cos(i*TAU/14),r*m.sin(i*TAU/14),z)
-                  for i in range(14)] for z,r in bands]
+        mesh.tile=int(side==1)
+        n=24
+        rings = [[(side*(.80-.057*z)+r*m.cos(i*TAU/n),r*m.sin(i*TAU/n),z)
+                  for i in range(n)] for z,r in bands]
         for j in range(len(rings)-1):
-            for i in range(14):
-                k=(i+1)%14
-                red=tint(rng.choice(('ad4232','b54932','ad4a32','a14030','bf5738')))
-                dark=shade(red,.68 if j==0 else .87)
-                mesh.face((rings[j][i],rings[j][k],rings[j+1][k],rings[j+1][i]),red,
-                          colors=[dark,dark,red,red])
+            low,high=((bands[k][0]-.12)/1.85 for k in (j,j+1))
+            for i in range(n):
+                k=(i+1)%n
+                u,v=i/n,(i+1)/n
+                mesh.face((rings[j][i],rings[j][k],rings[j+1][k],rings[j+1][i]),(255,255,255),
+                          uv=[(u,low),(v,low),(v,high),(u,high)])
         for foot in (.155,.245):
             mesh.tube([(side*(.80-.057*foot),0,foot-.016),(side*(.80-.057*foot),0,foot+.016)],
-                      [.151,.151],tint('422b24'),14)
-    mesh.box((0,0,1.48),(2.04,.105,.128),tint('ba4b36'))
-    mesh.box((0,-.008,1.48),(2.10,.121,.036),tint('813226'))
+                      [.151,.151],tint('858777'),n)
+    mesh.tile=3
+    mesh.box((0,0,1.48),(2.04,.105,.128),(243,237,222))
+    mesh.box((0,-.008,1.48),(2.10,.121,.036),tint('b9b19b'))
     for x in (-.90,.90):
         mesh.box((x,-.065,1.43),(.043,.051,.078),tint('77402a'),angle=.15)
     mesh.box((0,-.025,1.697),(.183,.126,.330),tint('843b2a'))
@@ -817,7 +857,7 @@ def torii_wood(mesh, rng):
     mesh.box((0,-.109,1.71),(.087,.003,.203),tint('664a2b'))
 
 
-def curved_lintel(mesh, length, width, bottom, depth, color, cap=False):
+def curved_lintel(mesh, length, width, bottom, depth, color, cap=False, painted=False):
     # A shallow saddle at the middle turns up into a swept cap at each end.
     rings=[]
     for j in range(25):
@@ -831,7 +871,8 @@ def curved_lintel(mesh, length, width, bottom, depth, color, cap=False):
         for i in range(6):
             k=(i+1)%6
             c=shade(color,(.69,.93,.75,1.11,.98,.87)[i] * (1. if j%3 else .94))
-            mesh.face((rings[j][i],rings[j][k],rings[j+1][k],rings[j+1][i]),c)
+            uv=[(j/24,.04),(j/24,.94),((j+1)/24,.94),((j+1)/24,.04)] if painted else None
+            mesh.face((rings[j][i],rings[j][k],rings[j+1][k],rings[j+1][i]),c,uv=uv)
     for end in (rings[0][::-1],rings[-1]):
         for j in range(1,5):
             mesh.face((end[0],end[j],end[j+1]),shade(color,.72))
@@ -848,8 +889,11 @@ def shrine_and_approach(coll, stone, wood, dark, rng):
     for x in (-.79,.79):
         stone_block(granite,(x,0,.065),.46,.46,.13,tint('5e675c'),rng)
         stone_block(granite,(x,0,.132),.36,.34,.07,tint('697260'),rng)
-    for y,z,w,d in ((1.12,.055,1.04,.78),(1.12,.142,.88,.67),(1.14,.220,.67,.53)):
-        stone_block(granite,(0,y,z),w,d,.10,tint(rng.choice(('6e7166','686e5e','74725d'))),rng)
+    sx,sy,sz=SHRINE_OFFSET
+    for y,z,w,d,h in ((.99,.061,1.07,.90,.13),(1.12,.195,.87,.68,.16),
+                       (1.14,.35,.72,.55,.19),(1.14,.475,.73,.58,.09),
+                       (1.14,.537,.66,.53,.046)):
+        stone_block(granite,(sx,y+sy,z),w,d,h,tint(rng.choice(('6e7166','686e5e','74725d'))),rng)
     for i,y in enumerate((-3.56,-2.97,-2.43,-1.94,-1.45,-.94,-.49,.34,.74)):
         x=.08*m.sin(y*1.8)-.12
         stone_block(granite,(x,y,.031),.56 if i%3 else .69,.39,.10,
@@ -869,6 +913,8 @@ def shrine_and_approach(coll, stone, wood, dark, rng):
                       tint(rng.choice(('333d39','414743','373b34'))))
             roof.tube([(0,a,.933),(side*.387,a,.700)],[.010,.010],tint('556057'),5)
     roof.tube([(0,.786,.932),(0,1.481,.932)],[.034,.034],tint('424b43'),8)
+    for part in (gabled,roof):
+        part.vertices=[(x+sx,y+sy,z+sz) for x,y,z in part.vertices]
     for name,mesh,mat in (('Torii footings and approach',granite,stone),
                           ('Shrine cedar casing',gabled,wood),('Shrine tiled canopy',roof,dark)):
         obj(coll,name,mesh.data(name,mat),TORII_CENTER,TORII_ANGLE)
@@ -878,13 +924,13 @@ def gate_greenery(coll, rng):
     mat=bpy.data.materials['Flower bank']
     g=Mesh(2)
     for rail in (0,1):
-        for i in range(24 if rail==0 else 12):
+        for i in range(36 if rail==0 else 20):
             z=.11+i*.038
             u=(-.80 if rail==0 else .79)+m.sin(i*.36)*.13
             p=V((u,-.174+.029*m.sin(i*.63),z))
             angle=rng.uniform(0,TAU)
-            vector=(.11*m.cos(angle),.075*m.sin(angle),rng.uniform(.028,.087))
-            blade(g,p,vector,rng.uniform(.025,.048),tint(rng.choice(('446841','5d7841','628247','3b5634'))),.028,True)
+            vector=(.115*m.cos(angle),.075*m.sin(angle),rng.uniform(.036,.093))
+            blade(g,p,vector,rng.uniform(.028,.053),tint(rng.choice(('446841','5d7841','628247','3b5634'))),.028,True)
             if i:
                 g.tube([previous,p],[.007,.006],tint('536344'),5)
             previous=p
@@ -906,6 +952,42 @@ def gate_greenery(coll, rng):
                 if rgb[0]>210:
                     g.colors[k]=tint('e7d5bd' if i%2 else 'bba4cf')
     obj(coll,'Gate ivy and path flowers',g.data('Gate ivy and path flowers',mat),TORII_CENTER,TORII_ANGLE)
+
+
+def gate_moss(coll, rng):
+    mesh=Mesh(2)
+    colors=tuple(map(tint,('414931','58633d','7c8054','717840','4f5a37')))
+
+    def patch(center, width, depth, height_at):
+        x,y=center
+        rim=[]
+        for i in range(8):
+            angle=i*TAU/8
+            a=x+width*m.cos(angle)*rng.uniform(.62,1.)
+            b=y+depth*m.sin(angle)*rng.uniform(.64,1.)
+            rim.append((a,b,height_at(a,b)+.004))
+        heart=(x,y,height_at(x,y)+rng.uniform(.008,.019))
+        color=rng.choice(colors)
+        for i in range(8):
+            mesh.face((heart,rim[i],rim[(i+1)%8]),color,colors=[color,shade(color,.73),shade(color,.84)])
+
+    # Moss favours the near drip edge of the kasagi and the sheltered stone collars.
+    def cap_height(x,y):
+        a=min(1.,abs(x)/1.23)
+        edge=.178*(1-.12*a)
+        bevel=smooth((abs(y)/edge-.82)/.18)
+        return 2.066+.19*a**3.1-.019*bevel
+
+    for x,y in ((-.95,-.108),(-.54,-.134),(-.41,-.114),(.29,.10),(.82,-.113)):
+        for _ in range(25):
+            patch((x+rng.uniform(-.105,.105),y+rng.uniform(-.020,.023)),.022,.017,cap_height)
+    for site in (-.79,.79):
+        for _ in range(45):
+            x=site+rng.uniform(-.167,.159)
+            y=rng.uniform(-.156,-.114)
+            patch((x,y),.024,.019,lambda _x,_y:.166)
+    obj(coll,'Torii moss at drip edges and footings',mesh.data('Torii moss',weathered_craft('Torii moss',.94,41.)),
+        TORII_CENTER,TORII_ANGLE)
 
 
 def worn_parapet(coll, stone, rng):
@@ -952,7 +1034,7 @@ def torii_puddle_and_clearance(coll):
         ly=-m.sin(TORII_ANGLE)*tx+m.cos(TORII_ANGLE)*ty
         path=(ly>-3.83)&(ly<.97)&(np.abs(lx-.08*np.sin(ly*1.8)+.12)<.27)
         feet=(np.abs(np.abs(lx)-.8)<.22)&(np.abs(ly)<.23)
-        shrine=(np.abs(lx)<.51)&(np.abs(ly-1.12)<.39)
+        shrine=(np.abs(lx-SHRINE_OFFSET[0])<.54)&(np.abs(ly-1.12-SHRINE_OFFSET[1])<.45)
         du,dv=(px-x)/rx,(py-y)/ry
         pool=np.hypot(du,dv)<puddle_radius(du,dv)
         arr[path|feet|shrine|pool,:,2]-=2.
@@ -960,18 +1042,20 @@ def torii_puddle_and_clearance(coll):
         mesh.update()
 
 
-def polish_opening(scene):
+def polish_opening(scene, directory):
     if scene.get('torii_polish'):
         return False
     coll=collection('Gate of the rain garden')
     rng=random.Random(1742)
     stone=weathered_craft('Torii stone',.77,24.)
-    red=weathered_craft('Torii vermilion',.48,31.,.36)
-    cap=weathered_craft('Torii copper rain cap',.38,42.,.51)
+    red=vermilion_finish(directory)
+    cap=weathered_craft('Torii copper rain cap',.74,42.,.063)
+    cap.node_tree.nodes.get('Principled BSDF').inputs['Specular IOR Level'].default_value=.22
     wood=weathered_craft('Shrine cedar',.63,30.,.17)
     posts=Mesh(1)
-    torii_wood(posts,rng)
-    curved_lintel(posts,1.16,.144,1.87,.15,tint('a64831'))
+    torii_wood(posts)
+    posts.tile=2
+    curved_lintel(posts,1.16,.144,1.87,.15,(255,248,233),painted=True)
     copper=Mesh(1)
     curved_lintel(copper,1.23,.178,1.997,.069,tint('39392f'),True)
     obj(coll,'Torii swept lintel and posts',posts.data('Torii vermilion joinery',red),TORII_CENTER,TORII_ANGLE)
@@ -979,6 +1063,7 @@ def polish_opening(scene):
     obj(coll,'ToriiReflection',None,TORII_CENTER,TORII_ANGLE)
     shrine_and_approach(coll,stone,wood,cap,rng)
     gate_greenery(coll,rng)
+    gate_moss(coll,rng)
     worn_parapet(coll,stone,rng)
     torii_puddle_and_clearance(coll)
     set_camera(coll,'toriiClose',*TORII_CAMERA,31)
@@ -989,7 +1074,15 @@ def polish_opening(scene):
     light.color=(1.,.78,.58)
     light.shape='DISK'
     light.size=3.1
-    drive(light,'energy',147.,.0)
+    drive(light,'energy',108.,.0)
+    pool=bpy.data.lights.new('Sun pool at the torii','SPOT')
+    patch=obj(coll,pool.name,pool,(3.16,10.6,5.95))
+    patch.rotation_euler=(V((1.46,6.02,.15))-patch.location).to_track_quat('-Z','Y').to_euler()
+    pool.color=(1.,.80,.56)
+    pool.spot_size=m.radians(27)
+    pool.spot_blend=.76
+    pool.shadow_soft_size=.34
+    drive(pool,'energy',5900.,.0)
     if scene.get('rooftop_motion'):
         native_cloud_motion(scene)
     animate_shafts(scene,coll)
@@ -1287,12 +1380,13 @@ def runtime_scene(source):
     mats={k:material(n,r,m) for k,n,r,m in (
         ('grass','Botanical pigment',.68,0),('iron','Wet iron',.41,.29),
         ('ground','Canopy lightmap',.90,0),('wall','Cast concrete',.85,.02),
-        ('Torii stone','Torii stone',.77,0),('Torii vermilion','Torii vermilion',.48,.01),
-        ('Torii copper rain cap','Torii copper rain cap',.38,.30),('Shrine cedar','Shrine cedar',.63,0))}
-    for name,coat in (('Torii vermilion',.31),('Torii copper rain cap',.51),('Shrine cedar',.15)):
+        ('Torii stone','Torii stone',.77,0),('Torii moss','Torii moss',.94,0),
+        ('Torii copper rain cap','Torii copper rain cap',.74,.16),('Shrine cedar','Shrine cedar',.68,0))}
+    for name,coat in (('Torii copper rain cap',.061),('Shrine cedar',.08)):
         surface=mats[name].node_tree.nodes.get('Principled BSDF')
         surface.inputs['Coat Weight'].default_value=coat
-        surface.inputs['Coat Roughness'].default_value=.21
+        surface.inputs['Coat Roughness'].default_value=.52
+    mats['Torii copper rain cap'].node_tree.nodes.get('Principled BSDF').inputs['Specular IOR Level'].default_value=.22
     for n in ('lowWide','highWide','flowers','toriiClose'):
         original=source.objects[n]
         copy=original.copy()
@@ -1379,7 +1473,7 @@ def main():
         if bpy.context.scene.get('rooftop_revision')!=2:
             raise ValueError('Expected the prepared native meadow; use --base for the original Blender scene')
         native_updated = add_native_motion()
-        polished = polish_opening(bpy.context.scene)
+        polished = polish_opening(bpy.context.scene, directory)
         if args.proof:
             gpu()
             still('lowWide',args.proof,960,10)
