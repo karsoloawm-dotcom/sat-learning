@@ -590,6 +590,101 @@ def set_camera(coll,name,eye,aim,lens):
     return c
 
 
+def motion_fields(tree):
+    """Build scalar fields for both the native displacement and cloud UVs."""
+    def assign(socket, value):
+        if isinstance(value, bpy.types.NodeSocket):
+            tree.links.new(value, socket)
+        else:
+            socket.default_value = value
+
+    def math(operation, *values):
+        node = tree.nodes.new('ShaderNodeMath')
+        node.operation = operation
+        for socket, value in zip(node.inputs, values):
+            assign(socket, value)
+        return node.outputs[0]
+
+    def vector(*values):
+        node = tree.nodes.new('ShaderNodeCombineXYZ')
+        for socket, value in zip(node.inputs, values):
+            assign(socket, value)
+        return node.outputs[0]
+
+    return math, vector
+
+
+def native_cloud_motion(scene):
+    tree = bpy.data.materials['Painted sky'].node_tree
+    texture = next(n for n in tree.nodes if n.type == 'TEX_IMAGE')
+    uv = tree.nodes.new('ShaderNodeTexCoord').outputs['UV']
+    split = tree.nodes.new('ShaderNodeSeparateXYZ')
+    tree.links.new(uv, split.inputs[0])
+    u, v = split.outputs[:2]
+    math, vector = motion_fields(tree)
+    x = math('DIVIDE', math('SUBTRACT', u, .50625), .107)
+    y = math('DIVIDE', math('SUBTRACT', v, .3855), .092)
+    radius = math('SQRT', math('ADD', math('MULTIPLY', x, x), math('MULTIPLY', y, y)))
+
+    def smoothstep(value, lo, hi):
+        node = tree.nodes.new('ShaderNodeMapRange')
+        node.interpolation_type = 'SMOOTHSTEP'
+        node.inputs['From Min'].default_value = lo
+        node.inputs['From Max'].default_value = hi
+        tree.links.new(value, node.inputs['Value'])
+        return node.outputs[0]
+
+    bank = smoothstep(radius, .86, 1.68)
+    fps = scene.render.fps / scene.render.fps_base
+    offset = []
+    for coordinate, amplitude, speed in ((u,-.029,.17),(v,-.009,.21)):
+        movement = tree.nodes.new('ShaderNodeValue')
+        movement.label = 'Cloud-bank drift'
+        movement.outputs[0].driver_add('default_value').driver.expression = (
+            f'{amplitude}*sin((frame-1)*{speed/fps})')
+        edge = smoothstep(math('MINIMUM', coordinate, math('SUBTRACT', 1., coordinate)), 0., .07)
+        offset.append(math('ADD', coordinate, math('MULTIPLY', movement.outputs[0], math('MULTIPLY', bank, edge))))
+    tree.links.new(vector(*offset), texture.inputs['Vector'])
+
+
+def add_native_motion():
+    scene = bpy.context.scene
+    if scene.get('rooftop_motion'):
+        return False
+    tree = bpy.data.node_groups.new('Meadow wind', 'GeometryNodeTree')
+    for direction in ('INPUT', 'OUTPUT'):
+        tree.interface.new_socket(name='Geometry', in_out=direction, socket_type='NodeSocketGeometry')
+    inputs = tree.nodes.new('NodeGroupInput')
+    output = tree.nodes.new('NodeGroupOutput')
+    point = tree.nodes.new('GeometryNodeInputPosition')
+    split = tree.nodes.new('ShaderNodeSeparateXYZ')
+    tree.links.new(point.outputs[0], split.inputs[0])
+    x, y, z = split.outputs
+    time = tree.nodes.new('GeometryNodeInputSceneTime').outputs['Seconds']
+    math, vector = motion_fields(tree)
+    phase = math('SUBTRACT', math('MULTIPLY', x, 1.55), math('MULTIPLY', y, .82))
+    main = math('SINE', math('SUBTRACT', phase, math('MULTIPLY', time, 2.)))
+    detail = math('SINE', math('SUBTRACT', math('MULTIPLY', phase, .63), math('MULTIPLY', time, 3.67)))
+    gust = math('ADD', math('MULTIPLY', main, .44), math('MULTIPLY', detail, .23))
+    height = math('MINIMUM', 1.5, math('MAXIMUM', z, 0.))
+    sway = math('MULTIPLY', math('MULTIPLY', height, height), math('MULTIPLY', gust, .25))
+    displacement = vector(sway, math('MULTIPLY', sway, -.44), math('MULTIPLY', math('ABSOLUTE', sway), -.20))
+    bend = tree.nodes.new('GeometryNodeSetPosition')
+    tree.links.new(inputs.outputs['Geometry'], bend.inputs['Geometry'])
+    tree.links.new(displacement, bend.inputs['Offset'])
+    tree.links.new(bend.outputs[0], output.inputs['Geometry'])
+    for item in scene.objects:
+        if item.name in {'Grass','Weeds','Foreground leaves'} or item.name.startswith(
+            ('Yellow flowers','White flowers','Buttercup','Lady fern')
+        ):
+            wind = item.modifiers.new('Wind in the meadow', 'NODES')
+            wind.node_group = tree
+    native_cloud_motion(scene)
+    scene['rooftop_motion'] = True
+    scene.frame_set(scene.frame_current)
+    return True
+
+
 def prepare_native(directory):
     scene=bpy.context.scene
     scene['Rain']=0.0
@@ -897,11 +992,17 @@ def runtime_scene(source):
     plants={'Grass','Weeds','Foreground leaves','Shrubs and ivy','Cloud shadows','Rain streaks','Suspended moisture'}
     shared={}
     parent=obj(coll,'Linked hero plants',None)
+    sky_material = bpy.data.materials['Painted sky'].copy()
+    sky_material.name = 'Painted sky still'
+    sky_image = next(n for n in sky_material.node_tree.nodes if n.type == 'TEX_IMAGE')
+    for link in list(sky_image.inputs['Vector'].links):
+        sky_material.node_tree.links.remove(link)
     for o in native:
         if o.type not in {'MESH','CURVE'} or o.name in plants or o.name.startswith(('Sun shaft','Yellow flowers','White flowers')):
             continue
         if o.name in ('Painted sky','Southern sky'):
-            mesh=o.data
+            mesh=o.data.copy()
+            mesh.materials[0] = sky_material
         elif o.data in shared:
             mesh=shared[o.data]
         else:
@@ -956,13 +1057,15 @@ def main():
             prepare_native(directory)
         if bpy.context.scene.get('rooftop_revision')!=2:
             raise ValueError('Expected the prepared native meadow; use --base for the original Blender scene')
-        gpu()
+        native_updated = add_native_motion()
         if args.proof:
+            gpu()
             still('lowWide',args.proof,960,10)
             return
-        if args.base:
+        if args.base or native_updated:
             bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE),compress=True)
         if args.stills:
+            gpu()
             args.stills.mkdir(parents=True,exist_ok=True)
             for cam,rain in [('lowWide',0),('highWide',1),('flowers',0)]:
                 still(cam,args.stills/(cam+'.png'),1920,32,rain)
