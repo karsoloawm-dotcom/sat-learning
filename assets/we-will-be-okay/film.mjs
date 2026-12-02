@@ -51,9 +51,8 @@ const SHOTS = [
   [192.62, "sky", "radar"],
   [196.744, "signal", "pulse", "dissolve"],
   [202.949, "shelter", "empty", "dissolve"],
-  [207.637, "glass", "still", "dissolve"],
-  [211.387, "sky", "ascension", "refraction"],
-  [218.887, "flight", "flight", "line", "roofLight"],
+  // storm.mjs: the bead under the rail, the drop into the puddle on the return, the tilt up to the gate.
+  [207.637, "sky", "ascension", "dissolve", "storm"],
   [226.387, "shelter", "close", "shutter"],
   [233.887, "city", "flood"],
   [241.387, "sky", "return", "aperture"],
@@ -214,39 +213,8 @@ export function createFilm(canvas, { use3D = true } = {}) {
     ctx.save();
     try {
       ctx.setTransform(canvas.width / WIDTH, 0, 0, canvas.height / HEIGHT, 0, 0);
-      const stormStart = RETURN - 3 * BEAT;
-      const stormEnd = RETURN + 5 * BEAT;
-      const inStormTransition = time >= stormStart && time < stormEnd;
-      if (inStormTransition) {
-        const storm = shotIndex(RETURN);
-        const phase = smooth(stormStart, stormEnd, time);
-        drawShot(ctx, storm, time, motion.matches, drawLocation);
-        drawShot(previousCtx, storm - 1, time, motion.matches, drawLocation);
-        if (motion.matches) {
-          blend(ctx, previous, "dissolve", phase, true);
-        } else {
-          // Warm light first catches the glass bead, then spreads along the slant of the rain.
-          const radius = 2 + 1340 * phase * phase;
-          previousCtx.save();
-          previousCtx.translate(640, 362);
-          previousCtx.rotate(-.28);
-          previousCtx.scale(1 + .35 * phase, 1);
-          const edge = previousCtx.createRadialGradient(0, 0, 0, 0, 0, radius);
-          edge.addColorStop(0, "#000");
-          edge.addColorStop(.66, "#000");
-          edge.addColorStop(.84, "rgba(0,0,0,.64)");
-          edge.addColorStop(1, "transparent");
-          previousCtx.globalCompositeOperation = "destination-out";
-          previousCtx.fillStyle = edge;
-          previousCtx.globalAlpha = smooth(0, .12, phase);
-          previousCtx.fillRect(-radius, -radius, radius * 2, radius * 2);
-          previousCtx.restore();
-          ctx.drawImage(previous, 0, 0, WIDTH, HEIGHT);
-        }
-      } else {
-        drawShot(ctx, index, time, motion.matches, drawLocation);
-      }
-      if (!inStormTransition && index > 0 && transition && progress < 1) {
+      drawShot(ctx, index, time, motion.matches, drawLocation);
+      if (index > 0 && transition && progress < 1) {
         drawShot(previousCtx, index - 1, time, motion.matches, drawLocation);
         blend(ctx, previous, transition, smooth(0, 1, progress), motion.matches);
       }

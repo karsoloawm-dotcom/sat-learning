@@ -1,5 +1,6 @@
 import * as THREE from './vendor/three.module.min.mjs';
 import { GLTFLoader } from './vendor/GLTFLoader.mjs';
+import { createStorm } from './storm.mjs';
 
 const FOV = 43;
 const W = 1280;
@@ -126,19 +127,25 @@ function releaseScene(scene) {
 function reflectWater(root) {
   const time = {value: 0};
   const sun = {value: 0};
+  // Planar reflection and ripples, used only by the storm shot (storm.mjs); mirrorMix 0 leaves the puddles as before.
+  const mirror = {value: null};
+  const mirrorMatrix = {value: new THREE.Matrix4()};
+  const mirrorMix = {value: 0};
+  const ripples = {value: [new THREE.Vector4(0, 0, -99, 0), new THREE.Vector4(0, 0, -99, 0), new THREE.Vector4(0, 0, -99, 0)]};
+  const split = {value: new THREE.Vector3(0, 0, 0)};
   const water = new Set();
   root.traverse(obj => {
-    if (obj.isMesh && obj.material.name === 'water') water.add(obj.material);
+    if (obj.isMesh && obj.material.name.startsWith('water')) water.add(obj.material); // Blender exports 'water.001'
   });
   for (const mat of water) {
     mat.onBeforeCompile = shader => {
-      shader.uniforms.wwboTime = time;
-      shader.uniforms.wwboSun = sun;
+      Object.assign(shader.uniforms, { wwboTime: time, wwboSun: sun, wwboMirror: mirror, wwboMirrorMatrix: mirrorMatrix, wwboMirrorMix: mirrorMix, wwboRipples: ripples, wwboSplit: split });
       shader.vertexShader = 'varying vec3 surfacePoint;\n' + shader.vertexShader.replace(
         '#include <worldpos_vertex>',
         '#include <worldpos_vertex>\nsurfacePoint = (modelMatrix * vec4(transformed, 1.0)).xyz;'
       );
-      shader.fragmentShader = 'varying vec3 surfacePoint; uniform float wwboTime; uniform float wwboSun;\n'
+      shader.fragmentShader = 'varying vec3 surfacePoint; uniform float wwboTime; uniform float wwboSun; uniform sampler2D wwboMirror;'
+        + ' uniform mat4 wwboMirrorMatrix; uniform float wwboMirrorMix; uniform vec4 wwboRipples[3]; uniform vec3 wwboSplit;\n'
         + shader.fragmentShader.replace('#include <opaque_fragment>', `
           vec3 eye = normalize(cameraPosition - surfacePoint);
           float grazing = pow(1.0 - max(0., eye.y), 1.9);
@@ -149,10 +156,31 @@ function reflectWater(root) {
           float flare = pow(max(0., dot(reflected, normalize(vec3(.54,.38,-.65)))), 16.);
           outgoingLight = mix(outgoingLight, sky, .23+.48*grazing)
             + vec3(.7,.45,.24)*wwboSun*flare*.48 + fleck*grazing*.015;
+          if (wwboMirrorMix > 0.) {
+            // Expanding ring packets (x, z, start time, strength) bend the mirrored image and catch the light.
+            vec2 bend = vec2(0.); float crest = 0.;
+            for (int i = 0; i < 3; i++) {
+              vec4 drop = wwboRipples[i];
+              float age = wwboTime - drop.z;
+              if (age <= 0. || drop.w <= 0.) continue;
+              vec2 away = surfacePoint.xz - drop.xy;
+              float d = length(away), front = .05 + age*.34, behind = front - d;
+              float packet = smoothstep(-.025, .0, behind) * exp(-max(behind, 0.)*7.) * exp(-age*1.05) / (1. + d*3.);
+              float slope = cos(behind*118.) * packet * drop.w;
+              bend += normalize(away + 1e-5) * slope; crest += max(slope, 0.);
+            }
+            vec4 projected = wwboMirrorMatrix * vec4(surfacePoint, 1.);
+            vec3 mirrored = texture2D(wwboMirror, projected.xy / projected.w + bend*.035).rgb;
+            // The paver seam splits the reflection for a moment: grey storm on the near side, gold on the far side.
+            float far = smoothstep(-.012, .012, wwboSplit.x - surfacePoint.z);
+            vec3 tint = mix(vec3(.78,.84,.92), mix(vec3(.72,.8,.9), vec3(1.32,1.02,.62), far), wwboSplit.y);
+            tint = mix(tint, vec3(1.12,1.,.84), wwboSplit.z);
+            outgoingLight = mix(outgoingLight, mirrored*tint*.56, wwboMirrorMix*(.52 + .3*grazing)) + crest*vec3(.55,.6,.62)*.45;
+          }
           #include <opaque_fragment>`);
     };
   }
-  return { time, sun };
+  return { time, sun, mirror, mirrorMatrix, mirrorMix, ripples, split };
 }
 
 function weather(pen, frame, mode) {
@@ -213,6 +241,7 @@ export function createTokyoRenderer(redraw) {
   });
   const actor = umbrella();
   scene.add(overcast, sun, sun.target, actor);
+  const storm = createStorm({ renderer, scene, camera, sun, overcast, lanterns, sky, actor, attach: set => attach(set) });
   scene.fog = new THREE.FogExp2('#afc4cd');
   const loader = new GLTFLoader();
   const models = new Map();
@@ -235,7 +264,7 @@ export function createTokyoRenderer(redraw) {
         model.root = root;
         root.traverse(obj => {
           if (!obj.isMesh) return;
-          obj.castShadow = !obj.name.startsWith('Floor') && obj.material.name !== 'water';
+          obj.castShadow = !obj.name.startsWith('Floor') && !obj.material.name.startsWith('water');
           obj.receiveShadow = true;
           if (obj.material.map) obj.material.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
         });
@@ -249,6 +278,19 @@ export function createTokyoRenderer(redraw) {
     return models.get(key);
   }
 
+  function attach(set) {
+    const best = load(set, ultra);
+    const model = best.root || !ultra ? best : load(set);
+    if (!model.root) return null;
+    if (current !== model.root) {
+      current?.removeFromParent();
+      current = model.root;
+      scene.add(current);
+      previousShot = undefined;
+    }
+    return model;
+  }
+
   return {
     prepare() {
       return Promise.all(['rooftop', 'tabata', 'tokyo'].map(set => load(set, ultra).ready));
@@ -260,19 +302,17 @@ export function createTokyoRenderer(redraw) {
     },
     draw(pen, frame, width, height) {
       if (failed || disposed) return false;
-      const shot = SHOTS[frame.mode];
-      const best = load(shot.set, ultra);
-      const model = best.root || !ultra ? best : load(shot.set);
-      if (!model.root) return false;
-      if (current !== model.root) {
-        current?.removeFromParent();
-        current = model.root;
-        scene.add(current);
-        previousShot = undefined;
-      }
       if (renderer.domElement.width !== width || renderer.domElement.height !== height) {
         renderer.setSize(width, height, false);
       }
+      if (frame.mode === 'storm') {
+        previousShot = undefined;
+        return storm.draw(pen, frame, ultra);
+      }
+      storm.hide();
+      const shot = SHOTS[frame.mode];
+      const model = attach(shot.set);
+      if (!model) return false;
       const p = easing(frame.progress) * (frame.reduced ? .26 : 1);
       camera.position.copy(V(...shot.start)).lerp(V(...shot.end), p);
       const focus = V(...shot.from).lerp(V(...shot.to), p);
@@ -329,6 +369,7 @@ export function createTokyoRenderer(redraw) {
       disposed = true;
       for (const { root } of models.values()) if (root) releaseScene(root);
       releaseScene(actor);
+      storm.dispose();
       sky.forEach(texture => texture.dispose());
       renderer.dispose();
       renderer.forceContextLoss();

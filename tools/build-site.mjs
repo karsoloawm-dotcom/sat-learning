@@ -74,6 +74,7 @@ const files = [
   'assets/we-will-be-okay/graphics.mjs',
   'assets/we-will-be-okay/flight.mjs',
   'assets/we-will-be-okay/city.mjs',
+  'assets/we-will-be-okay/storm.mjs',
   'assets/we-will-be-okay/vendor/three.module.min.mjs',
   'assets/we-will-be-okay/vendor/GLTFLoader.mjs',
   'assets/we-will-be-okay/vendor/BufferGeometryUtils.mjs',
