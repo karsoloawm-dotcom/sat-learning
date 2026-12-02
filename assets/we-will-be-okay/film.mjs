@@ -75,7 +75,7 @@ const SHOTS = [
 // whole frame at the end of the shot.
 const SPLITS = {
   roof: { a: { location: "roofRain" }, b: { location: "riverSun", renderer: "city", mode: "flood" }, phase: 0 },
-  tabata: { a: { location: "tabataRain" }, b: { location: "roofsSun", renderer: "city", mode: "dawn" }, phase: 2.1 },
+  tabata: { a: { location: "tabataRain" }, b: { location: "overgrownRooftopSun", renderer: "city", mode: "dawn" }, phase: 2.1 },
   charm: { a: { renderer: "charm", mode: "rain" }, b: { renderer: "city", mode: "dawn" }, phase: 4.2, close: true },
 };
 const seam = { x: .5, at: -1e9, touched: false, pos: .5, swapped: false, flashAt: -1e9 };
