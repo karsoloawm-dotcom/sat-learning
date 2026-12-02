@@ -64,19 +64,25 @@ const SHOTS = [
   [299.852, "city", "dawn"],
   [302.657, "flight", "release"],
   [303.602, "shelter", "crossing"], // a one-second callback to the overhead umbrellas
-  [304.649, "city", "dawn", "dissolve", "tabataMorning"],
+  [300, "city", "flood", null, "c1"],
+  [302, "city", "flood", null, "c2"],
+  [304, "city", "flood", null, "c3"],
+  [306, "city", "flood", null, "c4"],
+  [308, "city", "flood", null, "c5"],
+  [310, "city", "flood", null, "c6"],
+  [320.649, "city", "dawn", "dissolve", "tabataMorning"],
   [318.11, "flight", "release", "dissolve", null, { x: -110, s: 1.18 }],
   [325.07, "signal", "final", "dissolve"],
 ];
 
-// Weather splits, in the spirit of the site's Zenzenzense film: the same place at the same moment, raining on one side
-// of a slanted seam and sunlit on the other. The seam drifts on its own (so renders are fixed), follows the pointer for a
+// Weather splits, in the spirit of the site's Zenzenzense film: two places in Tokyo at the same moment, raining on one
+// side of a slanted seam and sunlit on the other. The seam drifts on its own (so renders are fixed), follows the pointer for a
 // while after it moves over the film, and "Swap weather" in the player trades the sides. close: the rain side takes the
 // whole frame at the end of the shot.
 const SPLITS = {
-  roof: { a: { location: "roofRain" }, b: { location: "roofSun" }, phase: 0 },
-  tabata: { a: { location: "tabataRain" }, b: { location: "tabataSun" }, phase: 2.1 },
-  charm: { a: { renderer: "charm", mode: "rain" }, b: { renderer: "charm", mode: "sun" }, phase: 4.2, close: true },
+  roof: { a: { location: "roofRain" }, b: { location: "riverSun", renderer: "city", mode: "flood" }, phase: 0 },
+  tabata: { a: { location: "tabataRain" }, b: { location: "roofsSun", renderer: "city", mode: "dawn" }, phase: 2.1 },
+  charm: { a: { renderer: "charm", mode: "rain" }, b: { renderer: "city", mode: "dawn" }, phase: 4.2, close: true },
 };
 const seam = { x: .5, at: -1e9, touched: false, pos: .5, swapped: false, flashAt: -1e9 };
 

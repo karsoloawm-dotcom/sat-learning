@@ -735,11 +735,11 @@ export function drawCharm(g, f) {
   g.fillStyle = sun ? "#5a4636" : "#0b111c";
   g.fillRect(0, 0, W, 26);
   g.fillRect(0, H - 70, W, 70);
-  g.fillRect(W / 2 - 230, 0, 18, H);
-  g.fillRect(0, H / 2 + 40, W / 2 - 230, 16);
-  // The charm hangs off-centre from a string and sways.
+  g.fillRect(150, 0, 18, H);
+  g.fillRect(0, H / 2 + 40, 150, 16);
+  // The charm hangs left of centre, on the rain side of the 3:12 split, and sways.
   const sway = Math.sin(time * 1.25) * .07;
-  const top = [700, 26];
+  const top = [400, 26];
   g.save();
   g.translate(...top);
   g.rotate(sway);

@@ -66,15 +66,23 @@ const SHOTS = {
     from: [-.5, 7, 24.5], to: [-.3, 8.6, 24.5], fov: 52, mist: .0105, light: .1,
     shadow: [0, 2, 24, 24], direction: [-26, -9, 33],
   },
-  // The sunlit halves of the weather splits: the same cameras as roofRain and tabataRain.
-  roofSun: {
-    set: 'rooftop', start: [.1, -11.4, 25.65], end: [-.65, 2.9, 25.9],
-    from: [.45, 10, 25.55], to: [.12, 11.7, 25.7], fov: 49, mist: .0065, light: .87,
-    shadow: [0, 8, 24, 23], direction: [13, 20, 9],
+  c1: { set: 'tokyo', start: [200, 150, 45], end: [200, 150, 45], from: [40, -300, 10], to: [40, -300, 10], fov: 50, mist: .0012, light: .9 },
+  c2: { set: 'tokyo', start: [150, -250, 6], end: [150, -250, 6], from: [150, 60, 4], to: [150, 60, 4], fov: 50, mist: .0012, light: .9 },
+  c3: { set: 'tokyo', start: [300, -320, 20], end: [300, -320, 20], from: [40, -60, 4], to: [40, -60, 4], fov: 50, mist: .0012, light: .9 },
+  c4: { set: 'tokyo', start: [120, 320, 30], end: [120, 320, 30], from: [180, -200, 8], to: [180, -200, 8], fov: 50, mist: .0012, light: .9 },
+  c5: { set: 'tokyo', start: [60, -420, 12], end: [60, -420, 12], from: [100, 0, 3], to: [100, 0, 3], fov: 50, mist: .0012, light: .9 },
+  c6: { set: 'tokyo', start: [240, 40, 24], end: [240, 40, 24], from: [60, -300, 6], to: [60, -300, 6], fov: 50, mist: .0012, light: .9 },
+  // The sunlit halves of the weather splits, elsewhere in Tokyo (both keep Tokyo Tower out of frame):
+  // the river and its bridge from a high roof, and the rooftops of the blocks to the north.
+  riverSun: {
+    set: 'tokyo', start: [200, 150, 45], end: [188, 128, 43],
+    from: [270, -300, 6], to: [262, -300, 6], fov: 50, mist: .0012, light: .9,
+    shadow: [120, -60, 10, 300], direction: [55, 90, 39],
   },
-  tabataSun: {
-    set: 'tabata', start: [1.66, -9.1, 2.39], end: [-1.1, 6.8, 4.14],
-    from: [-.6, 23, 4.4], to: [-4, 23, 4.0], fov: 52, mist: .011, light: .96,
+  roofsSun: {
+    set: 'tokyo', start: [120, 320, 30], end: [132, 300, 31],
+    from: [180, -200, 8], to: [170, -200, 8], fov: 50, mist: .0012, light: .9,
+    shadow: [150, 80, 10, 300], direction: [55, 90, 39],
   },
   // Tracks along the rail toward the gate and stops where the storm's bead shot picks up.
   fencePush: {

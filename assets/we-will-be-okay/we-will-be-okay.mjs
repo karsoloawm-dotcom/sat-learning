@@ -214,9 +214,26 @@ function showPlayer(onClose) {
     }
   }
 
+  let clockAudio = -1, clockAt = 0, clockShown = 0;
+  function filmTime() {
+    const now = performance.now(), heard = audio.currentTime;
+    if (audio.paused || audio.seeking) {
+      clockAudio = -1;
+      return (clockShown = heard);
+    }
+    if (heard !== clockAudio) {
+      clockAudio = heard;
+      clockAt = now;
+    }
+    const steady = clockAudio + Math.min(.3, (now - clockAt) / 1000 * audio.playbackRate);
+    // Follow the steady clock; if the audio jumps (a seek), go with it.
+    clockShown = Math.abs(steady - clockShown) > .5 ? steady : Math.max(clockShown, steady);
+    return clockShown;
+  }
+
   function render(force = false) {
     if (!film || closed) return;
-    const time = audio.currentTime;
+    const time = filmTime();
     if (force || time !== lastFrameTime) {
       film.draw(time);
       lastFrameTime = time;
