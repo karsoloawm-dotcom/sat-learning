@@ -1,0 +1,4 @@
+# Cloudflare Workers Builds still deploys this repo with `npx wrangler deploy` and no config, so
+# Wrangler publishes the repository root. Workers rejects assets over 25 MiB: keep those out there.
+# 4K Ultra then uses tokyo.glb on Cloudflare; Netlify serves the full build from dist/.
+assets/we-will-be-okay/3d/tokyo-ultra.glb
