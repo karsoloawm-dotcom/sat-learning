@@ -6,6 +6,26 @@ const RAIN_LIGHT = new THREE.Color('#c4d9eb');
 const OVERCAST = new THREE.Color('#929fae');
 const CLEAR = new THREE.Color('#ffffff');
 
+const CLOUD_DRIFT = `
+  vec2 driftingCloudUV(vec2 uv, float seconds) {
+    // Hold the opening and bright rim in place so the shaft stays aligned.
+    float distanceToOpening = length((uv - vec2(.50625,.6145)) / vec2(.107,.092));
+    float bank = smoothstep(.86,1.68,distanceToOpening);
+    vec2 edge = smoothstep(vec2(0.),vec2(.07),min(uv,1.-uv));
+    vec2 drift = vec2(-.029*sin(seconds*.17), .009*sin(seconds*.21));
+    return uv + drift*bank*edge;
+  }
+`;
+
+function animateSky(material, clock) {
+  material.onBeforeCompile = shader => {
+    shader.uniforms.clock = clock;
+    shader.fragmentShader = 'uniform float clock;\n' + CLOUD_DRIFT
+      + shader.fragmentShader.replace('#include <map_fragment>',
+        'diffuseColor *= texture2D(map, driftingCloudUV(vMapUv, clock));');
+  };
+}
+
 async function loadModel(file) {
   const loader = new GLTFLoader();
   const response = await fetch(new URL(file, ROOT));
@@ -69,13 +89,27 @@ function shaft(foot, top, radius, gain, weather) {
 function canopyLighting(mat, atlas, clock, weather, isGround) {
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { roofAtlas: {value: atlas}, clock, weather });
-    shader.vertexShader = 'varying vec3 meadow;\n' + shader.vertexShader.replace(
-      '#include <worldpos_vertex>', `#include <worldpos_vertex>
-        vec4 localMeadow=vec4(transformed,1.);
+    shader.vertexShader = 'uniform float clock,weather; varying vec3 meadow;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>', `
+        vec4 point = vec4(transformed,1.);
+        vec4 origin = vec4(0.,0.,0.,1.);
         #ifdef USE_INSTANCING
-          localMeadow=instanceMatrix*localMeadow;
+          point = instanceMatrix*point;
+          origin = instanceMatrix*origin;
         #endif
-        meadow=(modelMatrix*localMeadow).xyz;`);
+        point = modelMatrix*point;
+        meadow = point.xyz;
+        ${isGround ? '' : `
+          // Height-squared bending anchors the roots and carries tips in travelling waves.
+          origin = modelMatrix*origin;
+          float height = clamp(point.y - max(0.,origin.y), 0., 1.5);
+          float phase = origin.x*1.55 + origin.z*.82;
+          float gust = .44*sin(phase-clock*2.) + .23*sin(.63*phase-clock*3.67);
+          float sway = .25*height*height*gust*(1.+weather*.48);
+          point.xyz += vec3(sway, -.20*abs(sway), .44*sway);
+        `}
+        vec4 mvPosition = viewMatrix*point;
+        gl_Position = projectionMatrix*mvPosition;`);
     shader.fragmentShader = 'uniform sampler2D roofAtlas; uniform float clock,weather; varying vec3 meadow;\n'
       + shader.fragmentShader.replace('#include <opaque_fragment>', `
         vec2 p=vec2(meadow.x,-meadow.z);
@@ -149,7 +183,7 @@ function reflectSky(material, skyMap, clock, weather) {
       varying vec3 rooftopPoint;
       uniform sampler2D vault;
       uniform float clock, weather;
-    ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
+    ` + CLOUD_DRIFT + shader.fragmentShader.replace('#include <opaque_fragment>', `
       vec2 p = rooftopPoint.xz;
       vec2 n = vec2(sin(49.*p.y + 2.4*sin(11.*p.x) + clock),
                     sin(38.*p.x - 13.*p.y + clock*1.4));
@@ -158,7 +192,7 @@ function reflectSky(material, skyMap, clock, weather) {
       vec2 uv = vec2(.5 + atan(refl.x, -refl.z)/2.7925268,
                      (540.-300.*refl.y/max(.025,length(refl.xz)))/630.);
       uv = clamp(uv,.001,.999);
-      vec3 reflected = texture2D(vault, uv).rgb * mix(vec3(.87,.94,.96),vec3(.47,.56,.64),weather);
+      vec3 reflected = texture2D(vault, driftingCloudUV(uv, clock)).rgb * mix(vec3(.87,.94,.96),vec3(.47,.56,.64),weather);
       outgoingLight = mix(outgoingLight*.35, reflected, .25+.62*pow(1.-max(0.,eye.y),1.6));
       #include <opaque_fragment>`);
   };
@@ -187,7 +221,7 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
     materials.add(mat);
     for (const value of Object.values(mat)) if (value?.isTexture) textures.add(value);
     if (mat.map) mat.map.anisotropy = anisotropy;
-    if (mat.name === 'Painted sky') {
+    if (mat.name === 'Painted sky' || mat.name === 'Painted sky still') {
       sky ??= new THREE.MeshBasicMaterial({ map: mat.map ?? mat.emissiveMap, side: THREE.DoubleSide,
         depthWrite: false, fog: false, toneMapped: false });
       mesh.material = sky;
@@ -201,6 +235,7 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
     }
   });
   const clock = { value: 0 }, weather = { value: 0 };
+  if (sky) animateSky(sky, clock);
   if (ground?.map) {
     for (const mat of materials) {
       if (mat === ground || mat.name === 'Botanical pigment' || mat.name === 'Flower bank')
