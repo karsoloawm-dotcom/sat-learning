@@ -86,30 +86,46 @@ function shaft(foot, top, radius, gain, weather) {
   return mesh;
 }
 
+function projectMeadow(shader, clock, weather, { bend, sampleCanopy }) {
+  if (bend) Object.assign(shader.uniforms, { clock, weather });
+  shader.vertexShader = (bend ? 'uniform float clock,weather;\n' : '')
+    + (sampleCanopy ? 'varying vec3 meadow;\n' : '')
+    + shader.vertexShader.replace('#include <project_vertex>', `
+      vec4 roofPoint = vec4(transformed,1.);
+      #ifdef USE_BATCHING
+        roofPoint = batchingMatrix*roofPoint;
+      #endif
+      #ifdef USE_INSTANCING
+        roofPoint = instanceMatrix*roofPoint;
+      #endif
+      roofPoint = modelMatrix*roofPoint;
+      ${sampleCanopy ? 'meadow = roofPoint.xyz;' : ''}
+      ${bend ? `
+        // Evaluate wind at each shoot's origin and anchor its roots.
+        vec4 origin = vec4(0.,0.,0.,1.);
+        #ifdef USE_BATCHING
+          origin = batchingMatrix*origin;
+        #endif
+        #ifdef USE_INSTANCING
+          origin = instanceMatrix*origin;
+        #endif
+        origin = modelMatrix*origin;
+        float height = clamp(roofPoint.y - max(0.,origin.y), 0., 1.5);
+        float phase = origin.x*1.55 + origin.z*.82;
+        float gust = .44*sin(phase-clock*2.) + .23*sin(.63*phase-clock*3.67);
+        float sway = .25*height*height*gust*(1.+weather*.48);
+        roofPoint.xyz += vec3(sway, -.20*abs(sway), .44*sway);
+      ` : ''}
+      vec4 mvPosition = viewMatrix*roofPoint;
+      gl_Position = projectionMatrix*mvPosition;`)
+      // The lighting and distance shaders need the same bent position as projection.
+      .replace('#include <worldpos_vertex>', 'vec4 worldPosition = roofPoint;');
+}
+
 function canopyLighting(mat, atlas, clock, weather, isGround) {
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { roofAtlas: {value: atlas}, clock, weather });
-    shader.vertexShader = 'uniform float clock,weather; varying vec3 meadow;\n' + shader.vertexShader.replace(
-      '#include <project_vertex>', `
-        vec4 point = vec4(transformed,1.);
-        vec4 origin = vec4(0.,0.,0.,1.);
-        #ifdef USE_INSTANCING
-          point = instanceMatrix*point;
-          origin = instanceMatrix*origin;
-        #endif
-        point = modelMatrix*point;
-        meadow = point.xyz;
-        ${isGround ? '' : `
-          // Height-squared bending anchors the roots and carries tips in travelling waves.
-          origin = modelMatrix*origin;
-          float height = clamp(point.y - max(0.,origin.y), 0., 1.5);
-          float phase = origin.x*1.55 + origin.z*.82;
-          float gust = .44*sin(phase-clock*2.) + .23*sin(.63*phase-clock*3.67);
-          float sway = .25*height*height*gust*(1.+weather*.48);
-          point.xyz += vec3(sway, -.20*abs(sway), .44*sway);
-        `}
-        vec4 mvPosition = viewMatrix*point;
-        gl_Position = projectionMatrix*mvPosition;`);
+    projectMeadow(shader, clock, weather, { bend: !isGround, sampleCanopy: true });
     shader.fragmentShader = 'uniform sampler2D roofAtlas; uniform float clock,weather; varying vec3 meadow;\n'
       + shader.fragmentShader.replace('#include <opaque_fragment>', `
         vec2 p=vec2(meadow.x,-meadow.z);
@@ -211,6 +227,7 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
   group.name = 'Overgrown rooftop';
   const presets = Object.fromEntries(['lowWide', 'highWide', 'flowers'].map(name => [name, group.getObjectByName('preset_' + name)]));
   const geometries = new Set(), materials = new Set(), textures = new Set(), instances = [];
+  const foliage = [];
   let sky, water, ground;
   const anisotropy = Math.min(8, renderer?.capabilities.getMaxAnisotropy() ?? 1);
   group.traverse(mesh => {
@@ -232,14 +249,25 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
       mesh.castShadow = !['Puddle', 'Crevice', 'Canopy lightmap'].includes(mat.name);
       if (mat.name === 'Puddle') water = mat;
       if (mat.name === 'Canopy lightmap') ground = mat;
+      if (mat.name === 'Botanical pigment' || mat.name === 'Flower bank') foliage.push(mesh);
     }
   });
   const clock = { value: 0 }, weather = { value: 0 };
   if (sky) animateSky(sky, clock);
   if (ground?.map) {
-    for (const mat of materials) {
-      if (mat === ground || mat.name === 'Botanical pigment' || mat.name === 'Flower bank')
-        canopyLighting(mat, ground.map, clock, weather, mat === ground);
+    canopyLighting(ground, ground.map, clock, weather, true);
+    for (const mat of new Set(foliage.map(mesh => mesh.material))) {
+      canopyLighting(mat, ground.map, clock, weather, false);
+    }
+    const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    const distance = new THREE.MeshDistanceMaterial();
+    for (const mat of [depth, distance]) {
+      mat.onBeforeCompile = shader => projectMeadow(shader, clock, weather, { bend: true });
+      materials.add(mat);
+    }
+    for (const mesh of foliage) {
+      mesh.customDepthMaterial = depth;
+      mesh.customDistanceMaterial = distance;
     }
   }
   if (water && sky?.map) reflectSky(water, sky.map, clock, weather);
@@ -283,9 +311,12 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
   if (renderer) renderer.shadowMap.needsUpdate = true;
 
   function update(t = 0, rainAmount = 0) {
+    const amount = THREE.MathUtils.clamp(rainAmount, 0, 1);
+    if (foliage.length && ground?.map && (clock.value !== t || weather.value !== amount)) {
+      sun.shadow.needsUpdate = true;
+    }
     // A preceding split pass may have consumed the renderer-wide shadow request.
     if (renderer && sun.shadow.needsUpdate) renderer.shadowMap.needsUpdate = true;
-    const amount = THREE.MathUtils.clamp(rainAmount, 0, 1);
     clock.value = rain.material.uniforms.time.value = t;
     weather.value = rain.material.uniforms.amount.value = amount;
     rain.visible = amount > .001;
