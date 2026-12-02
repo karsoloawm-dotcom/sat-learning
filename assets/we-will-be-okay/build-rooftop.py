@@ -1503,6 +1503,50 @@ def bake_canopy(directory):
     return bakes
 
 
+def thin_grass(scene):
+    """Keep the old blade shapes but leave irregular patches of exposed rooftop."""
+    if scene.get('short_rooftop_grass'):
+        return False
+    grass=scene.objects['Grass']
+    original=grass.data
+    blades=vertices(original).reshape(-1,10,3)
+    colors=pigment(original).reshape(-1,10,3)
+    roots=blades[:,0]
+    x,y=roots[:,0],roots[:,1]
+    rng=np.random.default_rng(275)
+    cells=rng.random((32,32),dtype=np.float32)
+    clumps=.63*sample(cells,1.05*x+13,1.05*y+7,True)+.37*sample(cells,2.3*x+2,2.3*y+17,True)
+    cover=smooth((clumps-.19)/.63)
+    keep=(roots[:,2]>-.1)&(rng.random(len(roots))<.12+.62*cover)
+    blades=blades[keep]
+    colors=colors[keep]
+    ground=blades[:,:1,2].copy()
+    height=blades[:,-1,2]-ground[:,0]
+    scale=np.minimum(.35+.22*cover[keep],.43/np.maximum(.01,height))
+    blades[:,:,2]=ground+(blades[:,:,2]-ground)*scale[:,None]
+    origin=blades[:,:1,:2].copy()
+    blades[:,:,0:2]=origin+(blades[:,:,0:2]-origin)*np.sqrt(scale[:,None,None])
+
+    idx=np.arange(len(blades))*10
+    faces=[]
+    for j in (0,2,4):
+        faces.extend((idx[:,None]+[j,j+1,j+3,j+2]).tolist())
+    faces.extend((idx[:,None]+[6,7,8]).tolist())
+    mesh=bpy.data.meshes.new('Short tufted rooftop grass')
+    mesh.from_pydata(blades.reshape(-1,3).tolist(),[],faces)
+    for material in original.materials:
+        mesh.materials.append(material)
+    tint_attr=mesh.color_attributes.new(name='tint',type='BYTE_COLOR',domain='POINT')
+    rgba=np.ones((len(blades)*10,4),np.float32)
+    rgba[:,:3]=colors.reshape(-1,3)
+    tint_attr.data.foreach_set('color',rgba.ravel())
+    grass.data=mesh
+    bpy.data.meshes.remove(original)
+    scene['short_rooftop_grass']=True
+    print(f'Kept {len(blades):,} grass blades, capped at 0.43 m',flush=True)
+    return True
+
+
 def rgb_bytes(linear_rgb):
     c=np.clip(linear_rgb,0.,1.)
     return np.uint8(np.round(255*np.where(c<=.0031308,12.92*c,1.055*c**(1/2.4)-.055)))
@@ -1513,7 +1557,8 @@ def linked_instances(name,prototypes,roots,scales,rotations,coll,ultra_fraction=
     parent=obj(coll,name,None)
     for i,(root,size,angle) in enumerate(zip(roots,scales,rotations)):
         data=prototypes[i%len(prototypes)]
-        instance=obj(coll,name,data,root,float(angle),float(size),parent)
+        scale=float(size) if np.ndim(size)==0 else tuple(map(float,size))
+        instance=obj(coll,name,data,root,float(angle),scale,parent)
         if ultra_fraction and (i*7919%1009)/1009 < ultra_fraction:
             instance['ultra_detail']=True
 
@@ -1530,13 +1575,14 @@ def grass_lod(source,coll,mat,rng):
     # several real blades in each tuft; only the repeated geometry goes to GPU.
     for j in range(6):
         g=Mesh(2)
-        for idx in rng.choice(ids,24):
-            stem=(a[idx]-roots[idx])/max(.1,height[idx])
-            stem[:,:2]*=.91
+        for idx in rng.choice(ids,20):
+            stem=a[idx]-roots[idx]
+            stem[:,2]/=max(.06,height[idx])
+            stem[:,:2]/=.28+.48*height[idx]
             width=(stem[1::2]-stem[::2])*.48
             stem[1::2]+=width
             stem[::2]-=width
-            stem+=np.array([*rng.uniform(-.16,.16,2),0])
+            stem+=np.array([*rng.uniform(-.19,.19,2),0])
             color=rgb_bytes(c[idx])
             for lo,hi in ((0,4),(4,8)):
                 inds=[lo,lo+1,hi+1,hi]
@@ -1545,7 +1591,9 @@ def grass_lod(source,coll,mat,rng):
                 g.face(stem[inds],None,colors=color[inds].tolist())
         prototypes.append(g.data(f'Meadow tuft {j}',mat))
     idx=rng.choice(ids,len(ids)//33,replace=False)
-    linked_instances('Bentgrass',prototypes,roots[idx],height[idx],rng.uniform(0,TAU,len(idx)),coll,.43)
+    spread=.28+.48*height[idx]
+    scales=np.column_stack((spread,spread,height[idx]))
+    linked_instances('Bentgrass',prototypes,roots[idx],scales,rng.uniform(0,TAU,len(idx)),coll,.43)
 
 
 def leaf_lod(source,name,coll,mat,rng,step):
@@ -1747,11 +1795,12 @@ def main():
         native_updated = add_native_motion()
         polished = polish_opening(bpy.context.scene, directory)
         storm = prepare_storm(bpy.context.scene, directory)
+        grass = thin_grass(bpy.context.scene)
         if args.proof:
             gpu()
             still('lowWide',args.proof,960,10)
             return
-        if args.base or native_updated or polished or storm:
+        if args.base or native_updated or polished or storm or grass:
             bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE),compress=True)
         if args.stills:
             gpu()
