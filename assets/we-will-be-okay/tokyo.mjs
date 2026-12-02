@@ -1,0 +1,337 @@
+import * as THREE from './vendor/three.module.min.mjs';
+import { GLTFLoader } from './vendor/GLTFLoader.mjs';
+
+const FOV = 43;
+const W = 1280;
+const H = 720;
+const ROOT = new URL('./3d/', import.meta.url);
+// The hosted build splits GLBs above Netlify's 10 MB per-file guidance into numbered parts listed in parts.json
+// (tools/build-site.mjs). Without that file (a local checkout) the whole GLB loads as usual.
+let partList;
+async function splitModel(file) {
+  partList ??= fetch(new URL('parts.json', ROOT)).then(response => response.ok ? response.json() : {}).catch(() => ({}));
+  const count = (await partList)[file];
+  if (!count) return null;
+  const parts = await Promise.all(Array.from({ length: count }, async (_, i) => {
+    const response = await fetch(new URL(file + '.' + i, ROOT));
+    if (!response.ok) throw new Error('Missing part ' + i + ' of ' + file);
+    return response.arrayBuffer();
+  }));
+  return new Blob(parts).arrayBuffer();
+}
+const LIGHT = new THREE.Color('#ffdab1');
+const AERIAL_HAZE = new THREE.Color('#c4cdce');
+const V = (x, y, height) => new THREE.Vector3(x, height, -y);
+const mix = (a, b, p) => a + (b - a) * p;
+const easing = p => p * p * (3 - 2 * p);
+
+const SHOTS = {
+  roofRain: {
+    set: 'rooftop', start: [.1, -11.4, 25.65], end: [-.65, 2.9, 25.9],
+    from: [.45, 10, 25.55], to: [.12, 11.7, 25.7], fov: 49, mist: .0105, light: .1,
+    shadow: [0, 2, 24, 24], direction: [-26, -9, 33],
+  },
+  roofLight: {
+    set: 'rooftop', start: [-1.26, 4.1, 24.62], end: [.95, 12.1, 27.1],
+    from: [.15, 10.35, 25.84], to: [.04, 16, 25.73], fov: 52, mist: .0065, light: .87,
+    shadow: [0, 8, 24, 23], direction: [13, 20, 9],
+  },
+  tokyoHigh: {
+    set: 'tokyo', start: [107, -89, 920], end: [-99, -279, 676],
+    from: [-67, 49, 2], to: [-126, 39, 28], fov: 47, mist: .00038, light: .32,
+    shadow: [-120, 10, 20, 476], direction: [60, 80, 59],
+  },
+  tokyoLow: {
+    set: 'tokyo', start: [53, -345, 286], end: [68, -134, 124],
+    from: [-141, 43, 77], to: [-148, 31, 58], fov: 44, mist: .001, light: .88,
+    shadow: [-130, 36, 40, 362], direction: [55, 90, 39],
+  },
+  tabataRain: {
+    set: 'tabata', start: [1.66, -9.1, 2.39], end: [-1.1, 6.8, 4.14],
+    from: [-.6, 23, 4.4], to: [-4, 23, 4.0], fov: 52, mist: .014, light: .19,
+  },
+  tabataMorning: {
+    set: 'tabata', start: [-2.3, 15.3, 6.23], end: [1.1, 22.4, 7.4],
+    from: [-16, 43.2, 2.7], to: [-22, 44, 1.6], fov: 48, mist: .011, light: .96,
+  },
+};
+
+function cloudTexture(sun) {
+  const sky = document.createElement('canvas');
+  sky.width = 512;
+  sky.height = 256;
+  const pen = sky.getContext('2d');
+  const image = pen.createImageData(sky.width, sky.height);
+  for (let y = 0; y < sky.height; y++) {
+    const t = y / (sky.height - 1);
+    for (let x = 0; x < sky.width; x++) {
+      const u = x / sky.width;
+      const wave = Math.sin(u*8.8 + 3*Math.sin(t*3.1)) + .47*Math.cos(u*22.1 + t*12)
+        + .39*Math.sin(t*37.2-u*19.1)+.22*Math.cos(t*51.2+u*38.6);
+      const cloud = Math.max(0, Math.min(1, .54 + wave*.43 - t*.53));
+      const breakLight = Math.exp(-((u-.72)**2*21+(t-.43)**2*10));
+      const i = (y*sky.width+x)*4;
+      image.data[i] = mix(63, 145, t) + cloud*(sun ? 30 : -21) + (sun ? 78 : 32)*breakLight;
+      image.data[i+1] = mix(90, 164, t) + cloud*(sun ? 31 : -18) + (sun ? 52 : 24)*breakLight;
+      image.data[i+2] = mix(120, 173, t) + cloud*(sun ? 21 : -9) + (sun ? 24 : 15)*breakLight;
+      image.data[i+3] = 255;
+    }
+  }
+  pen.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(sky);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function umbrella() {
+  const group = new THREE.Group();
+  const coat = new THREE.MeshStandardMaterial({ color: '#252e43', roughness: .83 });
+  const fabric = new THREE.MeshStandardMaterial({ color: '#d56c55', roughness: .54, side: THREE.DoubleSide });
+  const add = (geometry, material, y) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.y = y;
+    group.add(mesh);
+    return mesh;
+  };
+  add(new THREE.CylinderGeometry(.235, .3, .79, 9), coat, .86);
+  add(new THREE.SphereGeometry(.126, 10, 8), coat, 1.39);
+  add(new THREE.ConeGeometry(.7, .35, 9, 2, true), fabric, 1.67);
+  add(new THREE.CylinderGeometry(.013, .013, .62, 6), coat, 1.36);
+  for (const side of [-1, 1]) {
+    const boot = add(new THREE.CylinderGeometry(.081, .067, .56, 7), coat, .26);
+    boot.position.x = side*.115;
+    boot.rotation.z = side*.095;
+  }
+  return group;
+}
+
+function releaseScene(scene) {
+  const materials = new Set();
+  const textures = new Set();
+  scene.traverse(obj => {
+    if (!obj.isMesh) return;
+    obj.geometry.dispose();
+    for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+      materials.add(mat);
+      for (const value of Object.values(mat)) if (value?.isTexture) textures.add(value);
+    }
+  });
+  materials.forEach(mat => mat.dispose());
+  textures.forEach(texture => {
+    texture.dispose();
+    texture.image?.close?.();
+  });
+}
+
+function reflectWater(root) {
+  const time = {value: 0};
+  const sun = {value: 0};
+  const water = new Set();
+  root.traverse(obj => {
+    if (obj.isMesh && obj.material.name === 'water') water.add(obj.material);
+  });
+  for (const mat of water) {
+    mat.onBeforeCompile = shader => {
+      shader.uniforms.wwboTime = time;
+      shader.uniforms.wwboSun = sun;
+      shader.vertexShader = 'varying vec3 surfacePoint;\n' + shader.vertexShader.replace(
+        '#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\nsurfacePoint = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+      );
+      shader.fragmentShader = 'varying vec3 surfacePoint; uniform float wwboTime; uniform float wwboSun;\n'
+        + shader.fragmentShader.replace('#include <opaque_fragment>', `
+          vec3 eye = normalize(cameraPosition - surfacePoint);
+          float grazing = pow(1.0 - max(0., eye.y), 1.9);
+          float wrinkle = sin(surfacePoint.x*52.+sin(surfacePoint.z*79.)*1.8)*.035;
+          float fleck = pow(.5+.5*sin(surfacePoint.z*84.+wwboTime*1.8+surfacePoint.x*21.), 21.);
+          vec3 sky = mix(vec3(.09,.15,.22), vec3(.23,.35,.41), wwboSun);
+          vec3 reflected = reflect(-eye, normalize(vec3(wrinkle, 1., wrinkle*.5)));
+          float flare = pow(max(0., dot(reflected, normalize(vec3(.54,.38,-.65)))), 16.);
+          outgoingLight = mix(outgoingLight, sky, .23+.48*grazing)
+            + vec3(.7,.45,.24)*wwboSun*flare*.48 + fleck*grazing*.015;
+          #include <opaque_fragment>`);
+    };
+  }
+  return { time, sun };
+}
+
+function weather(pen, frame, mode) {
+  const {time, reduced} = frame;
+  const daylight = mode.light > .7;
+  const aerial = mode.set === 'tokyo';
+  const frameTime = reduced ? 0 : time;
+  if (daylight || aerial) {
+    const x = mode === SHOTS.roofLight ? 772 : 1038;
+    const y = aerial ? 116 : 225;
+    const size = aerial ? 750 : 600;
+    const wash = pen.createRadialGradient(x, y, 0, x, y, size);
+    wash.addColorStop(0, daylight ? '#ffe9bf73' : '#cbdde54a');
+    wash.addColorStop(.42, daylight ? '#ffeac52c' : '#bed4df29');
+    wash.addColorStop(1, '#c5d5e500');
+    pen.fillStyle = wash;
+    pen.fillRect(0, 0, W, H);
+  }
+  if (!aerial && !daylight) {
+    pen.beginPath();
+    for (let i=0; i<(reduced ? 36 : 130); i++) {
+      const d = (i*29%103)/103;
+      const x = ((i*197.221-frameTime*(21+d*47))%W+W)%W;
+      const y = (i*117.027+frameTime*(125+157*d))%H;
+      pen.moveTo(x, y);
+      pen.lineTo(x-4-10*d, y+7+19*d);
+    }
+    pen.strokeStyle = '#d2e7f43f';
+    pen.lineWidth = 1;
+    pen.stroke();
+  }
+  const edge = pen.createRadialGradient(653, 327, 279, 640, 360, 761);
+  edge.addColorStop(0, '#0b1d3100');
+  edge.addColorStop(1, daylight ? '#25364a38' : '#0e1c365d');
+  pen.fillStyle = edge;
+  pen.fillRect(0, 0, W, H);
+}
+
+export function createTokyoRenderer(redraw) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.24;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, .06, 5400);
+  const scene = new THREE.Scene();
+  const sky = [cloudTexture(false), cloudTexture(true)];
+  const overcast = new THREE.HemisphereLight('#c0dafa', '#576c72', 2.45);
+  const sun = new THREE.DirectionalLight(LIGHT, 2.8);
+  sun.shadow.bias = -.00013;
+  sun.shadow.radius = 2;
+  const lanterns = [-2.57, 2.87].map(x => {
+    const light = new THREE.PointLight('#ffc478', 12.2, 7.7, 2);
+    light.position.copy(V(x, 11.45, 25.02));
+    scene.add(light);
+    return light;
+  });
+  const actor = umbrella();
+  scene.add(overcast, sun, sun.target, actor);
+  scene.fog = new THREE.FogExp2('#afc4cd');
+  const loader = new GLTFLoader();
+  const models = new Map();
+  let current, previousShot, disposed = false, failed = false, ultra = false;
+  renderer.domElement.addEventListener('webglcontextlost', () => { failed = true; redraw(); });
+  renderer.domElement.addEventListener('webglcontextrestored', () => { failed = false; redraw(); });
+
+  function load(set, high = false) {
+    const key = set + (high ? '-ultra' : '');
+    if (!models.has(key)) {
+      const model = {};
+      models.set(key, model);
+      model.ready = splitModel(key + '.glb').then(data => data
+        ? loader.parseAsync(data, ROOT.href)
+        : loader.loadAsync(new URL(key + '.glb', ROOT).href)).then(({ scene: root }) => {
+        if (disposed) {
+          releaseScene(root);
+          return;
+        }
+        model.root = root;
+        root.traverse(obj => {
+          if (!obj.isMesh) return;
+          obj.castShadow = !obj.name.startsWith('Floor') && obj.material.name !== 'water';
+          obj.receiveShadow = true;
+          if (obj.material.map) obj.material.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        });
+        model.train = root.getObjectByName('Train');
+        model.water = reflectWater(root);
+        redraw();
+      }).catch(error => {
+        if (!disposed) console.warn('Could not load Tokyo scene ' + key, error);
+      });
+    }
+    return models.get(key);
+  }
+
+  return {
+    prepare() {
+      return Promise.all(['rooftop', 'tabata', 'tokyo'].map(set => load(set, ultra).ready));
+    },
+    setQuality(value) {
+      ultra = value;
+      renderer.setPixelRatio(1);
+      previousShot = undefined;
+    },
+    draw(pen, frame, width, height) {
+      if (failed || disposed) return false;
+      const shot = SHOTS[frame.mode];
+      const best = load(shot.set, ultra);
+      const model = best.root || !ultra ? best : load(shot.set);
+      if (!model.root) return false;
+      if (current !== model.root) {
+        current?.removeFromParent();
+        current = model.root;
+        scene.add(current);
+        previousShot = undefined;
+      }
+      if (renderer.domElement.width !== width || renderer.domElement.height !== height) {
+        renderer.setSize(width, height, false);
+      }
+      const p = easing(frame.progress) * (frame.reduced ? .26 : 1);
+      camera.position.copy(V(...shot.start)).lerp(V(...shot.end), p);
+      const focus = V(...shot.from).lerp(V(...shot.to), p);
+      camera.up.set(0, 1, 0);
+      camera.fov = shot.fov;
+      camera.updateProjectionMatrix();
+      camera.lookAt(focus);
+      scene.fog.density = shot.mist;
+      scene.fog.color.set(shot.light > .7 ? '#b7c7c9' : '#879fae');
+      scene.background = shot === SHOTS.tokyoLow ? AERIAL_HAZE : sky[shot.light > .7 ? 1 : 0];
+      if (previousShot !== shot) {
+        previousShot = shot;
+        const warm = shot.light > .7;
+        const shadows = !!shot.shadow;
+        const resolution = ultra ? 4096 : 2048;
+        renderer.shadowMap.enabled = shadows;
+        sun.castShadow = shadows;
+        overcast.intensity = warm ? 1.34 : 2.26;
+        sun.color.set(warm ? '#ffd5a1' : '#e1ebf9');
+        lanterns.forEach(light => { light.visible = shot.set === 'rooftop'; light.intensity = warm ? 5 : 12.2; });
+        if (shadows) {
+          const [x,y,z,span] = shot.shadow;
+          const center = V(x,y,z);
+          const direction = V(...shot.direction).normalize();
+          sun.position.copy(center).addScaledVector(direction, span*1.9);
+          sun.target.position.copy(center);
+          if (sun.shadow.mapSize.x !== resolution) {
+            sun.shadow.map?.dispose();
+            sun.shadow.map = null;
+            sun.shadow.mapSize.set(resolution,resolution);
+          }
+          const shadowCamera = sun.shadow.camera;
+          Object.assign(shadowCamera,{left:-span,right:span,top:span,bottom:-span,near:.1,far:span*4.5});
+          shadowCamera.updateProjectionMatrix();
+          sun.shadow.normalBias = shot.set === 'tokyo' ? .34 : .07;
+          renderer.shadowMap.needsUpdate=true;
+        } else {
+          sun.position.copy(focus).add(V(55, 95, 47));
+          sun.target.position.copy(focus);
+        }
+      }
+      sun.intensity = mix(.90, 4.25, shot.light) * (1 + frame.pulse*.06);
+      model.water.time.value = frame.reduced ? 0 : frame.time;
+      model.water.sun.value = shot.light;
+      if (model.train) model.train.position.z = 38 - 81*p;
+      actor.visible = shot.set === 'rooftop' && shot.light < .5;
+      if (actor.visible) actor.position.copy(V(.78 + .25*p, 8.6 + 2.5*p, 24.03));
+      renderer.render(scene, camera);
+      pen.drawImage(renderer.domElement, 0, 0, W, H);
+      weather(pen, frame, shot);
+      return true;
+    },
+    dispose() {
+      disposed = true;
+      for (const { root } of models.values()) if (root) releaseScene(root);
+      releaseScene(actor);
+      sky.forEach(texture => texture.dispose());
+      renderer.dispose();
+      renderer.forceContextLoss();
+    },
+  };
+}

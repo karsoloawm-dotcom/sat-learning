@@ -1,4 +1,4 @@
-import { copyFile, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -65,7 +65,31 @@ const files = [
   'assets/nagi-mori/nagi-anatomy.mjs',
   'assets/nagi-mori/nagi-face.mjs',
   'assets/nagi-mori/nagi-white-thing.mjs',
+  // We will be okay: runtime files only. The soundtrack comes from the Sounds slot egg_weokay; the .blend files,
+  // atlas JPGs (embedded in the GLBs) and build-tokyo.py stay out.
+  'assets/we-will-be-okay/we-will-be-okay.mjs',
+  'assets/we-will-be-okay/player.css',
+  'assets/we-will-be-okay/film.mjs',
+  'assets/we-will-be-okay/tokyo.mjs',
+  'assets/we-will-be-okay/graphics.mjs',
+  'assets/we-will-be-okay/flight.mjs',
+  'assets/we-will-be-okay/city.mjs',
+  'assets/we-will-be-okay/vendor/three.module.min.mjs',
+  'assets/we-will-be-okay/vendor/GLTFLoader.mjs',
+  'assets/we-will-be-okay/vendor/BufferGeometryUtils.mjs',
+  'assets/we-will-be-okay/vendor/THREE-LICENSE.txt',
+  'assets/we-will-be-okay/3d/rooftop.glb',
+  'assets/we-will-be-okay/3d/rooftop-ultra.glb',
+  'assets/we-will-be-okay/3d/tabata.glb',
+  'assets/we-will-be-okay/3d/tabata-ultra.glb',
+  'assets/we-will-be-okay/3d/tokyo.glb',
+  'assets/we-will-be-okay/3d/tokyo-ultra.glb',
 ];
+// Netlify recommends deploy files of 10 MB or less. MV models above PART are written as numbered parts, listed in
+// 3d/parts.json, which assets/we-will-be-okay/tokyo.mjs joins again.
+const PART = 9 * 1024 ** 2;
+const LIMIT = 10 * 1000 ** 2;
+const splitDir = 'assets/we-will-be-okay/3d/';
 
 // Serve a dedicated page for missing paths.
 const notFound = '<!doctype html><meta charset="utf-8"><title>Page not found</title><h1>Page not found</h1>\n';
@@ -73,7 +97,6 @@ const notFound = '<!doctype html><meta charset="utf-8"><title>Page not found</ti
 const index = (await readFile(join(root, 'index.html'), 'utf8'))
   .replace('const hosted = false; // The static build ships without optional sound files.', 'const hosted = true;')
   .replace(/^const (?:TRN_SND|TRN_GLTV)="data:audio\/[^"\r\n]+";\r?\n/gm, '');
-const fileCount = files.length + 1;
 
 let bytes = Buffer.byteLength(notFound);
 for (const file of files) {
@@ -84,12 +107,24 @@ for (const file of files) {
 }
 
 await rm(output, { recursive: true, force: true });
+const parts = {};
+let fileCount = 2; // 404.html and parts.json
 for (const file of files) {
   const target = join(output, file);
   await mkdir(dirname(target), { recursive: true });
-  if (file === 'index.html') await writeFile(target, index);
-  else await copyFile(join(root, file), target);
+  const data = file === 'index.html' ? Buffer.from(index) : await readFile(join(root, file));
+  if (file.startsWith(splitDir) && data.length > PART) {
+    const name = file.slice(splitDir.length);
+    parts[name] = Math.ceil(data.length / PART);
+    for (let i = 0; i < parts[name]; i++) await writeFile(`${target}.${i}`, data.subarray(i * PART, (i + 1) * PART));
+    fileCount += parts[name];
+    continue;
+  }
+  if (data.length > LIMIT) throw new Error(`${file} is ${(data.length / 1000 ** 2).toFixed(1)} MB, above Netlify's 10 MB per-file guidance.`);
+  await writeFile(target, data);
+  fileCount++;
 }
+await writeFile(join(output, splitDir, 'parts.json'), JSON.stringify(parts));
 await writeFile(join(output, '404.html'), notFound);
 
 console.log(`Built dist/ with ${fileCount} files (${(bytes / 1024 ** 2).toFixed(2)} MiB).`);
