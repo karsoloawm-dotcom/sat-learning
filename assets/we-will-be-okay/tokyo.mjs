@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.min.mjs';
 import { GLTFLoader } from './vendor/GLTFLoader.mjs';
 import { createStorm } from './storm.mjs';
+import { createScenes } from './scenes.mjs';
 
 const FOV = 43;
 const W = 1280;
@@ -50,6 +51,15 @@ const SHOTS = {
   tabataRain: {
     set: 'tabata', start: [1.66, -9.1, 2.39], end: [-1.1, 6.8, 4.14],
     from: [-.6, 23, 4.4], to: [-4, 23, 4.0], fov: 52, mist: .014, light: .19,
+  },
+  // The re-edit's shots; scenes.mjs adds their pieces (train timing, fence, vending machine and flood).
+  carriage: {
+    set: 'tabata', start: [-14.5, -6.5, 1.75], end: [-14.5, -6.5, 1.75],
+    from: [0, -4.5, 1.55], to: [0, -4.5, 1.55], fov: 50, mist: .014, light: .19,
+  },
+  vending: {
+    set: 'tabata', start: [4.3, -16.9, 1.0], end: [4.25, -16.8, 1.0],
+    from: [3.2, -14.2, .7], to: [3.2, -14.2, .7], fov: 40, mist: .012, light: .32,
   },
   tabataMorning: {
     set: 'tabata', start: [-2.3, 15.3, 6.23], end: [1.1, 22.4, 7.4],
@@ -242,6 +252,7 @@ export function createTokyoRenderer(redraw) {
   const actor = umbrella();
   scene.add(overcast, sun, sun.target, actor);
   const storm = createStorm({ renderer, scene, camera, sun, overcast, lanterns, sky, actor, attach: set => attach(set) });
+  const scenes = createScenes({ renderer, scene, camera });
   scene.fog = new THREE.FogExp2('#afc4cd');
   const loader = new GLTFLoader();
   const models = new Map();
@@ -307,9 +318,11 @@ export function createTokyoRenderer(redraw) {
       }
       if (frame.mode === 'storm') {
         previousShot = undefined;
+        scenes.hide();
         return storm.draw(pen, frame, ultra);
       }
       storm.hide();
+      const extra = scenes.use(frame.mode);
       const shot = SHOTS[frame.mode];
       const model = attach(shot.set);
       if (!model) return false;
@@ -357,12 +370,14 @@ export function createTokyoRenderer(redraw) {
       sun.intensity = mix(.90, 4.25, shot.light) * (1 + frame.pulse*.06);
       model.water.time.value = frame.reduced ? 0 : frame.time;
       model.water.sun.value = shot.light;
-      if (model.train) model.train.position.z = 38 - 81*p;
+      if (model.train) model.train.position.z = extra?.train ? -extra.train(frame.local) : 38 - 81*p;
       actor.visible = shot.set === 'rooftop' && shot.light < .5;
       if (actor.visible) actor.position.copy(V(.78 + .25*p, 8.6 + 2.5*p, 24.03));
+      extra?.before(frame, model);
       renderer.render(scene, camera);
       pen.drawImage(renderer.domElement, 0, 0, W, H);
       weather(pen, frame, shot);
+      extra?.after(pen, frame, model);
       return true;
     },
     dispose() {
@@ -370,6 +385,7 @@ export function createTokyoRenderer(redraw) {
       for (const { root } of models.values()) if (root) releaseScene(root);
       releaseScene(actor);
       storm.dispose();
+      scenes.dispose();
       sky.forEach(texture => texture.dispose());
       renderer.dispose();
       renderer.forceContextLoss();
