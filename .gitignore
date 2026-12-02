@@ -1,2 +1,7 @@
 assets/local/
 /dist/
+# We will be okay: copyrighted soundtrack and renders stay local
+assets/we-will-be-okay/soundtrack.m4a
+render-output/
+*.mp4
+*.h264
