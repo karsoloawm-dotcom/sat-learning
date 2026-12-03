@@ -1895,8 +1895,8 @@ def joint_offset(x, y):
     return (0.,dh) if abs(dh)<abs(dv) else (dv,0.)
 
 
-def worn_arrises(bm):
-    """Bevel every joint arris at 3 cm resolution, then wear it: a wavy rounded lip and sparse chips.
+def worn_arrises(bm, spacing=.03, eyes=()):
+    """Bevel every joint arris at `spacing` resolution (coarser with distance from `eyes`), then wear it: a wavy rounded lip and sparse chips.
     The top ring only moves sideways, so each slab top stays one flat face."""
     def ease(t):
         t=min(max(t,0.),1.)
@@ -1918,7 +1918,9 @@ def worn_arrises(bm):
         return found
 
     for e in arrises():
-        cuts=int(e.calc_length()/.03)
+        mid=(e.verts[0].co+e.verts[1].co)/2
+        near=min((m.hypot(mid.x-x,mid.y-y) for x,y in eyes),default=0.)
+        cuts=int(e.calc_length()/(spacing*max(1.,(near/1.5)**2)))
         if cuts:
             bmesh.ops.subdivide_edges(bm,edges=[e],cuts=cuts)
     edges=arrises()
@@ -1945,11 +1947,9 @@ def worn_arrises(bm):
             v.co.z-=.35*wear+.0045*chip
 
 
-def recessed_seams(scene, cell=None):
-    """Cut real joints into the roof deck: grooves SEAM deep with a small bevelled arris."""
-    if scene.get('recessed_seams')==1:
-        return False
-    slab=scene.objects['Roof slab']
+def cut_deck(slab, cell=None, spacing=.03, eyes=()):
+    """Cut real joints into a flat deck object: grooves SEAM deep with a worn, bevelled arris."""
+    scene=bpy.context.scene
     data=seam_cutter(cell).data('Seam cutter',slab.active_material)
     bm=bmesh.new()
     bm.from_mesh(data)
@@ -1967,7 +1967,6 @@ def recessed_seams(scene, cell=None):
     cut.solver='EXACT'
     cut.use_self=True
     cut.use_hole_tolerant=True
-    slab['deck_outline']=deck_outline(slab).ravel().tolist()
     graph=bpy.context.evaluated_depsgraph_get()
     mesh=bpy.data.meshes.new_from_object(slab.evaluated_get(graph),preserve_all_data_layers=True,depsgraph=graph)
     old=slab.data
@@ -1980,13 +1979,36 @@ def recessed_seams(scene, cell=None):
     bm=bmesh.new()
     bm.from_mesh(mesh)
     bmesh.ops.delete(bm,geom=[f for f in bm.faces if f.normal.z<-.9],context='FACES')
-    worn_arrises(bm)
+    worn_arrises(bm,spacing,eyes)
     bm.to_mesh(mesh)
     bm.free()
     print(f'Roof deck: {len(mesh.vertices)} vertices, {sum(len(p.vertices)-2 for p in mesh.polygons)} triangles',flush=True)
+    return mesh
+
+
+def recessed_seams(scene, cell=None):
+    if scene.get('recessed_seams')==1:
+        return False
+    slab=scene.objects['Roof slab']
+    slab['deck_outline']=deck_outline(slab).ravel().tolist()
+    cut_deck(slab,cell)
     if cell is None:
         scene['recessed_seams']=1
     return True
+
+
+def web_deck(source, material, spacing, eyes=()):
+    """A lighter recut of the deck for one web tier, from the outline kept on the Blender deck."""
+    outline=deck_outline(source)
+    mesh=bpy.data.meshes.new('Web roof deck')
+    mesh.from_pydata([(x,y,0.) for x,y in outline],[],[list(range(len(outline)))])
+    mesh.materials.append(material)
+    deck=bpy.data.objects.new('Web roof deck',mesh)
+    bpy.context.scene.collection.objects.link(deck)
+    mesh=cut_deck(deck,None,spacing,eyes)
+    bpy.data.objects.remove(deck,do_unlink=True)
+    uv_mesh(mesh,'ground')
+    return mesh
 
 
 def slab_preview(out):
@@ -2553,14 +2575,20 @@ def uv_mesh(mesh,kind):
         return
     uv=mesh.uv_layers.new(name='Surface atlas')
     pts=vertices(mesh)
-    col=mesh.color_attributes.get('Pigment') or mesh.color_attributes.new('Pigment','BYTE_COLOR','POINT')
+    col=mesh.color_attributes.get('Pigment')
+    if col is not None and (kind=='ground' or col.domain!='POINT'):
+        mesh.color_attributes.remove(col)
+        col=None
+    # The deck's tint is white; skip the stream so its many joint vertices stay light.
+    col=col or (None if kind=='ground' else mesh.color_attributes.new('Pigment','BYTE_COLOR','POINT'))
     tint_rgb=np.ones((len(pts),4),np.float32)
     if kind=='iron':
         rust=(np.sin(pts[:,0]*19+pts[:,2]*13+pts[:,1]*7)*.5+.5)
         tint_rgb[:,:3]=np.column_stack((.31+.24*rust,.30+.055*rust,.28-.075*rust))
     elif kind=='wall':
         tint_rgb[:,:3]=(.67,.66,.60)
-    col.data.foreach_set('color_srgb',tint_rgb.ravel())
+    if col:
+        col.data.foreach_set('color_srgb',tint_rgb.ravel())
     for poly in mesh.polygons:
         for j,idx in enumerate(poly.loop_indices):
             x,y,z=pts[mesh.loops[idx].vertex_index]
@@ -2682,7 +2710,14 @@ def export(directory,paving_height,paving_roughness):
     roughness=paving.nodes.new('ShaderNodeTexImage')
     paving.links.new(roughness.outputs['Color'],paving.nodes.get('Principled BSDF').inputs['Roughness'])
     (HERE/'3d').mkdir(exist_ok=True)
+    # Standard: plain recessed joints. Ultra: worn arrises, finest near the two low paving presets,
+    # sized to stay under the 9 MiB part size so the hosted Ultra GLB loads whole.
+    slab=source.objects['Roof slab']
+    eyes=[tuple(source.objects[n].location[:2]) for n in ('lowWide','toriiClose')]
+    decks={1024:web_deck(slab,mats['ground'],100.),4096:web_deck(slab,mats['ground'],.07,eyes)}
+    web_slab=scene.objects['web Roof slab']
     for size,suffix in ((1024,''),(4096,'-ultra')):
+        web_slab.data=decks[size]
         color,normal,gloss=bake_atlas(directory,size,(sun,rain),paving_height,paving_roughness)
         roughness.image=gloss
         for mat in mats.values():
