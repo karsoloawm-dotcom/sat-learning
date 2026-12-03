@@ -193,6 +193,34 @@ function canopyLighting(mat, atlas, clock, weather, surface) {
   };
   mat.customProgramCacheKey = () => 'roof-' + surface;
 }
+function districtLighting(material, clock, weather) {
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, { clock, weather });
+    shader.vertexShader = 'varying vec3 districtPoint;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+      vec4 districtVertex = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        districtVertex = instanceMatrix * districtVertex;
+      #endif
+      districtPoint = (modelMatrix * districtVertex).xyz;
+      #include <project_vertex>`);
+    shader.fragmentShader = 'varying vec3 districtPoint; uniform float clock, weather;\n'
+      + shader.fragmentShader.replace('#include <opaque_fragment>', `
+        float cloud = .79 + .21*sin(districtPoint.x*.42 + districtPoint.z*.29 - clock*.21 + sin(districtPoint.z*.15));
+        float distanceToRoof = length(cameraPosition - districtPoint);
+        float depth = 1. - exp(-max(0., distanceToRoof - 13.)*(.013 + .0048*weather));
+        float cloudTop = smoothstep(13., 56., districtPoint.y);
+        float veil = min(.97, .09 + .62*depth + .58*cloudTop);
+        vec3 lit = outgoingLight*cloud + diffuseColor.rgb*.186;
+        vec3 toBreak = (districtPoint - vec3(4.10, 3., -24.4))*vec3(.13, .16, .12);
+        float spill = exp(-dot(toBreak, toBreak));
+        lit += vec3(.34, .21, .093)*spill*(1. - weather)*cloud;
+        vec3 fog = mix(vec3(.107, .167, .208), vec3(.19, .25, .29), cloudTop);
+        outgoingLight = mix(lit, fog, veil);
+        #include <opaque_fragment>`);
+  };
+  material.customProgramCacheKey = () => 'rooftop-district-fog';
+}
+
 function rainCurtain() {
   // Fixed seed and absolute film time keep cuts, seeks and swapped halves identical.
   const count = 850;
@@ -301,8 +329,8 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
   const geometries = new Set(), materials = new Set(), textures = new Set(), instances = [];
   const foliage = [];
   const cloudMeshes = [];
-  const craft = new Set();
-  let sky, cloudCover, cloudRim, cloudBanks, water, ground;
+  const craft = new Set(), district = new Set();
+  let sky, cloudCover, cloudRim, cloudBanks, water, ground, tank;
   const anisotropy = Math.min(8, renderer?.capabilities.getMaxAnisotropy() ?? 1);
   group.traverse(mesh => {
     if (!mesh.isMesh) return;
@@ -345,9 +373,22 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
       if (mat.name === 'Canopy lightmap') ground = mat;
       if (mat.name === 'Botanical pigment' || mat.name === 'Flower bank') foliage.push(mesh);
       if (mat.name.startsWith('Torii ') || mat.name.startsWith('Shrine ')) craft.add(mat);
+      if (mat.name.startsWith('District ')) {
+        mesh.castShadow = mesh.receiveShadow = false;
+        district.add(mat);
+      }
+      if (mesh.name === 'web_Rooftop_water_tank' || mesh.name.startsWith('web_Tank_harness')) {
+        // The tower cuts off most of the sky on this side of the roof.
+        tank ??= Object.assign(mat.clone(), {
+          emissive: new THREE.Color('#a6bdda'), emissiveMap: mat.map, emissiveIntensity: .55,
+        });
+        mesh.material = tank;
+        materials.add(tank);
+      }
     }
   });
   const clock = { value: 0 }, weather = { value: 0 };
+  for (const material of district) districtLighting(material, clock, weather);
   if (sky) animateSky(sky, clock);
   if (ground?.map) {
     canopyLighting(ground, ground.map, clock, weather, 'ground');

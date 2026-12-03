@@ -1447,7 +1447,7 @@ def bake_canopy(directory):
     data.type='ORTHO'
     data.ortho_scale=CANOPY_SIZE
     scene.camera=cam
-    exclude=[o for o in scene.objects if o.name.startswith(('Sun shaft','Storm ')) or
+    exclude=[o for o in scene.objects if o.name.startswith(('Sun shaft','Storm ','District ')) or
              o.name in {'Suspended moisture','Rain streaks','Painted sky','Southern sky'}]
     for o in exclude:
         o.hide_render=True
@@ -1610,6 +1610,232 @@ def wet_pavement(scene):
     return True
 
 
+DISTRICT_STYLES = (
+    ('District concrete',.72,.05),('District glazing',.31,.27),('District windows',.45,.02),
+)
+
+
+def district_material(name,roughness,metal,*,native):
+    mat=material(name,roughness,metal,False)
+    tree=mat.node_tree
+    nodes,links=tree.nodes,tree.links
+    surface=nodes.get('Principled BSDF')
+    color=next(n for n in nodes if n.type=='VERTEX_COLOR').outputs['Color']
+    if name=='District windows':
+        links.new(color,surface.inputs['Emission Color'])
+        surface.inputs['Emission Strength'].default_value=.57
+    if not native:
+        return mat
+    surface.inputs['Coat Weight'].default_value=.23 if name=='District glazing' else .07
+    surface.inputs['Coat Roughness'].default_value=.40
+    math,_=motion_fields(tree)
+    world=nodes.new('ShaderNodeNewGeometry').outputs['Position']
+    coordinates=nodes.new('ShaderNodeSeparateXYZ')
+    links.new(world,coordinates.inputs[0])
+    x,y,z=coordinates.outputs
+    distance=nodes.new('ShaderNodeCameraData').outputs['View Distance']
+    depth=math('MULTIPLY',math('SUBTRACT',distance,14.),.0135)
+    cloud=math('MULTIPLY',math('SUBTRACT',z,5.),.014)
+    fog=math('MINIMUM',.92,math('MAXIMUM',.12,math('ADD',depth,math('MAXIMUM',0.,cloud))))
+    haze=nodes.new('ShaderNodeEmission')
+    haze.inputs['Color'].default_value=(.102,.169,.205,1.)
+    mix=nodes.new('ShaderNodeMixShader')
+    links.new(fog,mix.inputs[0])
+    links.new(surface.outputs[0],mix.inputs[1])
+    links.new(haze.outputs[0],mix.inputs[2])
+    links.new(mix.outputs[0],nodes['Material Output'].inputs[0])
+    if name!='District windows':
+        # The spill from the opening catches a single stack of facades.
+        at=nodes.new('ShaderNodeVectorMath')
+        at.operation='DISTANCE'
+        at.inputs[1].default_value=(4.1,24.4,3.)
+        links.new(world,at.inputs[0])
+        pool=math('MAXIMUM',0.,math('SUBTRACT',1.,math('MULTIPLY',at.outputs['Value'],.109)))
+        stripe=math('SINE',math('ADD',math('MULTIPLY',x,.71),math('MULTIPLY',y,.35)))
+        strength=math('MULTIPLY',pool,math('ADD',.19,math('MULTIPLY',stripe,.031)))
+        surface.inputs['Emission Color'].default_value=(1.,.67,.34,1.)
+        links.new(strength,surface.inputs['Emission Strength'])
+    return mat
+
+
+def district_pane(mesh, edge, along, z, width, height, color, size=1.):
+    """A window panel on one of the four facade planes."""
+    a,b=along-width/2,along+width/2
+    bottom,top=z-height/2,z+height/2
+    n=edge%2
+    face=[((p if n else size),(size if n else p),h) for p,h in ((a,bottom),(b,bottom),(b,top),(a,top))]
+    if edge>=2:
+        face=[((-x if not n else x),(-y if n else y),h) for x,y,h in face]
+    if edge in (1,2):
+        face.reverse()
+    mesh.face(face,color)
+
+
+def district_midrise(style,mats,rng):
+    concrete,windows,lit=Mesh(),Mesh(),Mesh()
+    skin=(('626e71','2c414d'),('686963','344954'),('485f65','2d4651'),('788080','475b65'))
+    stone,glass=map(tint,skin[style])
+    floors=5+style
+    height=2.6*floors
+    concrete.box((0,0,height/2),(8.8,8.6,height),stone)
+    concrete.box((0,0,height+.14),(8.95,8.75,.28),shade(stone,1.12))
+    # A set-back stair head, small AC banks, rail caps and a tank on the roof.
+    concrete.box((2.43,2.1,height+.99),(1.8,2.1,1.46),shade(stone,.92))
+    for p in (-2.9,-.7,1.1):
+        concrete.box((p,-2.48,height+.45),(.84,.65,.54),tint('8a8f8a'))
+        concrete.box((p,-2.82,height+.46),(.62,.05,.30),tint('54636a'))
+    if style%2==0:
+        concrete.tube([(-2,2,height+.31),(-2,2,height+1.4)],[.58,.58],tint('777a72'),10)
+    concrete.box((2.3,-4.405,height-1.10),(2.25,.13,.46),tint('6d786d' if style==2 else '8e7973'))
+    for edge in range(4):
+        for row in range(floors):
+            z=1.53+2.6*row
+            if style in (1,3):
+                district_pane(concrete,edge,0,z-.84,8.7,.12,shade(stone,1.04),4.396)
+            for bay in range(5):
+                x=-3.24+bay*1.62
+                district_pane(windows,edge,x,z,1.16,1.07,shade(glass,rng.uniform(.77,1.28)),4.415)
+                if rng.random()<.087:
+                    district_pane(lit,edge,x,z,.99,.92,tint(rng.choice(('bb9964','b2a185','bfc6b6'))),4.427)
+    return [m.data(f'District midrise {style} {k}',mat) for k,(m,mat) in enumerate(zip((concrete,windows,lit),mats))]
+
+
+def district_tower(coll,mats,rng):
+    concrete,glass,lamps=Mesh(),Mesh(),Mesh()
+    height=73.
+    concrete.box((0,0,height/2),(11.96,11.96,height),tint('182b36'))
+    concrete.box((0,0,height+.32),(12.27,12.27,.65),tint('425661'))
+    concrete.box((0,1,height+1.52),(6.1,6.2,2.5),tint('566975'))
+    for edge in range(4):
+        for i in range(10):
+            x=-5.38+i*1.20
+            district_pane(concrete,edge,x,height*.5,.063,height,tint('637986'),6.04)
+        for floor in range(25):
+            z=1.5+2.89*floor
+            district_pane(concrete,edge,0,z-1.22,11.98,.082,tint('52616b'),6.03)
+            for bay in range(10):
+                x=-5.38+bay*1.2
+                shade_color=shade(tint(('314752','2b404e','3a525f','3b5665')[edge]),rng.uniform(.69,1.22))
+                district_pane(glass,edge,x,z,1.08,2.24,shade_color,6.016)
+                if rng.random()<.048:
+                    district_pane(lamps,edge,x,z,.82,1.30,tint('c6ac77'),6.027)
+    for k,(mesh,mat) in enumerate(zip((concrete,glass,lamps),mats)):
+        obj(coll,f'District Rain Glass tower {k}',mesh.data(f'Rain Glass tower {k}',mat),(22.5,34.5,-29),-.19)
+
+
+def district_library(coll,mats):
+    path=HERE.parents[1]/'We will be okay - Building library.blend'
+    slots={
+        'Rainline apartments':[(-13.5,27,-25,.93,.20),(12,28,-25,.86,-.18),(-23,39,-27,1.15,.09)],
+        'West Lantern office':[(-29,45,-31,.67,.19),(28,63,-31,.54,-.18)],
+        'Yoyogi clock silhouette':[(-44,71,-31,.38,.23)],
+    }
+    with bpy.data.libraries.load(str(path)) as (inventory,added):
+        added.collections=[name for name in slots if name in inventory.collections]
+    for source in added.collections:
+        for part in source.objects:
+            if part.type!='MESH' or 'Fine detail' in part.name:
+                continue
+            mesh=part.data.copy()
+            mesh.color_attributes['Surface tint'].name='Pigment'
+            base=part.active_material.name.split('.')[0]
+            mesh.materials[0]=mats[2 if base=='lamp' else 1 if base=='glass' else 0]
+            for ix,(x,y,z,scale,angle) in enumerate(slots[source.name]):
+                obj(coll,f'District library {source.name} {ix}',mesh,(x,y,z),angle,scale)
+
+
+def terrace_tank(coll):
+    steel,steel_detail=Mesh(1),Mesh(1)
+    x,y=3.55,7.26
+    dull,edges=tint('667879'),tint('859297')
+    steel.tube([(x,y,.52),(x,y,1.55),(x,y,1.64),(x,y,1.71)],
+               [.57,.57,.54,.26],dull,24)
+    for z in (.55,.79,1.03,1.27,1.50):
+        steel_detail.tube([(x,y,z),(x,y,z+.026)],[.582,.582],edges,24)
+    for s in (-1,1):
+        for t in (-1,1):
+            a,b=x+s*.38,y+t*.36
+            steel_detail.box((a,b,.27),(.12,.12,.54),tint('434d52'))
+            steel_detail.box((a,b,.021),(.23,.24,.04),tint('6c7776'))
+        a=x+s*.18
+        steel_detail.tube([(a,y-.64,.021),(a,y-.64,1.72),(a,y-.47,1.81)],
+                          [.025,.025,.024],tint('515b5e'),7)
+    for i in range(7):
+        z=.16+i*.226
+        steel_detail.tube([(x-.18,y-.64,z),(x+.18,y-.64,z)],[.018,.018],edges,6)
+    steel_detail.tube([(x+.32,y-.2,1.67),(x+.32,y-.2,1.81),(x+.53,y-.2,1.81),
+                       (x+.64,y-.2,1.69),(x+.64,y-.2,.14)],[.041]*5,tint('5b686a'),9)
+    iron=bpy.data.materials['Rusted iron']
+    obj(coll,'Rooftop water tank',steel.data('Pressed water tank',iron))
+    obj(coll,'Tank harness, pipe and ladder',steel_detail.data('Tank steel fittings',iron))
+
+
+def open_puddle_approach(scene):
+    # Clear the low camera's approach to the separately named reflection puddle.
+    for name,stride in (('Grass',10),('Weeds',8),('Foreground leaves',8),
+                        ('Yellow flowers stems',8),('White flowers stems',8)):
+        mesh=scene.objects[name].data
+        plants=vertices(mesh).reshape(-1,stride,3)
+        x,y,z=plants[:,0].T
+        block=(abs(x-.50)<.44)&(y>.42)&(y<1.66)&(z>-.1)
+        plants[block,:,2]-=1.8
+        mesh.vertices.foreach_set('co',plants.ravel())
+        mesh.update()
+        if name.endswith(' stems'):
+            heads=scene.objects[name.removesuffix(' stems')+' heads'].data
+            petals=vertices(heads).reshape(-1,35,3)
+            petals[block,:,2]-=1.8
+            heads.vertices.foreach_set('co',petals.ravel())
+            heads.update()
+
+
+def build_district(scene):
+    if scene.get('tokyo_rooftop_district'):
+        return False
+    coll=collection('Tokyo below the roof')
+    mats=[district_material(*spec,native=True) for spec in DISTRICT_STYLES]
+    rng=random.Random(721)
+    district_tower(coll,mats,rng)
+    district_library(coll,mats)
+    prototypes=[district_midrise(i,mats,rng) for i in range(4)]
+    excluded=[(22.5,34.5,12),(-13.5,27,10),(12,28,9),(-29,45,11),
+              (-23,39,9),(28,63,8),(-44,71,9)]
+    for j,y in enumerate((-16,-3,10,23,37,50,63,76)):
+        for i,x in enumerate(range(-64,66,11)):
+            px=x+rng.uniform(-1.1,1.1)
+            py=y+rng.uniform(-1.5,1.5)
+            if (-9<px<10 and py<18) or any(m.hypot(px-a,py-b)<r for a,b,r in excluded):
+                continue
+            style=rng.randrange(4)
+            height=rng.uniform(.84,1.48) if y>19 else rng.uniform(.71,1.12)
+            if x in (2,13) and j==3:
+                height=1.62
+            angle=rng.choice((-.08,.04,.17,m.pi/2))
+            for k,mesh in enumerate(prototypes[style]):
+                obj(coll,f'District grid {j}-{i}-{k}',mesh,(px,py,-25.6),angle,(1.,1.,height))
+    far=Mesh()
+    for layer in range(2):
+        for i in range(35):
+            angle=i*.18+layer*.088
+            distance=71+layer*12
+            x,y=distance*m.sin(angle),distance*m.cos(angle)
+            height=rng.uniform(12.,31.)
+            far.box((x,y,-25+height/2),(rng.uniform(4,7),rng.uniform(3,6),height),tint('869ea7'),angle*.41)
+    obj(coll,'District distant roofline',far.data('District distant roofline',mats[0]))
+    footprint=vertices(scene.objects['Roof slab'].data)
+    host=Mesh()
+    for a,b in zip(footprint,np.roll(footprint,-1,axis=0)):
+        host.face(((a[0],a[1],-25.6),(b[0],b[1],-25.6),(b[0],b[1],-.05),(a[0],a[1],-.05)),tint('627078'))
+    obj(coll,'District roof support',host.data('Concrete below the terrace',mats[0]))
+    for building in coll.objects:
+        building.visible_shadow=False
+    terrace_tank(collection('Water tank and service ladder'))
+    open_puddle_approach(scene)
+    scene['tokyo_rooftop_district']=True
+    scene.frame_set(1)
+    return True
+
+
 def rgb_bytes(linear_rgb):
     c=np.clip(linear_rgb,0.,1.)
     return np.uint8(np.round(255*np.where(c<=.0031308,12.92*c,1.055*c**(1/2.4)-.055)))
@@ -1759,6 +1985,8 @@ def runtime_scene(source):
     plants={'Grass','Weeds','Foreground leaves','Shrubs and ivy','Cloud shadows','Rain streaks','Suspended moisture'}
     shared={}
     parent=obj(coll,'Linked hero plants',None)
+    district_parent=obj(coll,'District instanced blocks',None)
+    district_mats={spec[0]:district_material(*spec,native=False) for spec in DISTRICT_STYLES}
     sky_material = bpy.data.materials['Painted sky'].copy()
     sky_material.name = 'Painted sky still'
     sky_image = next(n for n in sky_material.node_tree.nodes if n.type == 'TEX_IMAGE')
@@ -1815,8 +2043,13 @@ def runtime_scene(source):
                 mesh.materials.append(mats[kind])
             elif mat and mat.name in mats:
                 mesh.materials[0]=mats[mat.name]
+            elif mat and mat.name in district_mats:
+                mesh.materials[0]=district_mats[mat.name]
             shared[o.data]=mesh
-        copy=obj(coll,'web '+o.name,mesh,parent=parent if o.name.startswith(('Buttercup','Lady fern')) else None)
+        district=o.name.startswith('District ')
+        name=o.name if district else 'web '+o.name
+        host=district_parent if district else parent if o.name.startswith(('Buttercup','Lady fern')) else None
+        copy=obj(coll,name,mesh,parent=host)
         copy.matrix_world=o.matrix_world.copy()
     return scene,mats
 
@@ -1861,11 +2094,12 @@ def main():
         storm = prepare_storm(bpy.context.scene, directory)
         grass = thin_grass(bpy.context.scene)
         pavement = wet_pavement(bpy.context.scene)
+        district = build_district(bpy.context.scene)
         if args.proof:
             gpu()
             still('lowWide',args.proof,960,10)
             return
-        if args.base or native_updated or polished or simple_gate or storm or grass or pavement:
+        if args.base or native_updated or polished or simple_gate or storm or grass or pavement or district:
             bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE),compress=True)
         if args.stills:
             gpu()
