@@ -146,7 +146,10 @@ export function openRooftop({onClose, quality = 'auto'} = {}) {
     if (e.pointerType==='mouse' && canvas.requestPointerLock && !locked) {
       try { canvas.requestPointerLock()?.catch(()=>{}); } catch {}
     }
-    if (lookId===undefined) {lookId=e.pointerId;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture(e.pointerId);}
+    if (lookId===undefined) {
+      lookId=e.pointerId; lastX=e.clientX; lastY=e.clientY;
+      if (e.pointerType!=='mouse') canvas.setPointerCapture(e.pointerId);
+    }
   });
   listen(document,'pointerlockchange',()=>{
     const was=locked; locked=document.pointerLockElement===canvas; hint();
@@ -158,6 +161,7 @@ export function openRooftop({onClose, quality = 'auto'} = {}) {
     if (!locked && e.pointerId===lookId) {look(e.clientX-lastX,e.clientY-lastY);lastX=e.clientX;lastY=e.clientY;}
   });
   listen(canvas,'lostpointercapture',()=>{lookId=undefined;});
+  listen(document,'pointerup',e=>{if (e.pointerId===lookId) lookId=undefined;});
   const steer=e=>{
     const b=stick.getBoundingClientRect(), r=b.width*.33;
     joystick.set((e.clientX-b.left-b.width/2)/r,(e.clientY-b.top-b.height/2)/r).clampLength(0,1);
