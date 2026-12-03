@@ -300,6 +300,7 @@ export function createScenes({ renderer, scene, camera }) {
     pavingMatrix: flood.uniforms.mirrorMatrix,
     pavingPlane: { value: new THREE.Vector4(0, 0, 0, 1000) },
     pavingMirror: { value: null },
+    pavingRough: { value: 0 },
   };
 
   function reflect(slope, height, maxWidth) {
@@ -442,6 +443,7 @@ export function createScenes({ renderer, scene, camera }) {
       const slope = mode === 'carriage' ? 0 : .117;
       reflect(slope, slope ? 1.7 : -.2, ultra ? 640 : 384);
       pavingUniforms.pavingMirror.value = mirror.texture;
+      pavingUniforms.pavingRough.value = Number(mode === 'tabataMorning');
     },
     use(name) {
       const shot = shots[name];

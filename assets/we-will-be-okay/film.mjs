@@ -386,7 +386,7 @@ export function createFilm(canvas, { use3D = true } = {}) {
         print += (drew3D - print) * (1 - smooth(0, 1, progress));
         blend(ctx, previous, transition, smooth(0, 1, progress), motion.matches);
       }
-      grade.draw(time);
+      grade.draw(time, print);
       ctx.globalAlpha = .52;
       ctx.fillStyle = grain;
       ctx.fillRect(0, 0, WIDTH, HEIGHT);

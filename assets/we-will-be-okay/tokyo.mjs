@@ -42,12 +42,12 @@ const ROOFTOP_SHOTS = {
 const SHOTS = {
   tokyoHigh: {
     set: 'tokyo', start: [107, -89, 920], end: [-99, -279, 676],
-    from: [-67, 49, 2], to: [-126, 39, 28], fov: 47, mist: .00038, light: .32,
+    from: [-67, 49, 2], to: [-126, 39, 28], fov: 47, mist: .00038, light: .5,
     shadow: [-120, 10, 20, 476], direction: [60, 80, 59],
   },
   tokyoLow: {
     set: 'tokyo', start: [53, -345, 286], end: [68, -134, 124],
-    from: [-141, 43, 77], to: [-148, 31, 58], fov: 44, mist: .0013, light: .88,
+    from: [-141, 43, 77], to: [-148, 31, 58], fov: 44, mist: .0016, light: .88,
     shadow: [-130, 36, 40, 362], direction: [85, 68, 35], sunBlock: [-155,-32],
   },
   tabataRain: {

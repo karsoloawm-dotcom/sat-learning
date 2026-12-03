@@ -7,24 +7,26 @@ in vec2 corner;
 out vec2 uv;
 void main() { uv = corner * .5 + .5; gl_Position = vec4(corner, 0., 1.); }`;
 
-// A soft-knee threshold, averaged over four taps so small sources survive the downsample.
+// What glows: practical lights that stand out from their surroundings (windows, lanterns,
+// wet glints), and only the very brightest broad areas, so a bright haze doesn't veil the frame.
 const BRIGHT = `#version 300 es
 precision highp float;
 uniform sampler2D frame;
-uniform vec2 texel;
+uniform float detail, surround;
 in vec2 uv;
 out vec4 color;
+float luma(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
 void main() {
-  vec3 c = .25 * (texture(frame, uv + texel * vec2(-.5, -.5)).rgb + texture(frame, uv + texel * vec2(.5, -.5)).rgb
-                + texture(frame, uv + texel * vec2(-.5, .5)).rgb + texture(frame, uv + texel * vec2(.5, .5)).rgb);
-  float l = dot(c, vec3(.2126, .7152, .0722));
-  color = vec4(c * smoothstep(.62, .93, l), 1.);
+  vec3 c = textureLod(frame, uv, detail).rgb;
+  float l = luma(c), around = luma(textureLod(frame, uv, surround).rgb);
+  float practical = smoothstep(.04, .2, l - around) * smoothstep(.3, .65, l);
+  color = vec4(c * max(practical, .45 * smoothstep(.86, .99, l)), 1.);
 }`;
 
 const PRINT = `#version 300 es
 precision highp float;
 uniform sampler2D frame, glow;
-uniform float amount, clock;
+uniform float amount, clock, surround;
 in vec2 uv;
 out vec4 color;
 float luma(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
@@ -39,24 +41,36 @@ void main() {
   vec3 source = texture(frame, uv).rgb;
   vec3 c = vec3(texture(frame, uv + fringe).r, source.g, texture(frame, uv - fringe).b);
 
-  // Filmic S: deep blacks over a gently lifted toe, bright highlights that roll off below paper white.
-  // Mostly on luminance: a per-channel S alone pushes the rain shots' blue cast even further.
-  c = clamp((c * 1.05 - .035) / .965, 0., 1.);
-  vec3 s = .014 + .966 * mix(c, c * c * (3. - 2. * c), .74);
+  // Clarity: local contrast against a ~1/90-frame neighbourhood, strongest in the mids,
+  // so dark streets part from lighter roofs in the flat aerials.
+  float l = luma(c), local = luma(textureLod(frame, uv, surround).rgb);
+  c += clamp(l - local, -.15, .15) * .75 * (4. * l * (1. - l));
+
+  // Filmic S: deep blacks over a gently lifted toe. The S eases off above the mids so the
+  // highlights keep their gradation, and it works mostly on luminance: a per-channel S alone
+  // pushes the rain shots' blue cast even further.
+  c = clamp((c - .03) / .97, 0., 1.);
+  vec3 s = .014 + .986 * mix(c, c * c * (3. - 2. * c), mix(vec3(.74), vec3(.28), smoothstep(.4, .75, c)));
   float before = luma(c), after = luma(s);
   c = mix(s, clamp(c * after / max(before, 1e-4), 0., 1.), .6);
 
   // Teal into the shadows, warmth into the upper mids and highlights.
-  float l = luma(c);
+  l = luma(c);
   c += (1. - smoothstep(.0, .5, l)) * vec3(-.022, .012, .006);
   c += smoothstep(.32, .95, l) * vec3(.07, .022, -.05);
   l = luma(c);
-  c = mix(vec3(l), c, 1. + .2 * 4. * l * (1. - l));
+  // Saturation lift in the mids, extra for warm hues so a lantern or umbrella is the one warm point in a blue frame.
+  float warm = smoothstep(.0, .12, c.r - c.b);
+  c = mix(vec3(l), c, 1. + (.12 + .22 * warm) * 4. * l * (1. - l));
 
   // Bloom on bright sources and wet highlights; the widest level keeps only a red-orange halation.
   vec3 bloom = .55 * halo(1.) + .45 * halo(2.5);
   vec3 halation = halo(4.) * vec3(1., .42, .2);
-  c = 1. - (1. - c) * (1. - clamp(.42 * bloom + .5 * halation, 0., 1.));
+  c = 1. - (1. - c) * (1. - clamp(.75 * bloom + .6 * halation, 0., 1.));
+
+  // Soft shoulder from .85: brights glow but keep their gradation instead of clipping flat.
+  float peak = max(max(c.r, c.g), c.b);
+  if (peak > .85) c *= (.85 + .15 * (1. - exp((.85 - peak) / .15))) / peak;
 
   c *= mix(.74, 1., smoothstep(.98, .3, length(dir * vec2(1.06, .84))));
 
@@ -102,7 +116,7 @@ export function createCinema() {
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-  const frame = texture(false), glow = texture(true);
+  const frame = texture(true), glow = texture(true);
   gl.texStorage2D(gl.TEXTURE_2D, 5, gl.RGBA8, 480, 270);
   const glowTarget = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, glowTarget);
@@ -110,6 +124,7 @@ export function createCinema() {
   gl.useProgram(print);
   gl.uniform1i(at(print, 'frame'), 0);
   gl.uniform1i(at(print, 'glow'), 1);
+  const printSurround = at(print, 'surround');
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
 
   return {
@@ -124,11 +139,15 @@ export function createCinema() {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, frame);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      // Mip levels in film units: the glow buffer's 270 rows and a ~90-row neighbourhood.
+      const detail = Math.max(0, Math.log2(source.height / 270)), surround = Math.log2(source.height / 90);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, glowTarget);
       gl.viewport(0, 0, 480, 270);
       gl.useProgram(bright);
-      gl.uniform2f(at(bright, 'texel'), 1 / 480, 1 / 270);
+      gl.uniform1f(at(bright, 'detail'), detail);
+      gl.uniform1f(at(bright, 'surround'), surround);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, glow);
@@ -139,6 +158,7 @@ export function createCinema() {
       gl.useProgram(print);
       gl.uniform1f(at(print, 'amount'), Math.min(1, amount));
       gl.uniform1f(at(print, 'clock'), time);
+      gl.uniform1f(printSurround, surround);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       // Same task as the draw call, so the drawing buffer is still intact.
       ctx.drawImage(canvas, 0, 0, width, height);

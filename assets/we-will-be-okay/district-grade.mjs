@@ -41,9 +41,17 @@ const wetAsphalt = `
   vec4 clip = pavingMatrix * vec4(districtPoint,1.);
   if (onPlane > .01 && clip.w > .001) {
     vec2 uv = clip.xy / clip.w + vec2(ripple*.0018, ripple*.0033);
-    vec3 sky = texture2D(pavingMirror,clamp(uv,0.,1.)).rgb;
-    outgoingLight = mix(outgoingLight*.77,sky*vec3(.78,.87,.94),
-                        wet*(.32+.61*fresnel)*onPlane);
+    // pavingRough 1 is wet but rough concrete (5:08): a wide, vertically stretched average
+    // keeps the sky's sheen but no shapes, so dark buildings don't mirror onto the deck.
+    vec3 sky = vec3(0.);
+    for (int i = 0; i < 12; i++) {
+      float r = sqrt((float(i)+.5)/12.);
+      vec2 smear = pavingRough * r * vec2(.14*cos(float(i)*2.4), .26*sin(float(i)*2.4));
+      sky += texture2D(pavingMirror,clamp(uv+smear,0.,1.)).rgb;
+    }
+    sky /= 12.;
+    outgoingLight = mix(outgoingLight*mix(.77,.86,pavingRough),sky*vec3(.78,.87,.94),
+                        wet*(.32+.61*fresnel)*onPlane*(1.-.3*pavingRough));
   }
   // The key's specular lobe on the glossy wet tar clipped to flat white: roll it off
   // so the hot spot keeps its ripples under the print's bloom.
@@ -97,11 +105,12 @@ export function finishDistrict(root, set, beamFoot, pavingUniforms) {
         #ifdef USE_FOG
           float layer = exp(-max(districtPoint.y,0.) / ${set === 'tokyo' ? '64.' : '12.'});
           float depth = vFogDepth * fogDensity;
-          float veil = 1.-exp(-depth*(.11+.27*layer)-depth*depth*.73);
+          // Over Tokyo the haze builds with distance, keeping the near blocks clear (4:05).
+          float veil = 1.-exp(-depth*(${set === 'tokyo' ? '.03+.09' : '.11+.27'}*layer)-depth*depth*${set === 'tokyo' ? '.9' : '.73'});
           gl_FragColor.rgb = mix(gl_FragColor.rgb,fogColor,veil);
         #endif`);
       shader.fragmentShader = 'varying vec3 districtPoint; uniform float breakStrength; uniform vec2 beamFoot;\n'
-        + (paving ? 'uniform mat4 pavingMatrix; uniform sampler2D pavingMirror; uniform vec4 pavingPlane;\n' : '') + frag;
+        + (paving ? 'uniform mat4 pavingMatrix; uniform sampler2D pavingMirror; uniform vec4 pavingPlane; uniform float pavingRough;\n' : '') + frag;
     };
   });
   return { breakLight };

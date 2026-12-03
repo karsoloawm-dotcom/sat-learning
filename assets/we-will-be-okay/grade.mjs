@@ -36,7 +36,8 @@ export function createGrade(ctx) {
   halo.height = glow.height;
   const diffusion = halo.getContext('2d', { alpha: false });
   return {
-    draw(time) {
+    // print: how much of the frame the cinematic print covers; it brings its own bloom.
+    draw(time, print = 0) {
       let cue = CUES.length - 1;
       while (cue > 0 && time < CUES[cue][0]) cue--;
       const [start, look] = CUES[cue];
@@ -66,7 +67,7 @@ export function createGrade(ctx) {
       diffusion.globalAlpha = .48;
       diffusion.drawImage(glow, 0, 0);
       diffusion.globalAlpha = 1;
-      ctx.globalAlpha = .30;
+      ctx.globalAlpha = .30 * (1 - .8 * print);
       ctx.drawImage(halo, 0, 0, W, H);
       ctx.restore();
     },
