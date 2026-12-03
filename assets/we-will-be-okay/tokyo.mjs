@@ -284,7 +284,7 @@ export function createTokyoRenderer(redraw) {
   const rooftopModels = new Map();
   let current, previousShot, commuterStock, disposed = false, failed = false, ultra = false;
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const trainReady = loadCommuterStock(loader, anisotropy).then(stock => {
+  const trainReady = loadCommuterStock(loader, anisotropy, sky[0].image).then(stock => {
     if (disposed) {
       releaseScene(stock);
       return null;
