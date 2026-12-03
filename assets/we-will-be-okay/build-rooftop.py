@@ -19,7 +19,8 @@ import bpy
 import bmesh
 import numpy as np
 import OpenImageIO as oiio
-from mathutils import Vector
+from mathutils import Vector, noise as fbm
+from bisect import bisect_left
 
 
 HERE = Path(__file__).resolve().parent
@@ -354,6 +355,13 @@ def vertices(mesh):
     a = np.empty(len(mesh.vertices)*3,np.float32)
     mesh.vertices.foreach_get('co',a)
     return a.reshape(-1,3)
+
+
+def deck_outline(slab):
+    """The terrace boundary, kept from before the joints were cut into the deck."""
+    if 'deck_outline' in slab:
+        return np.asarray(slab['deck_outline'],np.float32).reshape(-1,2)
+    return vertices(slab.data)[:,:2]
 
 
 def pigment(mesh):
@@ -1750,12 +1758,11 @@ def paving_texture(slab):
     vertical=abs((across+.715)%1.43-.715)
     joint=np.minimum(horizontal,vertical)
     moss_wandering=joint+.050*(film-.47)
-    # The seams are real grooves now; the map only carries silt and worn arrises.
+    # The seams are real grooves with modelled wear (worn_arrises); the map only carries silt.
     silt=smooth((SEAM[0]+.003-joint)*300.)
     arris=smooth((.026+.016*(noise(41.,7,51)-.5)-joint)*110.)
-    edge_chip=smooth((noise(13.,33,17)-.64)*9.)*smooth((.040-joint)*70.)
 
-    border=vertices(slab.data)[:,:2].tolist()
+    border=deck_outline(slab).tolist()
     edge=distance([border+[border[0]]],.65)
     cracks=distance((
         ((.91,.65),(1.00,.79),(1.14,.88),(1.12,1.04),(1.29,1.17),(1.32,1.36)),
@@ -1791,12 +1798,10 @@ def paving_texture(slab):
     tone=155.+8.*np.sin(row*3.07+column*2.20)+17.*(blotch-.5)+13.*(grit-.5)
     # Pigment only: stains, silt and moss. No painted joint shadow, crack or chip occlusion.
     tone-=28.*old_water+18.*streaks+36.*drains+32.*edge_grime+16.*silt+20.*fissure
-    tone+=9.*edge_chip
     concrete=np.stack((tone+3.,tone+4.5,tone+1.),axis=2)
     green=np.stack((tone*.40+24.,tone*.49+30.,tone*.34+20.),axis=2)
     color=np.clip((concrete*(1.-moss[:,:,None])+green*moss[:,:,None])*.85,10,240)
-    height=(.00065*(pitting-.5)+.0016*(grit-.5)-.0035*fissure-.0065*chip+.0018*moss
-            -.0016*arris-.0035*edge_chip)
+    height=.00065*(pitting-.5)+.0016*(grit-.5)-.0035*fissure-.0065*chip+.0018*moss
     roughness=np.clip(.264+.055*(film-.5)+.030*(grit-.5)+.022*(pitting-.5)+.020*arris
                       -.080*old_water-.057*drains+.042*moss,.15,.33)
     return color,height,roughness
@@ -1827,16 +1832,29 @@ def weathered_floor(scene,directory):
     color_tex=tree.nodes.new('ShaderNodeTexImage')
     color_tex.label='Stains and seams in roof coordinates'
     color_tex.image=packed_jpeg(directory,'Weathered paving pigment',color)
+    color_tex.interpolation='Cubic'
     tree.links.new(color_tex.outputs['Color'],surface.inputs['Base Color'])
     height_tex=tree.nodes.new('ShaderNodeTexImage')
     height_tex.label='Cracks, chips and concrete grain'
     height_rgb=np.repeat(((height+.014)/.020*255.)[:,:,None],3,axis=2)
     height_tex.image=packed_jpeg(directory,'Weathered paving height',height_rgb,True)
+    height_tex.interpolation='Cubic'
     bump=tree.nodes.new('ShaderNodeBump')
     bump.inputs['Distance'].default_value=.020
     bump.inputs['Strength'].default_value=.76
     tree.links.new(height_tex.outputs['Color'],bump.inputs['Height'])
-    tree.links.new(bump.outputs['Normal'],surface.inputs['Normal'])
+    # Millimetre tooth below the 6 mm texel of the baked map, for close Cycles shots only.
+    tooth=tree.nodes.new('ShaderNodeTexNoise')
+    tooth.label='Fine concrete tooth'
+    tooth.inputs['Scale'].default_value=220.
+    tooth.inputs['Detail'].default_value=6.
+    tree.links.new(tree.nodes.new('ShaderNodeTexCoord').outputs['Object'],tooth.inputs['Vector'])
+    fine=tree.nodes.new('ShaderNodeBump')
+    fine.inputs['Distance'].default_value=.0008
+    fine.inputs['Strength'].default_value=.35
+    tree.links.new(tooth.outputs['Fac'],fine.inputs['Height'])
+    tree.links.new(bump.outputs['Normal'],fine.inputs['Normal'])
+    tree.links.new(fine.outputs['Normal'],surface.inputs['Normal'])
     texture=tree.nodes.new('ShaderNodeTexImage')
     texture.label='Drier ridges and slick water marks'
     texture.image=packed_jpeg(directory,'Weathered paving roughness',np.repeat(roughness[:,:,None]*255.,3,axis=2),True)
@@ -1869,6 +1887,64 @@ def seam_cutter(cell=None):
     return g
 
 
+def joint_offset(x, y):
+    """Horizontal vector from (x, y) to the centre line of the nearest paving joint."""
+    dh=min(PAVING_ROWS,key=lambda r:abs(y-r))-y
+    off=2.1-((bisect_left(PAVING_ROWS,y)-1)%2)*.43
+    dv=round((x+off)/1.43)*1.43-off-x
+    return (0.,dh) if abs(dh)<abs(dv) else (dv,0.)
+
+
+def worn_arrises(bm):
+    """Bevel every joint arris at 3 cm resolution, then wear it: a wavy rounded lip and sparse chips.
+    The top ring only moves sideways, so each slab top stays one flat face."""
+    def ease(t):
+        t=min(max(t,0.),1.)
+        return t*t*(3-2*t)
+
+    def arrises():
+        bm.normal_update()
+        found=[]
+        for e in bm.edges:
+            a,b=e.verts
+            if a.co.z<-1e-5 or b.co.z<-1e-5:
+                continue
+            normals=[f.normal.z for f in e.link_faces]
+            if not (any(abs(n)<.1 for n in normals) and any(n>.9 for n in normals)):
+                continue
+            mid=(a.co+b.co)/2
+            if abs(m.hypot(*joint_offset(mid.x,mid.y))-SEAM[0])<1e-3:
+                found.append(e)
+        return found
+
+    for e in arrises():
+        cuts=int(e.calc_length()/.03)
+        if cuts:
+            bmesh.ops.subdivide_edges(bm,edges=[e],cuts=cuts)
+    edges=arrises()
+    assert edges,'no joint arrises found on the roof deck'
+    verts=list({v for e in edges for v in e.verts})
+    faces=bmesh.ops.bevel(bm,geom=verts+edges,offset=SEAM[2],offset_type='OFFSET',segments=2,
+                          profile=.5,affect='EDGES',clamp_overlap=True)['faces']
+    for v in {v for f in faces for v in f.verts}:
+        dx,dy=joint_offset(v.co.x,v.co.y)
+        d=m.hypot(dx,dy)
+        if d<1e-5:
+            continue
+        inward=V((-dx/d,-dy/d,0.))
+        s,line,side=(v.co.x,v.co.y+dy,dy) if dx==0. else (v.co.y,v.co.x+dx,dx)
+        side=1. if side>0 else -1.
+        wear=.0010+.0030*ease(.5+.8*fbm.noise(V((s*23.,line*7.1+side*2.3,1.7))))
+        chip=ease((fbm.noise(V((s*8.,line*5.3+side*3.1,4.2)))-.30)*4.)
+        if v.co.z>-1e-5:
+            v.co+=inward*(.6*wear+.020*chip)
+        elif abs(d-SEAM[0])<2e-4:
+            v.co.z-=.7*wear+.0065*chip
+        else:
+            v.co+=inward*(.8*wear+.011*chip)
+            v.co.z-=.35*wear+.0045*chip
+
+
 def recessed_seams(scene, cell=None):
     """Cut real joints into the roof deck: grooves SEAM deep with a small bevelled arris."""
     if scene.get('recessed_seams')==1:
@@ -1891,10 +1967,7 @@ def recessed_seams(scene, cell=None):
     cut.solver='EXACT'
     cut.use_self=True
     cut.use_hole_tolerant=True
-    arris=slab.modifiers.new('Arris','BEVEL')
-    arris.width=SEAM[2]
-    arris.segments=2
-    arris.limit_method='ANGLE'
+    slab['deck_outline']=deck_outline(slab).ravel().tolist()
     graph=bpy.context.evaluated_depsgraph_get()
     mesh=bpy.data.meshes.new_from_object(slab.evaluated_get(graph),preserve_all_data_layers=True,depsgraph=graph)
     old=slab.data
@@ -1907,8 +1980,10 @@ def recessed_seams(scene, cell=None):
     bm=bmesh.new()
     bm.from_mesh(mesh)
     bmesh.ops.delete(bm,geom=[f for f in bm.faces if f.normal.z<-.9],context='FACES')
+    worn_arrises(bm)
     bm.to_mesh(mesh)
     bm.free()
+    print(f'Roof deck: {len(mesh.vertices)} vertices, {sum(len(p.vertices)-2 for p in mesh.polygons)} triangles',flush=True)
     if cell is None:
         scene['recessed_seams']=1
     return True
@@ -2362,7 +2437,7 @@ def build_district(scene):
             height=rng.uniform(12.,31.)
             far.box((x,y,-25+height/2),(rng.uniform(4,7),rng.uniform(3,6),height),tint('869ea7'),angle*.41)
     obj(coll,'District distant roofline',far.data('District distant roofline',mats[0]))
-    footprint=vertices(scene.objects['Roof slab'].data)
+    footprint=deck_outline(scene.objects['Roof slab'])
     host=Mesh()
     for a,b in zip(footprint,np.roll(footprint,-1,axis=0)):
         host.face(((a[0],a[1],-25.6),(b[0],b[1],-25.6),(b[0],b[1],-.05),(a[0],a[1],-.05)),tint('627078'))
