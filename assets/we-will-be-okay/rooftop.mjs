@@ -380,7 +380,7 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
       if (mesh.name === 'web_Rooftop_water_tank' || mesh.name.startsWith('web_Tank_harness')) {
         // The tower cuts off most of the sky on this side of the roof.
         tank ??= Object.assign(mat.clone(), {
-          emissive: new THREE.Color('#a6bdda'), emissiveMap: mat.map, emissiveIntensity: .55,
+          emissive: new THREE.Color('#a6bdda'), emissiveMap: mat.map, emissiveIntensity: .16,
         });
         mesh.material = tank;
         materials.add(tank);
