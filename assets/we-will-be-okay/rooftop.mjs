@@ -71,7 +71,7 @@ async function loadModel(file) {
 
 // Integrate the same feathered, bounded column used by the native Cycles volume.
 // The entry/exit distances are clipped to both ends of the cylinder.
-function shaft(foot, top, radius, gain, weather) {
+export function shaft(foot, top, radius, gain, weather) {
   const a = new THREE.Vector3(...foot), b = new THREE.Vector3(...top);
   const axis = new THREE.Vector3();
   const up = new THREE.Vector3(0,1,0);

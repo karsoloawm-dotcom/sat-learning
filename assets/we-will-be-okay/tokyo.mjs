@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.min.mjs';
 import { GLTFLoader } from './vendor/GLTFLoader.mjs';
-import { addRooftop } from './rooftop.mjs';
+import { addRooftop, shaft } from './rooftop.mjs';
+import { finishDistrict } from './district-grade.mjs';
 import { createStorm } from './storm.mjs';
 import { createScenes } from './scenes.mjs';
 import { CAR_PITCH, TABATA_FRONT_Y, TABATA_TRACK_X, createCommuterCars, loadCommuterStock } from './commuter-train.mjs';
@@ -24,7 +25,7 @@ async function splitModel(file) {
   return new Blob(parts).arrayBuffer();
 }
 const LIGHT = new THREE.Color('#ffdab1');
-const AERIAL_HAZE = new THREE.Color('#c4cdce');
+const AERIAL_HAZE = new THREE.Color('#a8bdcc');
 const V = (x, y, height) => new THREE.Vector3(x, height, -y);
 const mix = (a, b, p) => a + (b - a) * p;
 const easing = p => p * p * (3 - 2 * p);
@@ -48,7 +49,7 @@ const SHOTS = {
   tokyoLow: {
     set: 'tokyo', start: [53, -345, 286], end: [68, -134, 124],
     from: [-141, 43, 77], to: [-148, 31, 58], fov: 44, mist: .001, light: .88,
-    shadow: [-130, 36, 40, 362], direction: [55, 90, 39],
+    shadow: [-130, 36, 40, 362], direction: [85, 68, 35], sunBlock: [-155,-32],
   },
   tabataRain: {
     set: 'tabata', start: [1.66, -9.1, 2.39], end: [-1.1, 6.8, 4.14],
@@ -72,12 +73,12 @@ const SHOTS = {
   riverSun: {
     set: 'tokyo', start: [200, 150, 45], end: [188, 128, 43],
     from: [270, -300, 6], to: [262, -300, 6], fov: 50, mist: .0012, light: .9,
-    shadow: [120, -60, 10, 300], direction: [55, 90, 39],
+    shadow: [120, -60, 10, 300], direction: [85, 68, 35], sunBlock: [237,24],
   },
   roofsSun: {
     set: 'tokyo', start: [120, 320, 30], end: [132, 300, 31],
     from: [180, -200, 8], to: [170, -200, 8], fov: 50, mist: .0012, light: .9,
-    shadow: [150, 80, 10, 300], direction: [55, 90, 39],
+    shadow: [150, 80, 10, 300], direction: [85, 68, 35], sunBlock: [149,-94],
   },
   // Tracks along the rail toward the gate and stops where the storm's bead shot picks up.
   fencePush: {
@@ -89,6 +90,7 @@ const SHOTS = {
   tabataMorning: {
     set: 'tabata', start: [-2.3, 15.3, 6.23], end: [-2.3, 15.3, 6.23],
     from: [-16, 43.2, 2.7], to: [-16, 43.2, 2.7], fov: 48, mist: .011, light: .96,
+    shadow: [-10, 26, 4, 38], direction: [-49, 65, 17],
   },
 };
 
@@ -98,18 +100,42 @@ function cloudTexture(sun) {
   sky.height = 256;
   const pen = sky.getContext('2d');
   const image = pen.createImageData(sky.width, sky.height);
+  // Deterministic cloud banks. Sampling the same density field for both skies
+  // keeps their edges in register through the storm's change of light.
+  const noise = new Float32Array(4096);
+  let seed = 1129;
+  for (let i = 0; i < noise.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    noise[i] = seed / 4294967296;
+  }
+  function layer(x, y) {
+    const i = Math.floor(x), j = Math.floor(y);
+    const a = easing(x-i), b = easing(y-j);
+    const row = ((j & 63) << 6), next = (((j+1) & 63) << 6);
+    return mix(mix(noise[row+(i&63)],noise[row+((i+1)&63)],a),
+               mix(noise[next+(i&63)],noise[next+((i+1)&63)],a),b);
+  }
+  const top = sun ? [65,115,150] : [38,67,96];
+  const horizon = sun ? [245,205,158] : [141,169,186];
+  const shadow = sun ? [95,113,136] : [48,70,94];
+  const lip = sun ? [255,224,183] : [171,195,209];
   for (let y = 0; y < sky.height; y++) {
     const t = y / (sky.height - 1);
     for (let x = 0; x < sky.width; x++) {
       const u = x / sky.width;
-      const wave = Math.sin(u*8.8 + 3*Math.sin(t*3.1)) + .47*Math.cos(u*22.1 + t*12)
-        + .39*Math.sin(t*37.2-u*19.1)+.22*Math.cos(t*51.2+u*38.6);
-      const cloud = Math.max(0, Math.min(1, .54 + wave*.43 - t*.53));
-      const breakLight = Math.exp(-((u-.72)**2*21+(t-.43)**2*10));
+      const v = t + .09 * layer(5*u,3*t);
+      const broad = layer(4*u+3,8*v+1);
+      const density = .53*broad + .27*layer(9*u,18*v) + .14*layer(22*u,46*v) + .06*layer(56*u,106*v);
+      const aperture = Math.exp(-((u-.74)**2*16+(t-.40)**2*35));
+      const body = THREE.MathUtils.smoothstep(density - .19*aperture, .35, .57);
+      const rim = Math.exp(-((density-.44-.16*aperture)**2)*160) * (.47+.53*aperture);
+      const haze = THREE.MathUtils.smoothstep(t,.20,.83);
       const i = (y*sky.width+x)*4;
-      image.data[i] = mix(63, 145, t) + cloud*(sun ? 30 : -21) + (sun ? 78 : 32)*breakLight;
-      image.data[i+1] = mix(90, 164, t) + cloud*(sun ? 31 : -18) + (sun ? 52 : 24)*breakLight;
-      image.data[i+2] = mix(120, 173, t) + cloud*(sun ? 21 : -9) + (sun ? 24 : 15)*breakLight;
+      for (let c=0; c<3; c++) {
+        const air = mix(top[c], horizon[c], haze);
+        const cloud = mix(shadow[c], lip[c], rim);
+        image.data[i+c] = mix(air, cloud, body*(1-.82*haze)) + aperture*(sun ? 17 : 7);
+      }
       image.data[i+3] = 255;
     }
   }
@@ -228,8 +254,8 @@ function weather(pen, frame, mode) {
     const y = aerial ? 116 : 225;
     const size = aerial ? 750 : 600;
     const wash = pen.createRadialGradient(x, y, 0, x, y, size);
-    wash.addColorStop(0, daylight ? '#ffe9bf73' : '#cbdde54a');
-    wash.addColorStop(.42, daylight ? '#ffeac52c' : '#bed4df29');
+    wash.addColorStop(0, daylight ? '#ffe7b92b' : '#afcee21c');
+    wash.addColorStop(.42, daylight ? '#ffddaa0c' : '#bed4df0a');
     wash.addColorStop(1, '#c5d5e500');
     pen.fillStyle = wash;
     pen.fillRect(0, 0, W, H);
@@ -241,10 +267,10 @@ function weather(pen, frame, mode) {
       const x = ((i*197.221-frameTime*(21+d*47))%W+W)%W;
       const y = (i*117.027+frameTime*(125+157*d))%H;
       pen.moveTo(x, y);
-      pen.lineTo(x-4-10*d, y+7+19*d);
+      pen.lineTo(x-2-5*d, y+6+16*d);
     }
-    pen.strokeStyle = '#d2e7f43f';
-    pen.lineWidth = 1;
+    pen.strokeStyle = '#c6e5ff46';
+    pen.lineWidth = .78;
     pen.stroke();
   }
   const edge = pen.createRadialGradient(653, 327, 279, 640, 360, 761);
@@ -264,7 +290,7 @@ export function createTokyoRenderer(redraw) {
   const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, .06, 5400);
   const scene = new THREE.Scene();
   const sky = [cloudTexture(false), cloudTexture(true)];
-  const overcast = new THREE.HemisphereLight('#c0dafa', '#576c72', 2.45);
+  const overcast = new THREE.HemisphereLight('#9bcaf6', '#304d64', 1.65);
   const sun = new THREE.DirectionalLight(LIGHT, 2.8);
   sun.shadow.bias = -.00013;
   sun.shadow.radius = 2;
@@ -278,6 +304,14 @@ export function createTokyoRenderer(redraw) {
   scene.add(overcast, sun, sun.target, actor);
   const storm = createStorm({ renderer, scene, camera, sun, overcast, lanterns, sky, actor, attach: set => attach(set) });
   const scenes = createScenes({ renderer, scene, camera });
+  // A gap in the cloud deck lights one block. Its footprint is evaluated in the
+  // district materials, and its visible air volume uses the rooftop shaft model.
+  const beamFoot = { value: new THREE.Vector2() };
+  const sunbreak = shaft([0,0,0], [170,70,-136], 35, .0035, { value: 0 });
+  const beamGroup = new THREE.Group();
+  beamGroup.add(sunbreak.mesh);
+  scene.add(beamGroup);
+  beamGroup.visible = false;
   scene.fog = new THREE.FogExp2('#afc4cd');
   const loader = new GLTFLoader();
   const models = new Map();
@@ -321,6 +355,7 @@ export function createTokyoRenderer(redraw) {
           obj.receiveShadow = true;
           if (obj.material.map) obj.material.map.anisotropy = anisotropy;
         });
+        if (set !== 'rooftop') model.district = finishDistrict(root, set, beamFoot, scenes.pavingUniforms);
         model.train = train;
         if (train && stock) {
           // Keep the motion pivot from either GLB. The original meshes share the location atlas.
@@ -420,6 +455,7 @@ export function createTokyoRenderer(redraw) {
       if (frame.mode === 'overgrownRooftopSun') return drawOvergrownRooftop(pen, frame);
       if (frame.mode === 'storm') {
         previousShot = undefined;
+        beamGroup.visible = false;
         scenes.hide();
         return storm.draw(pen, frame, ultra);
       }
@@ -436,7 +472,7 @@ export function createTokyoRenderer(redraw) {
       camera.updateProjectionMatrix();
       camera.lookAt(focus);
       scene.fog.density = shot.mist;
-      scene.fog.color.set(shot.light > .7 ? '#b7c7c9' : '#879fae');
+      scene.fog.color.set(shot === SHOTS.tabataMorning ? '#cfb19d' : shot.light > .7 ? '#b8bbc5' : '#6889a2');
       scene.background = shot === SHOTS.tokyoLow ? AERIAL_HAZE : sky[shot.light > .7 ? 1 : 0];
       if (previousShot !== shot) {
         previousShot = shot;
@@ -445,8 +481,13 @@ export function createTokyoRenderer(redraw) {
         const resolution = ultra ? 4096 : 2048;
         renderer.shadowMap.enabled = shadows;
         sun.castShadow = shadows;
-        overcast.intensity = warm ? 1.34 : 2.26;
-        sun.color.set(warm ? '#ffd5a1' : '#e1ebf9');
+        overcast.intensity = warm ? 1.00 : 1.42;
+        sun.color.set(warm ? '#ffcb92' : '#b2d6f5');
+        beamGroup.visible = !!shot.sunBlock;
+        if (shot.sunBlock) {
+          beamFoot.value.fromArray(shot.sunBlock);
+          beamGroup.position.set(beamFoot.value.x, 0, beamFoot.value.y);
+        }
         lanterns.forEach(light => { light.visible = shot.set === 'rooftop'; light.intensity = warm ? 5 : 12.2; });
         if (shadows) {
           const [x,y,z,span] = shot.shadow;
@@ -469,7 +510,9 @@ export function createTokyoRenderer(redraw) {
           sun.target.position.copy(focus);
         }
       }
-      sun.intensity = mix(.90, 4.25, shot.light) * (1 + frame.pulse*.06);
+      sun.intensity = mix(.66, 3.65, shot.light) * (1 + frame.pulse*.06);
+      if (beamGroup.visible) sunbreak.update(frame.reduced ? 0 : frame.time, 0);
+      if (model.district) model.district.breakLight.value = Number(beamGroup.visible);
       model.water.time.value = frame.reduced ? 0 : frame.time;
       model.water.sun.value = shot.light;
       if (model.train) {
@@ -479,6 +522,7 @@ export function createTokyoRenderer(redraw) {
       actor.visible = shot.set === 'rooftop' && shot.light < .5 && !shot.noActor;
       if (actor.visible) actor.position.copy(V(.78 + .25*p, 8.6 + 2.5*p, 24.03));
       extra?.before(frame, model);
+      scenes.reflectPaving(frame.mode, ultra);
       renderer.render(scene, camera);
       pen.drawImage(renderer.domElement, 0, 0, W, H);
       weather(pen, frame, shot);
@@ -496,6 +540,8 @@ export function createTokyoRenderer(redraw) {
       storm.dispose();
       scenes.dispose();
       if (commuterStock) releaseScene(commuterStock);
+      sunbreak.mesh.geometry.dispose();
+      sunbreak.mesh.material.dispose();
       sky.forEach(texture => texture.dispose());
       renderer.dispose();
       renderer.forceContextLoss();

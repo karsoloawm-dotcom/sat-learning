@@ -145,8 +145,8 @@ export function createStorm({ renderer, scene, camera, sun, overcast, lanterns, 
   const softPen = soft.getContext('2d');
   const lens = canvas(256, 256);
   const lensPen = lens.getContext('2d');
-  const coldSun = new THREE.Color('#e1ebf9'), warmSun = new THREE.Color('#ffd5a1');
-  const coldFog = new THREE.Color('#879fae'), warmFog = new THREE.Color('#b7c7c9');
+  const coldSun = new THREE.Color('#b2d6f5'), warmSun = new THREE.Color('#ffcb92');
+  const coldFog = new THREE.Color('#6889a2'), warmFog = new THREE.Color('#a6bcc8');
   const projected = new THREE.Vector3();
 
   function look(position, target, fov) {
@@ -176,7 +176,7 @@ export function createStorm({ renderer, scene, camera, sun, overcast, lanterns, 
     scene.background = skyTexture;
     scene.fog.density = mix(.0105, .0062, s);
     scene.fog.color.copy(coldFog).lerp(warmFog, s);
-    overcast.intensity = mix(2.26, 1.38, s);
+    overcast.intensity = mix(1.42, 1.00, s);
     sun.color.copy(coldSun).lerp(warmSun, s);
     sun.intensity = mix(1.1, 4.25, s);
     lanterns.forEach(lamp => { lamp.visible = true; lamp.intensity = mix(12.2, 5, s); });

@@ -1,5 +1,6 @@
 import { drawCity } from "./city.mjs";
 import { drawFlight } from "./flight.mjs";
+import { createGrade } from "./grade.mjs";
 import { clamp, drawCanopy, drawCharm, drawGlass, drawShelter, drawSignal, drawSky, smooth } from "./graphics.mjs";
 
 const WIDTH = 1280;
@@ -286,6 +287,7 @@ export function createFilm(canvas, { use3D = true } = {}) {
   const previousCtx = previous.getContext("2d");
   const texture = paper();
   const grain = ctx.createPattern(texture, "repeat");
+  const grade = createGrade(ctx);
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const poster = getOpeningStill();
   let lastTime = 0;
@@ -376,8 +378,11 @@ export function createFilm(canvas, { use3D = true } = {}) {
         drawShot(previousCtx, index - 1, time, motion.matches, drawLocation);
         blend(ctx, previous, transition, smooth(0, 1, progress), motion.matches);
       }
+      grade.draw(time);
+      ctx.globalAlpha = .52;
       ctx.fillStyle = grain;
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      ctx.globalAlpha = 1;
       if (time > 333.2) {
         ctx.fillStyle = `rgba(3,7,15,${smooth(333.2, END, time)})`;
         ctx.fillRect(0, 0, WIDTH, HEIGHT);
@@ -428,6 +433,7 @@ export function createFilm(canvas, { use3D = true } = {}) {
     dispose() {
       disposed = true;
       locations?.dispose();
+      grade.dispose();
       previous.width = previous.height = texture.width = texture.height = 0;
       canvas.width = canvas.height = 0;
     },
