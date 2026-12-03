@@ -45,6 +45,10 @@ const wetAsphalt = `
     outgoingLight = mix(outgoingLight*.77,sky*vec3(.78,.87,.94),
                         wet*(.32+.61*fresnel)*onPlane);
   }
+  // The key's specular lobe on the glossy wet tar clipped to flat white: roll it off
+  // so the hot spot keeps its ripples under the print's bloom.
+  float hot = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b);
+  if (hot > .62) outgoingLight *= (.62 + (hot - .62) / (1. + (hot - .62) * 2.6)) / hot;
 `;
 
 export function finishDistrict(root, set, beamFoot, pavingUniforms) {

@@ -48,7 +48,7 @@ const SHOTS = {
   },
   tokyoLow: {
     set: 'tokyo', start: [53, -345, 286], end: [68, -134, 124],
-    from: [-141, 43, 77], to: [-148, 31, 58], fov: 44, mist: .001, light: .88,
+    from: [-141, 43, 77], to: [-148, 31, 58], fov: 44, mist: .0013, light: .88,
     shadow: [-130, 36, 40, 362], direction: [85, 68, 35], sunBlock: [-155,-32],
   },
   tabataRain: {
@@ -258,6 +258,14 @@ function weather(pen, frame, mode) {
     wash.addColorStop(.42, daylight ? '#ffddaa0c' : '#bed4df0a');
     wash.addColorStop(1, '#c5d5e500');
     pen.fillStyle = wash;
+    pen.fillRect(0, 0, W, H);
+  }
+  if (aerial) {
+    // Atmospheric depth: the near blocks sit under cloud shade, the haze glows behind them.
+    const near = pen.createLinearGradient(0, 330, 0, H);
+    near.addColorStop(0, '#08101e00');
+    near.addColorStop(1, '#08101e5c');
+    pen.fillStyle = near;
     pen.fillRect(0, 0, W, H);
   }
   if (!aerial && !daylight) {

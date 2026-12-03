@@ -22,6 +22,13 @@ export async function loadCommuterStock(loader, anisotropy) {
     mesh.castShadow = mesh.receiveShadow = !translucent;
     if (translucent) mesh.material.depthWrite = false;
     if (mesh.material.map) mesh.material.map.anisotropy = anisotropy;
+    // The clearcoat's glint along the curved upper skin clipped to a flat white band
+    // under the overcast key (0:36). Spread it so the stainless keeps its shading.
+    if (mesh.material.name.startsWith('Brushed stainless')) {
+      mesh.material.roughness = Math.max(mesh.material.roughness, .5);
+      mesh.material.clearcoat = Math.min(mesh.material.clearcoat ?? 0, .1);
+      mesh.material.clearcoatRoughness = .5;
+    }
     if (mesh.material.normalMap) mesh.material.normalMap.anisotropy = anisotropy;
   });
   return scene;
