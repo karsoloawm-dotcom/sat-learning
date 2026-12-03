@@ -1627,7 +1627,7 @@ def wet_pavement(scene):
 
 
 def finish_wet_paving(scene):
-    if scene.get('feathered_wet_paving')==2:
+    if scene.get('feathered_wet_paving')==3:
         return False
     stones=scene.objects['Torii footings and approach']
     old=stones.data
@@ -1675,8 +1675,9 @@ def finish_wet_paving(scene):
                 r=float(puddle_radius(m.cos(a),m.sin(a)))*(.98+.09*m.sin(3*a+x)+.06*m.sin(9*a+y))
                 rim.append((rx*r*m.cos(a),ry*r*m.sin(a)))
             height=.008 if feather else .016
-            scales=(.89,1.01,1.24) if feather else (.76,.92,1.)
-            opacity=(.48,.38,0.) if feather else (.91,.70,0.)
+            # Water fades over the outer ~45% of its radius into a wider, darker wet margin.
+            scales=(.80,1.05,1.40) if feather else (.55,.82,1.)
+            opacity=(.64,.50,0.) if feather else (.91,.58,0.)
             color=tint('363f42' if feather else '39484d')
             rings=[[(x+s*dx,y+s*dy,height) for dx,dy in rim] for s in scales]
             for j in range(n):
@@ -1716,7 +1717,7 @@ def finish_wet_paving(scene):
         else:
             damp=obj(coll,damp_name,damp_data)
         damp.visible_shadow=False
-    scene['feathered_wet_paving']=2
+    scene['feathered_wet_paving']=3
     return True
 
 
@@ -1812,7 +1813,8 @@ def paving_texture(slab):
     height=.0016*(grit-.5)+.0005*(mottle-.5)-.0065*chip
     roughness=np.clip(.264+.055*(film-.5)+.030*(grit-.5)+.020*arris
                       -.080*old_water-.057*drains,.15,.33)
-    fields=np.stack((np.minimum(joint,.10)/.10,edge/.65,cracks/.04),axis=2)
+    crossing=np.minimum(np.maximum(horizontal,vertical),.25)/.25
+    fields=np.stack((np.minimum(joint,.10)/.10,edge/.65,cracks/.04,crossing),axis=2)
     return color,height,roughness,fields
 
 
@@ -1821,7 +1823,7 @@ def packed_fields(directory, name, data):
     path=directory/(name+'.png')
     height,width=data.shape[:2]
     writer=oiio.ImageOutput.create(str(path))
-    writer.open(str(path),oiio.ImageSpec(width,height,3,oiio.UINT16))
+    writer.open(str(path),oiio.ImageSpec(width,height,data.shape[2],oiio.UINT16))
     writer.write_image(np.ascontiguousarray(np.clip(data,0,1)*65535.,dtype=np.uint16))
     writer.close()
     image=bpy.data.images.load(str(path))
@@ -1831,9 +1833,10 @@ def packed_fields(directory, name, data):
     return image
 
 
-def paving_shader(tree, pigment, fields, relief, gloss):
-    """Moss, grout, hairlines and aggregate at full Cycles resolution over the baked maps.
-    The fields image holds joint (R, /0.10 m), roof edge (G, /0.65 m) and crack (B, /0.04 m) distances."""
+def paving_shader(tree, pigment, fields, crossings, relief, gloss):
+    """Moss, grout, hairlines, aggregate and wetness at full Cycles resolution over the baked maps.
+    fields holds distances: joint (R, /0.10 m), roof edge (G, /0.65 m) and crack (B, /0.04 m);
+    crossings holds the distance to the nearest joint crossing (/0.25 m). Wetness follows the scene's Rain: 0.35 in sun, 1 in rain."""
     N,link=tree.nodes,tree.links.new
     socket=bpy.types.NodeSocket
 
@@ -1875,47 +1878,102 @@ def paving_shader(tree, pigment, fields, relief, gloss):
         n=N.new('ShaderNodeTexImage')
         n.image=img
         n.interpolation=interp
-        return n.outputs['Color']
+        return n
+
+    def stones(scale):
+        cells=feed(N.new('ShaderNodeTexVoronoi'),{'Vector':where,'Scale':scale})
+        pick=feed(N.new('ShaderNodeSeparateColor'),{'Color':cells.outputs['Color']}).outputs[0]
+        return cells.outputs['Distance'],pick
 
     surface=N.get('Principled BSDF')
     where=N.new('ShaderNodeTexCoord').outputs['Object']
-    distances=feed(N.new('ShaderNodeSeparateColor'),{'Color':image(fields,'Linear')}).outputs
+    wetness=N.new('ShaderNodeValue')
+    wetness.label='Wetness'
+    drive(wetness.outputs[0],'default_value',.35,1.)
+    wet=wetness.outputs[0]
+    field=image(fields,'Linear')
+    distances=feed(N.new('ShaderNodeSeparateColor'),{'Color':field.outputs['Color']}).outputs
     joint,edge,crack=op('MULTIPLY',distances[0],.10),op('MULTIPLY',distances[1],.65),op('MULTIPLY',distances[2],.04)
-    organic,fine,broad=noise(38.,8.,.62),noise(210.,3.),noise(2.6,3.)
-    # Moss creeps 2-5 cm from joints, further along the shaded parapet edge, and into cracks.
-    reach=ramp(organic,.3,.7,(.02,.05),False)
-    from_joint=ramp(joint,op('SUBTRACT',reach,.006),reach,(1.,0.))
-    from_edge=ramp(edge,.06,op('MULTIPLY',reach,4.),(1.,0.))
-    from_crack=op('MULTIPLY',ramp(crack,.002,op('MULTIPLY',reach,.5),(1.,0.)),.7)
+    crossing=op('MULTIPLY',feed(N.new('ShaderNodeSeparateColor'),{'Color':image(crossings,'Linear').outputs['Color']}).outputs[0],.25)
+
+    # Moss: 0-5 cm wide along each joint with bare gaps, fullest at crossings and corners,
+    # along the shaded parapet edge and in cracks. Lumpy edges, no pixel scatter.
+    hub=ramp(crossing,.03,.20,(1.,0.))
+    reach=op('ADD',ramp(noise(4.,3.),.38,.68,(-.006,.05)),op('MULTIPLY',hub,.03))
+    reach=op('ADD',reach,op('MULTIPLY',op('SUBTRACT',noise(30.,6.,.6),.5),.016))
+    from_joint=ramp(joint,op('SUBTRACT',reach,.004),op('ADD',reach,.008),(1.,0.))
+    # Keep each upper bound above its lower one, or Map Range inverts in the bare gaps.
+    from_edge=ramp(edge,.06,op('MAXIMUM',op('ADD',op('MULTIPLY',reach,3.),.02),.07),(1.,0.))
+    from_crack=op('MULTIPLY',ramp(crack,.002,op('MAXIMUM',op('MULTIPLY',reach,.5),.003),(1.,0.)),.7)
     reach_mask=op('MAXIMUM',op('MAXIMUM',from_joint,from_edge),from_crack)
-    seeded=op('MULTIPLY',reach_mask,ramp(broad,.36,.58,(.3,1.)))
-    moss=ramp(op('ADD',seeded,op('MULTIPLY',op('SUBTRACT',fine,.5),.6)),.38,.56)
-    moss_color=mix((.030,.048,.020,1),(.080,.105,.036,1),noise(95.,4.))
+    growth=op('ADD',reach_mask,op('MULTIPLY',op('SUBTRACT',noise(70.,5.,.55),.5),.5))
+    core=ramp(growth,.48,.6)
+    # The border breaks into sparse lumps and dots over 5-10 mm rather than a cut line.
+    fringe=op('MULTIPLY',ramp(growth,.30,.48),ramp(noise(260.,3.,.6),.58,.66))
+    moss=op('MAXIMUM',core,fringe)
+    # Contact shadow on the slab around and under each patch.
+    halo=op('MULTIPLY',ramp(growth,.22,.5),op('SUBTRACT',1.,moss))
+    root=ramp(joint,.007,.016,(1.,0.))
+    moss_color=mix((.026,.040,.016,1),(.095,.115,.030,1),ramp(noise(9.,3.),.35,.65))
+    moss_color=mix(moss_color,(.060,.085,.024,1),op('MULTIPLY',ramp(noise(45.,4.),.4,.7),.4))
+    moss_color=mix(moss_color,(.008,.011,.006,1),op('MULTIPLY',root,.85))
+    soaked=feed(N.new('ShaderNodeHueSaturation'),{'Color':moss_color,'Saturation':1.35,'Value':.8})
+    moss_color=mix(moss_color,soaked.outputs['Color'],ramp(wet,.6,1.))
+    lumps=noise(140.,4.)
+    cushion=op('MULTIPLY',moss,op('ADD',.5,op('MULTIPLY',lumps,.8)))
+    # Cavities between the lumps stay dark under grazing light.
+    moss_color=mix(moss_color,(.45,.45,.45,1),op('MULTIPLY',ramp(lumps,.55,.3),.8),'MULTIPLY')
+
     # Grout bed: anything below the arris is darker, gritty silt.
     depth=feed(N.new('ShaderNodeSeparateXYZ'),{'Vector':where}).outputs['Z']
     groove=ramp(depth,-.0028,-.0048)
-    grit=noise(520.,2.)
-    base=image(pigment)
-    grout=mix(base,ramp(grit,.3,.7,(.30,.62),False),1.,'MULTIPLY')
+    base=image(pigment).outputs['Color']
+    grout=mix(base,ramp(noise(520.,2.),.3,.7,(.30,.62),False),1.,'MULTIPLY')
+    # Bevel facets: rough, darker and patchy so the lip only catches light in places.
+    facing=feed(N.new('ShaderNodeSeparateXYZ'),{'Vector':N.new('ShaderNodeNewGeometry').outputs['Normal']}).outputs['Z']
+    # Joint walls are silt-stained too; lit, they drew a continuous chalk line.
+    bevel=ramp(facing,.975,.9)
+    # Silt sits along the bevel in runs, broken by lighter chips: no continuous strip.
+    dull=op('MULTIPLY',bevel,ramp(noise(40.,4.,.6),.3,.62,(.35,1.)))
+    dull=op('MAXIMUM',dull,op('MULTIPLY',ramp(facing,.3,.1),ramp(noise(18.,3.),.3,.7,(.75,1.))))
     # Hairlines: 0.8-5 mm wide, wider where they open into the older cracks.
     width=ramp(noise(7.,2.),.35,.75,(.0004,.0025))
     hair=ramp(crack,op('MULTIPLY',width,.35),width,(1.,0.))
-    stones=N.new('ShaderNodeTexVoronoi')
-    feed(stones,{'Vector':where,'Scale':160.})
-    speckle=feed(N.new('ShaderNodeSeparateColor'),{'Color':stones.outputs['Color']}).outputs[0]
-    # Only some stones show through the laitance, more where the surface is worn.
-    exposed=ramp(op('ADD',speckle,op('MULTIPLY',op('SUBTRACT',noise(11.,3.),.5),.8)),.68,.82)
-    aggregate=op('MULTIPLY',ramp(stones.outputs['Distance'],0.,.45,(1.,0.)),exposed)
-    color=mix(base,ramp(speckle,0.,1.,(.94,1.06),False),1.,'MULTIPLY')
+    # Aggregate: sparse stones of mixed size, densest in patches, and a few larger ones.
+    small,small_pick=stones(140.)
+    patch=op('MULTIPLY',op('SUBTRACT',noise(3.,2.),.5),.5)
+    fine_stone=op('MULTIPLY',ramp(small,0.,op('ADD',.18,op('MULTIPLY',small_pick,.3)),(1.,0.)),
+                  ramp(op('ADD',small_pick,patch),.66,.78))
+    large,large_pick=stones(28.)
+    big_stone=op('MULTIPLY',ramp(large,0.,op('ADD',.2,op('MULTIPLY',large_pick,.15)),(1.,0.)),ramp(large_pick,.935,.955))
+    aggregate=op('ADD',op('MULTIPLY',fine_stone,.3),op('MULTIPLY',big_stone,.7))
+
+    color=mix(base,ramp(small_pick,0.,1.,(.97,1.03),False),1.,'MULTIPLY')
+    color=mix(color,ramp(large_pick,.9,1.,(.95,1.22),False),big_stone,'MULTIPLY')
     color=mix(color,grout,groove)
     color=mix(color,(.11,.105,.095,1),op('MULTIPLY',hair,.7))
+    color=mix(color,(.28,.28,.27,1),dull,'MULTIPLY')
+    color=mix(color,(.62,.62,.62,1),halo,'MULTIPLY')
+    # Wet concrete darkens and glosses; worn lips and exposed stones dry first.
+    dry_lip=ramp(joint,.009,.035,(1.,0.))
+    relief_map=image(relief)
+    lows=ramp(feed(N.new('ShaderNodeSeparateColor'),{'Color':relief_map.outputs['Color']}).outputs[0],.74,.6,(.8,1.15),False)
+    wet_mask=op('MULTIPLY',op('MULTIPLY',wet,op('SUBTRACT',1.,op('MULTIPLY',dry_lip,.75))),
+                op('SUBTRACT',1.,op('MULTIPLY',aggregate,.5)))
+    wet_mask=op('MINIMUM',op('MULTIPLY',wet_mask,lows),1.)
+    # About 35% darker in full rain than the sun state.
+    color=mix(color,(.55,.55,.55,1),wet_mask,'MULTIPLY')
     link(mix(color,moss_color,moss),surface.inputs['Base Color'])
-    roughness=op('MAXIMUM',op('MAXIMUM',image(gloss),op('MULTIPLY',moss,.66)),op('MULTIPLY',groove,.72))
-    link(roughness,surface.inputs['Roughness'])
-    link(op('MULTIPLY',op('MULTIPLY',op('SUBTRACT',1.,moss),op('SUBTRACT',1.,groove)),.27),surface.inputs['Coat Weight'])
-    broad_bump=feed(N.new('ShaderNodeBump'),{'Height':image(relief),'Distance':.020,'Strength':.76})
+    gloss_map=image(gloss).outputs['Color']
+    roughness=mix(op('ADD',gloss_map,.3),op('ADD',op('MULTIPLY',gloss_map,.25),.04),wet_mask)
+    roughness=op('MAXIMUM',op('MAXIMUM',roughness,op('MULTIPLY',moss,.66)),op('MULTIPLY',groove,.72))
+    link(op('MAXIMUM',roughness,op('MULTIPLY',dull,.88)),surface.inputs['Roughness'])
+    coat=op('MULTIPLY',op('MULTIPLY',wet_mask,op('SUBTRACT',1.,moss)),op('SUBTRACT',1.,groove))
+    link(op('MULTIPLY',op('MULTIPLY',coat,op('SUBTRACT',1.,dull)),.9),surface.inputs['Coat Weight'])
+    surface.inputs['Coat Roughness'].default_value=.06
+    broad_bump=feed(N.new('ShaderNodeBump'),{'Height':relief_map.outputs['Color'],'Distance':.020,'Strength':.76})
     relief_fine=op('ADD',op('MULTIPLY',aggregate,.35),op('MULTIPLY',noise(900.,2.),.12))
-    relief_fine=op('ADD',relief_fine,op('MULTIPLY',moss,op('MULTIPLY',fine,.9)))
+    relief_fine=op('ADD',relief_fine,op('MULTIPLY',cushion,4.5))
     relief_fine=op('SUBTRACT',relief_fine,op('MULTIPLY',hair,1.4))
     fine_bump=feed(N.new('ShaderNodeBump'),{'Height':relief_fine,'Distance':.0007,'Strength':.45,
                                             'Normal':broad_bump.outputs['Normal']})
@@ -1925,7 +1983,7 @@ def paving_shader(tree, pigment, fields, relief, gloss):
 def weathered_floor(scene,directory):
     slab=scene.objects['Roof slab']
     color,height,roughness,fields=paving_texture(slab)
-    if scene.get('weathered_paving_atlas')==4:
+    if scene.get('weathered_paving_atlas')==6:
         return height,roughness,False
     seam=scene.objects.get('Concrete expansion joints')
     if seam:
@@ -1942,13 +2000,13 @@ def weathered_floor(scene,directory):
     uv.active_render=True
     mat=plain('Rain-polished roof paving',(.17,.19,.18),.26)
     slab.data.materials[0]=mat
-    mat.node_tree.nodes.get('Principled BSDF').inputs['Coat Roughness'].default_value=.16
     paving_shader(mat.node_tree,
                   packed_jpeg(directory,'Weathered paving pigment',color),
-                  packed_fields(directory,'Paving joint, edge and crack distances',fields),
+                  packed_fields(directory,'Paving joint, edge and crack distances',fields[:,:,:3]),
+                  packed_fields(directory,'Paving joint crossing distance',np.repeat(fields[:,:,3:],3,axis=2)),
                   packed_jpeg(directory,'Weathered paving height',np.repeat(((height+.014)/.020*255.)[:,:,None],3,axis=2),True),
                   packed_jpeg(directory,'Weathered paving roughness',np.repeat(roughness[:,:,None]*255.,3,axis=2),True))
-    scene['weathered_paving_atlas']=4
+    scene['weathered_paving_atlas']=6
     return height,roughness,True
 
 
@@ -2053,7 +2111,7 @@ def worn_arrises(bm, spacing=.03, eyes=()):
         s,line,side=(v.co.x,v.co.y+dy,dy) if dx==0. else (v.co.y,v.co.x+dx,dx)
         side=1. if side>0 else -1.
         wear=.0010+.0030*ease(.5+.8*fbm.noise(V((s*23.,line*7.1+side*2.3,1.7))))
-        chip=ease((fbm.noise(V((s*8.,line*5.3+side*3.1,4.2)))-.30)*4.)
+        chip=ease((fbm.noise(V((s*8.,line*5.3+side*3.1,4.2)))-.18)*4.)
         # Most slab corners are knocked off too, each by its own amount.
         gh,gv=joint_gaps(v.co.x,v.co.y)
         knock=fbm.noise(V(((v.co.x+gv)*3.1+m.copysign(.7,-gv),(v.co.y+gh)*2.7+m.copysign(.7,-gh),9.)))
@@ -2162,6 +2220,7 @@ def slab_preview(out):
     gpu()
     out.mkdir(parents=True,exist_ok=True)
     still('Slab test',out/'Slab test - Textured grazing.png',2560,64)
+    still('Slab test',out/'Slab test - Wet grazing.png',2560,64,rain=1)
     surface=scene.objects['Roof slab'].active_material.node_tree.nodes['Principled BSDF']
     for link in list(surface.inputs['Base Color'].links):
         surface.id_data.links.remove(link)
@@ -2866,6 +2925,7 @@ def main():
     parser.add_argument('--stills',type=Path)
     parser.add_argument('--tank-still',type=Path)
     parser.add_argument('--city-still',type=Path)
+    parser.add_argument('--rain-stills',type=Path,help='render lowWide and highWide in full rain into DIRECTORY')
     parser.add_argument('--proof',type=Path)
     parser.add_argument('--slab-test',type=Path,help='render the one-slab seam check and stop without saving')
     parser.add_argument('--native-only',action='store_true')
@@ -2911,6 +2971,11 @@ def main():
         if args.city_still:
             gpu()
             still('lowWide',args.city_still,1600,26)
+        if args.rain_stills:
+            gpu()
+            args.rain_stills.mkdir(parents=True,exist_ok=True)
+            for cam in ('lowWide','highWide'):
+                still(cam,args.rain_stills/f'Rooftop - Rain Cycles {cam}.png',1920,32,1)
         if not args.native_only:
             export(directory,paving_height,paving_roughness)
 

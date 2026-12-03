@@ -209,6 +209,16 @@ function canopyLighting(mat, atlas, clock, weather, surface, mirror) {
           float topFace = pow(max(0.,dot(normal,normalize(mat3(viewMatrix)*vec3(0.,1.,0.)))),4.);
           outgoingLight += weather*vermilion*(diffuseColor.rgb*.11 + vec3(.09,.12,.16)*topFace*.7);
           outgoingLight = mix(outgoingLight,vec3(.16,.21,.28),1.-exp(-.0032*length(cameraPosition-meadow)));
+          // Stepping stones and footings take the floor's baked light (they read as holes
+          // under realtime rain light alone): a touch lighter than the slabs, with a wet
+          // sheen on top and darker, water-filled edges.
+          float setts = 1.-smoothstep(.07,.16,meadow.y);
+          vec3 up = inverseTransformDirection(normal, viewMatrix);
+          float top = smoothstep(.55,.92,up.y);
+          vec3 eye = normalize(cameraPosition-meadow);
+          float sheen = (.04+.34*pow(1.-clamp(eye.y,0.,1.),3.))*(.55+.45*weather)*top;
+          vec3 stone = baked*mix(.62,1.08,top)*mix(1.45,.74,weather) + sheen*vec3(.42,.50,.58);
+          outgoingLight = mix(outgoingLight,stone,setts);
         ` : `
           float source=max(.04,dot(diffuseColor.rgb,vec3(.22,.66,.12)));
           float lightLevel=dot(baked,vec3(.22,.66,.12));
@@ -254,14 +264,37 @@ function districtLighting(material, clock, weather, stormAtlas) {
         float distanceToRoof = length(cameraPosition - districtPoint);
         float depth = 1. - exp(-max(0., distanceToRoof - 7.)*(.029 + .012*weather));
         float cloudTop = smoothstep(-1., 24., districtCloudHeight());
-        // Haze dims the towers but never dissolves them: silhouettes stay solid.
-        float veil = min(.8, 1. - (1. - .83*depth)*(1. - .98*cloudTop));
+        // Haze grows with distance (about 20% on the nearest blocks, 70% on the skyline) and
+        // thickens toward the street, but never dissolves a tower: silhouettes stay solid.
+        float far = smoothstep(12., 95., distanceToRoof);
+        float street = smoothstep(-2., -22., districtPoint.y);
+        float veil = clamp(mix(.2, .7, far) + .18*street + .1*cloudTop*far + .05*weather, 0., .82);
+        vec3 wall = inverseTransformDirection(normal, viewMatrix);
+        float facade = 1. - smoothstep(.25, .6, abs(wall.y));
         vec3 direct = outgoingLight*cloud;
         ${lamps ? '' : `
         // Suppress the close rooftop's warm spot spill on distant plaster.
         direct *= vec3(.71,.88,1.03)/(.96+1.32*dot(direct,vec3(.22,.65,.13)));
         `}
         vec3 lit = direct + diffuseColor.rgb*.14;
+        ${lamps ? `
+        // Tungsten-warm, not the cool grade the plaster gets.
+        lit = vec3(1., .66, .36)*(.35 + dot(lit, vec3(.22,.65,.13)));
+        veil *= .55;` : `
+        // A storey grid on every facade: recessed dark panes, a few warm lit rooms.
+        vec2 run = normalize(vec2(wall.z, -wall.x) + vec2(.00001));
+        vec2 bay = vec2(dot(districtPoint.xz, run), districtPoint.y)/vec2(2.7, 3.3);
+        vec2 cell = fract(bay);
+        float resolved = 1. - smoothstep(.12, .45, max(fwidth(bay).x, fwidth(bay).y));
+        float pane = smoothstep(.12,.17,cell.x)*(1.-smoothstep(.83,.88,cell.x))
+                   * smoothstep(.30,.35,cell.y)*(1.-smoothstep(.87,.92,cell.y))*facade*resolved;
+        lit = mix(lit, lit*vec3(.34,.42,.52), pane*${glazing ? '.55' : '.8'});
+        float room = fract(sin(dot(floor(bay) + floor(districtPoint.xz*.08)*vec2(17.,5.), vec2(13.31,71.17)))*914.3);
+        float lamp = pane*step(.984, room)*(1. - .6*far);
+        // In the sunny finale the faces toward the light shaft warm up and the far sides cool.
+        float sunward = dot(wall.xz, normalize(vec2(3., -20.) - districtPoint.xz));
+        lit *= mix(vec3(1.), mix(vec3(.80,.88,1.05), vec3(1.28,1.04,.80), smoothstep(-.3,.6,sunward)), facade*(1. - weather));
+        `}
         vec3 toBreak = (districtPoint - vec3(4.10, 3., -24.4))*vec3(.13, .16, .12);
         float spill = exp(-dot(toBreak, toBreak));
         lit += vec3(.078, .057, .035)*spill*(1. - weather)*cloud;
@@ -270,16 +303,16 @@ function districtLighting(material, clock, weather, stormAtlas) {
         ${stormAtlas ? `
         fog = mix(fog,DISTRICT_HAZE*mix(.95,.72,weather),smoothstep(.15,1.,cloudTop));
         ${glazing ? `
-        vec3 panelNormal = inverseTransformDirection(normal, viewMatrix);
-        vec3 reflected = districtCloud(reflect(lineOfSight,panelNormal));
-        float reflection = .042 + .15*pow(1. - clamp(abs(dot(panelNormal,lineOfSight)),0.,1.),2.);
+        vec3 reflected = districtCloud(reflect(lineOfSight,wall));
+        float reflection = .02 + .07*pow(1. - clamp(abs(dot(wall,lineOfSight)),0.,1.),2.);
         lit += reflected*reflection*(.42 + .58*cloud);
         float towerRim = exp(-pow((districtPoint.x-17.8)*.39,2.)-pow((districtPoint.y-9.)*.102,2.));
-        lit += vec3(.30,.19,.10)*towerRim*max(0.,-panelNormal.x)*(1. - weather);` : ''}
+        lit += vec3(.30,.19,.10)*towerRim*max(0.,-wall.x)*(1. - weather);` : ''}
         ` : ''}
         float value = dot(lit,vec3(.22,.65,.13));
-        lit = mix(lit,value*vec3(.73,.89,1.07),.22+.27*depth);
-        outgoingLight = mix(lit, mix(fog, fog*vec3(.74,.88,1.07),depth), veil);
+        lit = mix(lit,value*vec3(.73,.89,1.07),.12+.32*far);
+        outgoingLight = mix(lit, mix(fog, fog*vec3(.74,.88,1.07),far), veil);
+        ${lamps ? '' : 'outgoingLight += vec3(1., .50, .19)*.30*lamp*(1.25 - .7*cell.y)*(1. - .7*veil);'}
         #include <opaque_fragment>`)
       .replace('#include <colorspace_fragment>', `
         #include <colorspace_fragment>
@@ -287,7 +320,7 @@ function districtLighting(material, clock, weather, stormAtlas) {
         // Sink the upper facade toward the overall cloud tone after tone mapping, without
         // sampling the clouds behind it (that read as see-through towers).
         vec3 backdropColor = DISTRICT_HAZE*mix(.91,.65,weather);
-        float dissolved = .55*smoothstep(8.,31.,districtCloudHeight());
+        float dissolved = .45*smoothstep(8.,31.,districtCloudHeight())*smoothstep(12.,95.,length(cameraPosition-districtPoint));
         gl_FragColor.rgb = mix(gl_FragColor.rgb,linearToOutputTexel(vec4(backdropColor,1.)).rgb,dissolved);
         ` : ''}
       `);
@@ -477,7 +510,8 @@ function reflectSky(material, skyMap, clock, weather, openingVisible, gate, stor
       vec3 sceneReflection = texture2D(puddleMirror, clamp(wetUV,.001,.999)).rgb;
       reflected = mix(reflected,sceneReflection,mirrorWeight*inside*mix(.95,.73,openingVisible));
       ` : ''}
-      reflected *= mix(vec3(.86,.91,.96),vec3(.64,.75,.82),weather);
+      // About half a stop under the paving's sky so the puddles don't lead the eye.
+      reflected *= .71*mix(vec3(.86,.91,.96),vec3(.64,.75,.82),weather);
       outgoingLight = mix(vec3(.020,.028,.033) + outgoingLight*.40, reflected,
         .40 + .48*pow(1.-max(0.,eye.y),1.8));
       #include <opaque_fragment>`);

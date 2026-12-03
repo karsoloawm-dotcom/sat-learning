@@ -62,6 +62,9 @@ void main() {
   // Saturation lift in the mids, extra for warm hues so a lantern or umbrella is the one warm point in a blue frame.
   float warm = smoothstep(.0, .12, c.r - c.b);
   c = mix(vec3(l), c, 1. + (.12 + .22 * warm) * 4. * l * (1. - l));
+  // Lit windows and lamps hold ~3000K instead of sinking into the blue.
+  float lamp = smoothstep(.04, .18, l - local) * smoothstep(.0, .05, c.r - c.b) * smoothstep(.3, .6, l);
+  c = mix(c, l * vec3(1.3, .92, .56), .6 * lamp);
 
   // Bloom on bright sources and wet highlights; the widest level keeps only a red-orange halation.
   vec3 bloom = .55 * halo(1.) + .45 * halo(2.5);
