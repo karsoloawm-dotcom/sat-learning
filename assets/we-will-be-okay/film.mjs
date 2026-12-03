@@ -9,6 +9,31 @@ const BEAT = .46875;
 const RETURN = 211.387;
 const TAU = Math.PI * 2;
 const RENDERERS = { canopy: drawCanopy, charm: drawCharm, city: drawCity, flight: drawFlight, glass: drawGlass, sky: drawSky, shelter: drawShelter, signal: drawSignal };
+const OPENING_LOCATION = "overgrownRooftopSun";
+let openingStill;
+let rooftopPreload;
+
+function getOpeningStill() {
+  if (!openingStill) {
+    openingStill = new Image();
+    openingStill.fetchPriority = "high";
+    openingStill.src = new URL("./opening.webp", import.meta.url).href;
+  }
+  return openingStill;
+}
+
+export function preloadOpening() {
+  if (!rooftopPreload) {
+    rooftopPreload = document.createElement("link");
+    rooftopPreload.rel = "preload";
+    rooftopPreload.as = "fetch";
+    rooftopPreload.crossOrigin = "anonymous";
+    rooftopPreload.fetchPriority = "high";
+    rooftopPreload.href = new URL("./3d/overgrown-rooftop.glb", import.meta.url).href;
+    document.head.append(rooftopPreload);
+  }
+  getOpeningStill();
+}
 
 export const CHAPTERS = [
   { time: 0, title: "Rain over the lines" },
@@ -24,9 +49,9 @@ export const CHAPTERS = [
 // The re-edit (see the repetition audit): fewer weather charts and glass beads, each umbrella beat once, off-centre
 // 2D framing, one shutter and one aperture, and shot lengths that vary after the storm (18.75, 3.75, 7.5, 3.75, 15...).
 const SHOTS = [
-  [0, "glass", "title"],
-  [12.4, "city", "night", "dissolve"],
-  [22.7, "shelter", "crossing", "shutter"],
+  [0, "opening", "sun", null, OPENING_LOCATION],
+  [12.98, "city", "night"], // the bass attack after the opening phrase
+  [22.66, "shelter", "crossing", "shutter"],
   [32.6, "city", "approach", "dissolve", "tabataRain"],
   [40.3, "city", "approach", null, "carriage"],
   [53.734, "city", "rooftop", "aperture", "roofRain"],
@@ -75,7 +100,7 @@ const SHOTS = [
 // whole frame at the end of the shot.
 const SPLITS = {
   roof: { a: { location: "roofRain" }, b: { location: "riverSun", renderer: "city", mode: "flood" }, phase: 0 },
-  tabata: { a: { location: "tabataRain" }, b: { location: "overgrownRooftopSun", renderer: "city", mode: "dawn" }, phase: 2.1 },
+  tabata: { a: { location: "tabataRain" }, b: { location: "roofsSun", renderer: "city", mode: "dawn" }, phase: 2.1 },
   charm: { a: { renderer: "charm", mode: "rain" }, b: { renderer: "city", mode: "dawn" }, phase: 4.2, close: true },
 };
 const seam = { x: .5, at: -1e9, touched: false, pos: .5, swapped: false, flashAt: -1e9 };
@@ -262,8 +287,11 @@ export function createFilm(canvas, { use3D = true } = {}) {
   const texture = paper();
   const grain = ctx.createPattern(texture, "repeat");
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const poster = getOpeningStill();
   let lastTime = 0;
   let locations, disposed = false, ultra = false;
+  let usedOpeningFallback = false, firstLiveFrame;
+  let posterMissing = false, firstPosterFrame;
   const locationsReady = use3D ? import("./tokyo.mjs").then(({ createTokyoRenderer }) => {
     if (disposed) return;
     locations = createTokyoRenderer(() => { if (!disposed) draw(lastTime); });
@@ -271,16 +299,66 @@ export function createFilm(canvas, { use3D = true } = {}) {
     return locations.prepare();
   }).catch(error => console.warn("Tokyo 3D scenes unavailable", error)) : Promise.resolve();
 
-  function drawLocation(pen, frame) {
-    if (!locations) return false;
-    try {
-      return locations.draw(pen, frame, canvas.width, canvas.height);
-    } catch (error) {
-      console.warn("Could not draw Tokyo 3D scenes", error);
-      locations.dispose();
-      locations = undefined;
-      return false;
+  poster.decode().then(() => { if (!disposed && shotIndex(lastTime) === 0) draw(lastTime); }, () => {});
+
+  function draw3D(pen, frame) {
+    if (locations) {
+      try {
+        return locations.draw(pen, frame, canvas.width, canvas.height);
+      } catch (error) {
+        console.warn("Could not draw Tokyo 3D scenes", error);
+        locations.dispose();
+        locations = undefined;
+      }
     }
+    return false;
+  }
+
+  function drawOpeningFallback(pen, frame, live) {
+    if (!live) {
+      usedOpeningFallback = frame.local > 0;
+      firstLiveFrame = undefined;
+    } else if (!usedOpeningFallback || frame.reduced) {
+      return;
+    } else {
+      firstLiveFrame ??= frame.local;
+      const blend = smooth(0, .4, frame.local - firstLiveFrame);
+      if (blend >= 1 || frame.local < firstLiveFrame) {
+        usedOpeningFallback = false;
+        return;
+      }
+      pen.globalAlpha *= 1 - blend;
+    }
+
+    if (!poster.naturalWidth) {
+      posterMissing = true;
+      pen.fillStyle = "#111a27";
+      pen.fillRect(0, 0, WIDTH, HEIGHT);
+      return;
+    }
+    if (posterMissing && frame.local === 0) posterMissing = false;
+    if (posterMissing && !live && !frame.reduced) {
+      firstPosterFrame ??= frame.local;
+      const fade = smooth(0, .16, frame.local - firstPosterFrame);
+      if (fade < 1 && frame.local >= firstPosterFrame) {
+        pen.fillStyle = "#111a27";
+        pen.fillRect(0, 0, WIDTH, HEIGHT);
+        pen.globalAlpha *= fade;
+      } else {
+        posterMissing = false;
+      }
+    }
+    const zoom = frame.reduced ? 0 : .035 * smooth(0, 1, frame.progress);
+    pen.drawImage(poster, -WIDTH * zoom / 2, -HEIGHT * zoom / 2, WIDTH * (1 + zoom), HEIGHT * (1 + zoom));
+  }
+
+  function drawLocation(pen, frame) {
+    const live = draw3D(pen, frame);
+    if (frame.mode === OPENING_LOCATION) {
+      drawOpeningFallback(pen, frame, live);
+      return true;
+    }
+    return live;
   }
 
   function draw(seconds) {
