@@ -70,16 +70,19 @@ export async function loadCommuterStock(loader, anisotropy, clouds) {
       material.envMap = environment;
       material.envMapIntensity = material.name.includes('stainless') ? 1.34 : .92;
     }
-    // In the rain the body sat a stop above everything else (0:46.5): halve the sheet so the
-    // lit windows and the umbrella lead, and keep the pale end fascia in the gangway from popping.
+    // At 0:46.5 the lit windows and the umbrella lead: the sheet sits a little under full value
+    // (a soft sky band on its upper curve keeps it reading as stainless), and the pale end fascia
+    // in the gangway doesn't pop.
     if (material.name.startsWith('Painted driver cab fascia')) material.color.multiplyScalar(.42);
     if (material.name.startsWith('Brushed stainless')) {
-      material.color.multiplyScalar(.68);
+      material.color.multiplyScalar(.8);
       // The key's highlight along the curved upper skin clipped to a flat white band
       // at 0:36. Roll off only the peak; the brushed reflections stay as they are.
       material.customProgramCacheKey = () => 'commuter-stainless';
       material.onBeforeCompile = shader => {
         shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+          float upness = dot(normal, normalize(mat3(viewMatrix) * vec3(0., 1., 0.)));
+          outgoingLight += vec3(.5,.58,.68) * .4 * smoothstep(.2, .5, upness) * (1. - smoothstep(.75, .95, upness));
           float hot = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b);
           if (hot > .55) outgoingLight *= (.55 + (hot - .55) / (1. + (hot - .55) * 3.)) / hot;
           #include <opaque_fragment>`);
