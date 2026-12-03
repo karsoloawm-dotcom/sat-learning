@@ -33,10 +33,11 @@ const STORM_REFLECTION = `
   vec3 wetStormReflection(vec3 ray, vec3 blue, float seconds) {
     float azimuth = atan(ray.x,-ray.z) - .01005*sin(seconds*.39);
     float elevation = asin(clamp(ray.y,-1.,1.)) + .0048*sin(seconds*.30);
-    vec2 opening = vec2((azimuth-.0174533)*.891/.171,(elevation-.471239)/.085);
+    vec2 offset = vec2((azimuth-.0174533)*.891,elevation-.471239);
     float angle = -.25*sin(seconds*.28);
     float c = cos(angle), s = sin(angle);
-    opening = mat2(c,s,-s,c)*opening/(1.+.10*sin(seconds*.62));
+    // Undo the rim's rotation in the tangent plane before measuring the ellipse.
+    vec2 opening = (mat2(c,s,-s,c)*offset)/vec2(.171,.085)/(1.+.10*sin(seconds*.62));
     float aperture = 1.-smoothstep(.98,1.22,length(opening));
     vec2 uv = vec2(.5+azimuth/6.2831853,.5-elevation/3.14159265);
     return mix(texture2D(stormAtlas,uv).rgb,blue,aperture);
