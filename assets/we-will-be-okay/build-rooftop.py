@@ -312,13 +312,21 @@ def flowers(kind):
 
 
 POOL = (1.72, 4.16, .18)
+TORII_CENTER = (1.15, 6.55, 0.)
+TORII_ANGLE = -.12
+TORII_CAMERA = ((-.79,3.84,1.05),(1.18,6.76,1.31))
+TORII_PUDDLE = (.51,1.65,.45,.40)
+SHRINE_OFFSET = (-.06,-.28,.31)
 # Endpoints and width in metres. The distant ends project onto different
 # patches of the painted opening. Emitters, light pools and web rays share them.
 SHAFTS = [
-    ((1.56,3.9,-.30),(6.34,53,24.8),.78,1.06,.108),
-    ((2.48,4.8,-.26),(5.71,51,24.1),.32,.50,.105),
-    ((.62,5.0,-.20),(5.35,52,24.6),.28,.33,.071),
+    ((1.48,6.09,-.29),(6.34,53,24.8),.86,1.14,.142),
+    ((2.39,6.30,-.25),(5.71,51,24.1),.38,.52,.106),
+    ((.64,6.19,-.20),(5.35,52,24.6),.31,.36,.080),
 ]
+STORM_EYE = (.3,.2,.62)
+STORM_OPENING = (m.radians(1),m.radians(27))
+STORM_RADIUS = (.171,.085)
 PUDDLES = [(1.52,3.00,.69,.46), (.72,2.33,.30,.17)]
 FLOWER_CAM = ((2.94,5.77,1.34),(3.64,7.08,1.11))
 CANOPY_MIN = (-5,-3)
@@ -590,6 +598,744 @@ def set_camera(coll,name,eye,aim,lens):
     return c
 
 
+def motion_fields(tree):
+    """Build scalar fields for both the native displacement and cloud UVs."""
+    def assign(socket, value):
+        if isinstance(value, bpy.types.NodeSocket):
+            tree.links.new(value, socket)
+        else:
+            socket.default_value = value
+
+    def math(operation, *values):
+        node = tree.nodes.new('ShaderNodeMath')
+        node.operation = operation
+        for socket, value in zip(node.inputs, values):
+            assign(socket, value)
+        return node.outputs[0]
+
+    def vector(*values):
+        node = tree.nodes.new('ShaderNodeCombineXYZ')
+        for socket, value in zip(node.inputs, values):
+            assign(socket, value)
+        return node.outputs[0]
+
+    return math, vector
+
+
+def time_value(tree, label, expression):
+    value = tree.nodes.new('ShaderNodeValue')
+    value.label = label
+    value.outputs[0].driver_add('default_value').driver.expression = expression
+    return value.outputs[0]
+
+
+def native_cloud_motion(scene):
+    tree = bpy.data.materials['Painted sky'].node_tree
+    texture = next(n for n in tree.nodes if n.type == 'TEX_IMAGE')
+    for node in list(tree.nodes):
+        if node.type not in {'OUTPUT_MATERIAL','EMISSION','TEX_IMAGE'}:
+            tree.nodes.remove(node)
+    uv = tree.nodes.new('ShaderNodeTexCoord').outputs['UV']
+    split = tree.nodes.new('ShaderNodeSeparateXYZ')
+    tree.links.new(uv, split.inputs[0])
+    u, v = split.outputs[:2]
+    math, vector = motion_fields(tree)
+    x = math('DIVIDE', math('SUBTRACT', u, .50625), .107)
+    y = math('DIVIDE', math('SUBTRACT', v, .3855), .092)
+    radius = math('SQRT', math('ADD', math('MULTIPLY', x, x), math('MULTIPLY', y, y)))
+
+    def smoothstep(value, lo, hi):
+        node = tree.nodes.new('ShaderNodeMapRange')
+        node.interpolation_type = 'SMOOTHSTEP'
+        node.inputs['From Min'].default_value = lo
+        node.inputs['From Max'].default_value = hi
+        tree.links.new(value, node.inputs['Value'])
+        return node.outputs[0]
+
+    outer = smoothstep(radius, 1.02, 1.95)
+    ring = math('SUBTRACT', 1., outer)
+    fps = scene.render.fps / scene.render.fps_base
+    seconds = f'((frame-1)/{fps})'
+    angle = math('MULTIPLY', ring, time_value(tree,'Ring swirl',f'-.24*sin({seconds}*.28)'))
+    breath = math('SUBTRACT', 1., math('MULTIPLY',ring,time_value(tree,'Ring breath',f'.047*sin({seconds}*.62)')))
+    sine, cosine = math('SINE',angle), math('COSINE',angle)
+    twisted = (
+        math('SUBTRACT',math('MULTIPLY',x,cosine),math('MULTIPLY',y,sine)),
+        math('ADD',math('MULTIPLY',x,sine),math('MULTIPLY',y,cosine)),
+    )
+    offset = []
+    for coordinate, axis, rotated, scale, amp, speed, drift_amp, drift_speed in (
+        (u,x,twisted[0],.107,-.029,.17,-.0036,.39),
+        (v,y,twisted[1],.092,-.009,.21,.0023,.30),
+    ):
+        movement = time_value(tree,'Cloud bank drift',f'{amp}*sin({seconds}*{speed})')
+        drift = time_value(tree,'Opening drift',f'{drift_amp}*sin({seconds}*{drift_speed})')
+        edge = smoothstep(math('MINIMUM', coordinate, math('SUBTRACT', 1., coordinate)), 0., .07)
+        deform = math('MULTIPLY', scale, math('SUBTRACT',math('MULTIPLY',rotated,breath),axis))
+        drift = math('MULTIPLY',ring,drift)
+        advection = math('MULTIPLY',movement,math('MULTIPLY',outer,edge))
+        offset.append(math('ADD',coordinate,math('ADD',deform,math('ADD',drift,advection))))
+    tree.links.new(vector(*offset), texture.inputs['Vector'])
+
+
+def storm_density(azimuth, elevation, lattice):
+    """Overlapping billows at three scales, compressed into banks near the horizon."""
+    u=azimuth*11
+    v=elevation*21 + .8*np.tanh(elevation*3)
+    warp=sample(lattice,u*.31+12,v*.43+28,True)-.5
+    v=v+.64*warp+.24*np.sin(u*.37)
+    u=u+sample(lattice,u*.42-15,v*.37+16,True)*1.24
+    result=0.
+    for octave,weight in enumerate((.57,.25,.12,.06)):
+        frequency=1.92**octave
+        result+=weight*sample(lattice,u*frequency+21*octave,v*frequency+17*octave,True)
+    return result
+
+
+def bake_storm_texture(directory, lattice):
+    # Reproject the existing procedural painting to pick up fine cumulus detail.
+    # Blue in that painting gives way to opaque charcoal clouds in this atlas.
+    sky=bpy.data.materials['Painted sky']
+    paint=image_bytes(next(n.image for n in sky.node_tree.nodes if n.type=='TEX_IMAGE'),directory)
+    azimuth=(np.arange(1536,dtype=np.float32)[None,:]/1535-.5)*TAU
+    elevation=(.5-np.arange(768,dtype=np.float32)[:,None]/767)*m.pi
+    density=storm_density(azimuth,elevation,lattice)
+    front=storm_density(azimuth+.020,elevation+.036,lattice)
+    sculpt=np.clip(.53+(density-front)*2.65,0,1)
+    x=np.clip(np.round((.5+azimuth/m.radians(160))*(paint.shape[1]-1)),0,paint.shape[1]-1).astype(int)
+    y=np.clip(np.round((540-300*np.tan(np.clip(elevation,-.32,1.06)))/630*(paint.shape[0]-1)),
+              0,paint.shape[0]-1).astype(int)
+    pigment=paint[y,x].astype(np.float32)/255
+    old_blue=smooth((pigment[:,:,2]-pigment[:,:,0]-.065)*4.4)
+    cloud_detail=pigment.mean(axis=2)
+    paint_weight=(1-old_blue*.82)*smooth((m.radians(80)-abs(azimuth))/.42)*.44
+    luma=np.clip((.30*sculpt+.70*smooth((density-.19)*1.58))*(1-paint_weight)
+                 + paint_weight*cloud_detail,0,1)
+    high=smooth((elevation-.40)/.37)
+    ledges=np.zeros_like(luma)
+    for height,phase,weight in ((.09,1.,.56),(.225,2.4,.41),(.355,.3,.27)):
+        crest=height+.032*np.sin(azimuth*8+phase)+.012*np.sin(azimuth*17-phase)
+        ledges+=weight*np.exp(-((elevation-crest)/.040)**2)
+    luma=np.clip(luma*(1-.40*high)+ledges*(.23+.57*sculpt),0,1)
+    fog=np.exp(-np.maximum(elevation,0)*6.4)
+    a,e=STORM_OPENING
+    distance=np.hypot((azimuth-a)*m.cos(e)/STORM_RADIUS[0],(elevation-e)/STORM_RADIUS[1])
+    silver=np.exp(-((distance-1.18)/.43)**2) * (.47+.53*sculpt)
+    rgb=np.array([33.,51.,64.]) + luma[:,:,None]*np.array([113.,127.,134.])
+    rgb-=high[:,:,None]*np.array([20.,23.,24.])
+    rgb=rgb*(1-.39*fog[:,:,None])+np.array([83.,109.,125.])*(.39*fog[:,:,None])
+    rgb+=silver[:,:,None]*np.array([76.,77.,67.])
+    grit=sample(lattice,azimuth*121+11,elevation*131-9,True)-.5
+    rgb+=grit[:,:,None]*8.
+    # Sampleable from either side of the equirectangular seam.
+    rgb[:,-1]=rgb[:,0]
+    return packed_jpeg(directory,'Storm clouds - slate and silver atlas',rgb)
+
+
+def aperture_sky(directory):
+    """The remaining blue is a small patch of clear sky above the cloud meshes."""
+    height,width=256,512
+    u=np.linspace(-1,1,width,dtype=np.float32)[None,:]
+    v=np.linspace(1,0,height,dtype=np.float32)[:,None]
+    light=np.exp(-((u-.074)/.125)**2-((v-.354)/.057)**2)
+    rgb=np.array([63.,127.,181.])+light[:,:,None]*np.array([61.,42.,18.])
+    return packed_jpeg(directory,'Blue above the storm',rgb)
+
+
+def storm_cloud_shell(coll, name, material, lattice, inner, outer, rows):
+    """A displaced annular shell seen from below. Shared rings form the only opening."""
+    azimuth,elevation=STORM_OPENING
+    forward=np.array([m.sin(azimuth)*m.cos(elevation),m.cos(azimuth)*m.cos(elevation),m.sin(elevation)])
+    across=np.array([m.cos(azimuth),-m.sin(azimuth),0.])
+    upward=np.cross(across,forward)
+    around=112
+    theta=np.arange(around)*TAU/around
+    c,s=np.cos(theta),np.sin(theta)
+    edge=1/np.hypot(c/STORM_RADIUS[0],s/STORM_RADIUS[1])
+    edge+=.010*np.sin(7*theta+.6)+.006*np.cos(13*theta-1)+.004*np.sin(19*theta)
+    blend=np.linspace(inner,outer,rows)[:,None]
+    angle=edge+(m.pi-.001-edge)*blend
+    tangent=c[:,None]*across+s[:,None]*upward
+    direction=np.cos(angle)[:,:,None]*forward+np.sin(angle)[:,:,None]*tangent
+    lon=np.arctan2(direction[:,:,0],direction[:,:,1])
+    lat=np.arcsin(direction[:,:,2])
+    density=storm_density(lon,lat,lattice)
+    radius=118-48*density-12*np.exp(-blend*46)*(.5+.5*np.cos(6*theta))
+    positions=(direction*radius[:,:,None]).reshape(-1,3)
+    uv=np.column_stack(((lon/TAU+.5).ravel(),(lat/m.pi+.5).ravel()))
+    faces=[]
+    for r in range(rows-1):
+        for i in range(around):
+            j=(i+1)%around
+            faces.append((r*around+i,(r+1)*around+i,(r+1)*around+j,r*around+j))
+    if outer==1:
+        faces.append(tuple((rows-1)*around+i for i in range(around)))
+    data=bpy.data.meshes.new(name)
+    data.from_pydata(positions.tolist(),[],faces)
+    layer=data.uv_layers.new(name='Storm panorama')
+    for poly in data.polygons:
+        coords=uv[list(poly.vertices)].copy()
+        if np.ptp(coords[:,0])>.5:
+            coords[coords[:,0]<.5,0]+=1.
+        for index,coord in zip(poly.loop_indices,coords):
+            layer.data[index].uv=coord
+    data.materials.append(material)
+    cloud=obj(coll,name,data,STORM_EYE)
+    if inner==0:
+        rgba=np.ones((rows,around,4),np.float32)
+        rgba[:,:,3]=smooth(blend/.024)
+        alpha=data.color_attributes.new(name='Cloud rim opacity',type='BYTE_COLOR',domain='POINT')
+        alpha.data.foreach_set('color',rgba.ravel())
+        cloud.shape_key_add(name='Basis')
+        taper=np.exp(-(blend*22)**2)
+        wider=angle+edge*.10*taper
+        roll=theta+.25*taper
+        tilted=np.cos(roll)[:,:,None]*across+np.sin(roll)[:,:,None]*upward
+        morphs=(
+            ('Opening breath',np.cos(wider)[:,:,None]*forward+np.sin(wider)[:,:,None]*tangent,.62),
+            ('Cloud rim swirl',np.cos(angle)[:,:,None]*forward+np.sin(angle)[:,:,None]*tilted,.28),
+        )
+        fps=bpy.context.scene.render.fps/bpy.context.scene.render.fps_base
+        for key,target,speed in morphs:
+            shape=cloud.shape_key_add(name=key)
+            shape.data.foreach_set('co',np.float32(target*radius[:,:,None]).ravel())
+            shape.slider_min=-1.
+            shape.driver_add('value').driver.expression=f'sin((frame-1)*{speed/fps})'
+    for ray in ('shadow','diffuse','transmission','volume_scatter'):
+        setattr(cloud,'visible_'+ray,False)
+    drift_cloud(cloud)
+
+
+def drift_cloud(cloud):
+    fps=bpy.context.scene.render.fps/bpy.context.scene.render.fps_base
+    cloud.driver_add('rotation_euler',2).driver.expression=f'-.01005*sin((frame-1)*{.39/fps})'
+    cloud.driver_add('rotation_euler',0).driver.expression=f'-.0048*sin((frame-1)*{.30/fps})'
+
+
+def storm_shelves(coll):
+    """Nearer 3D cloud banks, with translucent rims over the continuous deck."""
+    center=V(STORM_EYE)
+    points,faces,rgba=[],[],[]
+    sides,rows=48,7
+    for i,(az,el,width,height,depth) in enumerate((
+        (-.50,.17,.36,.051,66),(.55,.15,.42,.050,67),
+        (-.41,.31,.28,.059,71),(.50,.34,.28,.073,74),
+        (-.58,.46,.24,.066,75),(.63,.46,.26,.068,79),
+    )):
+        first=len(points)
+        for row in range(rows):
+            r=max(.002,row/(rows-1))
+            for j in range(sides):
+                t=j*TAU/sides
+                shoulder=1+.16*m.sin(t*5+i)+.09*m.cos(t*11-i)
+                yaw=az+width*r*shoulder*m.cos(t)
+                pitch=el+height*r*shoulder*m.sin(t)+.022*m.sin((yaw-az)*7+i)
+                distance=depth-6*(1-r*r)+1.8*m.sin(t*7+i)*r
+                p=(distance*m.sin(yaw)*m.cos(pitch),distance*m.cos(yaw)*m.cos(pitch),distance*m.sin(pitch))
+                points.append(p)
+                v=r*m.sin(t)
+                fringe=float(smooth((v+.39)*1.27))
+                shade=.81+.19*m.sin(yaw*34+.3*i)+.07*m.cos(yaw*69+i)
+                rgb=(.102+.25*fringe,.170+.25*fringe,.205+.25*fringe)
+                opacity=.67*float(smooth((1-r)*3.5))*(.55+.45*float(smooth((v+.64)*1.34)))
+                rgba.append([channel*shade for channel in rgb]+[opacity])
+        for row in range(rows-1):
+            for j in range(sides):
+                k=(j+1)%sides
+                a=first+row*sides
+                faces.append((a+j,a+sides+j,a+sides+k,a+k))
+    mat=bpy.data.materials.new('Storm shelf mist')
+    mat.use_nodes=True
+    tree=mat.node_tree
+    codes=tree.nodes.new('ShaderNodeVertexColor')
+    codes.layer_name='Shelf pigment'
+    emission=tree.nodes.new('ShaderNodeEmission')
+    tree.links.new(codes.outputs['Color'],emission.inputs['Color'])
+    drive(emission.inputs['Strength'],'default_value',1.,.65)
+    blend=tree.nodes.new('ShaderNodeMixShader')
+    tree.links.new(codes.outputs['Alpha'],blend.inputs[0])
+    tree.links.new(tree.nodes.new('ShaderNodeBsdfTransparent').outputs[0],blend.inputs[1])
+    tree.links.new(emission.outputs[0],blend.inputs[2])
+    tree.links.new(blend.outputs[0],tree.nodes['Material Output'].inputs[0])
+    data=bpy.data.meshes.new('Scalloped rain banks')
+    data.from_pydata(points,[],faces)
+    color=data.color_attributes.new(name='Shelf pigment',type='BYTE_COLOR',domain='POINT')
+    color.data.foreach_set('color',np.asarray(rgba,np.float32).ravel())
+    data.materials.append(mat)
+    cloud=obj(coll,'Storm shelf banks',data,center)
+    for ray in ('shadow','diffuse','transmission','volume_scatter'):
+        setattr(cloud,'visible_'+ray,False)
+    drift_cloud(cloud)
+
+
+def prepare_storm(scene, directory):
+    if scene.get('storm_cloud_meshes'):
+        return False
+    lattice=np.random.default_rng(851).random((192,192),dtype=np.float32)
+    mat=bpy.data.materials.new('Storm cloud cover')
+    mat.use_nodes=True
+    tree=mat.node_tree
+    tree.nodes.remove(tree.nodes.get('Principled BSDF'))
+    tex=tree.nodes.new('ShaderNodeTexImage')
+    tex.image=bake_storm_texture(directory,lattice)
+    emission=tree.nodes.new('ShaderNodeEmission')
+    tree.links.new(tex.outputs[0],emission.inputs['Color'])
+    tree.links.new(emission.outputs[0],tree.nodes['Material Output'].inputs[0])
+    drive(emission.inputs['Strength'],'default_value',.94,.66)
+    rim=mat.copy()
+    rim.name='Storm aperture feather'
+    nodes=rim.node_tree.nodes
+    links=rim.node_tree.links
+    ramp=nodes.new('ShaderNodeVertexColor')
+    ramp.layer_name='Cloud rim opacity'
+    mix=nodes.new('ShaderNodeMixShader')
+    links.new(ramp.outputs['Alpha'],mix.inputs[0])
+    links.new(nodes.new('ShaderNodeBsdfTransparent').outputs[0],mix.inputs[1])
+    links.new(next(n for n in nodes if n.type=='EMISSION').outputs[0],mix.inputs[2])
+    links.new(mix.outputs[0],nodes['Material Output'].inputs[0])
+    coll=collection('Storm cloud meshes')
+    storm_cloud_shell(coll,'Storm aperture billows',rim,lattice,0.,.155,19)
+    storm_cloud_shell(coll,'Storm canopy',mat,lattice,.155,1.,45)
+    storm_shelves(coll)
+    backdrop=next(n for n in bpy.data.materials['Painted sky'].node_tree.nodes if n.type=='TEX_IMAGE')
+    backdrop.image=aperture_sky(directory)
+    lamps=(
+        ('Sunlit meadow',25300.),('West edge of opening',3370.),('Flower bank rim',4300.),
+        ('Warm return off the wet roof',82.),('Sun pool at the torii',4450.),
+    )
+    for name,power in lamps:
+        drive(scene.objects[name].data,'energy',power,0.)
+    background=scene.world.node_tree.nodes['Background']
+    drive(background.inputs['Strength'],'default_value',.36,.47)
+    shaft_collection=scene.objects['Sun pool at the torii'].users_collection[0]
+    for old in list(scene.objects):
+        if old.name.startswith('Shaft aperture ') and old.type=='EMPTY':
+            bpy.data.objects.remove(old,do_unlink=True)
+    animate_shafts(scene,shaft_collection)
+    rain=bpy.data.materials['Falling rain'].node_tree
+    mix=next(n for n in rain.nodes if n.type=='MIX_SHADER')
+    drive(mix.inputs[0],'default_value',.048,.24)
+    scene['storm_cloud_meshes']=True
+    scene.frame_set(1)
+    return True
+
+
+def animate_shafts(scene, coll):
+    for o in list(scene.objects):
+        if o.name.startswith('Sun shaft ') and o.type=='MESH':
+            bpy.data.objects.remove(o,do_unlink=True)
+    fps=scene.render.fps/scene.render.fps_base
+    time=f'((frame-1)/{fps})'
+    for i,(foot,top,near,far,gain) in enumerate(SHAFTS):
+        ray_volume(i,foot,top,near,far,gain,coll)
+        beam=bpy.data.objects[f'Sun shaft {i}']
+        target=obj(coll,f'Shaft aperture {i}',None,top)
+        # Convert the cylindrical painting's UV displacement to scene metres.
+        shift=(f'{top[1]*m.radians(160)*.0036}*sin({time}*.39)',
+               '0',f'{-top[1]*630/300*.0023}*sin({time}*.30)')
+        for axis in (0,2):
+            target.driver_add('location',axis).driver.expression=f'{top[axis]}+({shift[axis]})'
+            center=(foot[axis]+top[axis])*.5
+            beam.driver_add('location',axis).driver.expression=f'{center}+.5*({shift[axis]})'
+        track=beam.constraints.new('DAMPED_TRACK')
+        track.track_axis='TRACK_Z'
+        track.target=target
+        tree=beam.active_material.node_tree
+        volume=next(n for n in tree.nodes if n.type=='PRINCIPLED_VOLUME')
+        source=volume.inputs['Emission Strength'].links[0].from_socket
+        shimmer=time_value(tree,'Shaft shimmer',f'.91+.09*cos({time}*.95+{i}*1.2)+.045*sin({time}*2.1+{i}*.8)')
+        math,_=motion_fields(tree)
+        tree.links.new(math('MULTIPLY',source,shimmer),volume.inputs['Emission Strength'])
+
+
+def add_native_motion():
+    scene = bpy.context.scene
+    if scene.get('rooftop_motion'):
+        return False
+    tree = bpy.data.node_groups.new('Meadow wind', 'GeometryNodeTree')
+    for direction in ('INPUT', 'OUTPUT'):
+        tree.interface.new_socket(name='Geometry', in_out=direction, socket_type='NodeSocketGeometry')
+    inputs = tree.nodes.new('NodeGroupInput')
+    output = tree.nodes.new('NodeGroupOutput')
+    point = tree.nodes.new('GeometryNodeInputPosition')
+    split = tree.nodes.new('ShaderNodeSeparateXYZ')
+    tree.links.new(point.outputs[0], split.inputs[0])
+    x, y, z = split.outputs
+    time = tree.nodes.new('GeometryNodeInputSceneTime').outputs['Seconds']
+    math, vector = motion_fields(tree)
+    phase = math('SUBTRACT', math('MULTIPLY', x, 1.55), math('MULTIPLY', y, .82))
+    main = math('SINE', math('SUBTRACT', phase, math('MULTIPLY', time, 2.)))
+    detail = math('SINE', math('SUBTRACT', math('MULTIPLY', phase, .63), math('MULTIPLY', time, 3.67)))
+    gust = math('ADD', math('MULTIPLY', main, .44), math('MULTIPLY', detail, .23))
+    height = math('MINIMUM', 1.5, math('MAXIMUM', z, 0.))
+    sway = math('MULTIPLY', math('MULTIPLY', height, height), math('MULTIPLY', gust, .25))
+    displacement = vector(sway, math('MULTIPLY', sway, -.44), math('MULTIPLY', math('ABSOLUTE', sway), -.20))
+    bend = tree.nodes.new('GeometryNodeSetPosition')
+    tree.links.new(inputs.outputs['Geometry'], bend.inputs['Geometry'])
+    tree.links.new(displacement, bend.inputs['Offset'])
+    tree.links.new(bend.outputs[0], output.inputs['Geometry'])
+    for item in scene.objects:
+        if item.name in {'Grass','Weeds','Foreground leaves'} or item.name.startswith(
+            ('Yellow flowers','White flowers','Buttercup','Lady fern')
+        ):
+            wind = item.modifiers.new('Wind in the meadow', 'NODES')
+            wind.node_group = tree
+    native_cloud_motion(scene)
+    scene['rooftop_motion'] = True
+    scene.frame_set(scene.frame_current)
+    return True
+
+
+def weathered_craft(name, roughness, scale, coat=0.):
+    mat = material(name,roughness,atlas=False)
+    tree = mat.node_tree
+    surface = tree.nodes.get('Principled BSDF')
+    surface.inputs['Coat Weight'].default_value = coat
+    drive(surface.inputs['Coat Roughness'],'default_value',.24,.09)
+    pigment_node = next(n for n in tree.nodes if n.type == 'VERTEX_COLOR')
+    grain = tree.nodes.new('ShaderNodeTexNoise')
+    grain.inputs['Scale'].default_value = scale
+    grain.inputs['Detail'].default_value = 4.
+    coordinates = tree.nodes.new('ShaderNodeTexCoord').outputs['Object']
+    tree.links.new(coordinates,grain.inputs[0])
+    mottling = tree.nodes.new('ShaderNodeMapRange')
+    mottling.inputs['To Min'].default_value = .48
+    mottling.inputs['To Max'].default_value = 1.12
+    tree.links.new(grain.outputs['Fac'],mottling.inputs['Value'])
+    mult = tree.nodes.new('ShaderNodeMixRGB')
+    mult.blend_type = 'MULTIPLY'
+    mult.inputs[0].default_value = 1.
+    tree.links.new(pigment_node.outputs[0],mult.inputs[1])
+    tree.links.new(mottling.outputs[0],mult.inputs[2])
+    tree.links.new(mult.outputs[0],surface.inputs['Base Color'])
+    bump = tree.nodes.new('ShaderNodeBump')
+    bump.inputs['Strength'].default_value = .32
+    bump.inputs['Distance'].default_value = .012
+    tree.links.new(grain.outputs['Fac'],bump.inputs['Height'])
+    tree.links.new(bump.outputs[0],surface.inputs['Normal'])
+    return mat
+
+
+def vermilion_finish(directory):
+    """Bake rain streaks and broken paint on the two posts, swept beam and joinery."""
+    size=1024
+    n=size//2
+    y,x=np.mgrid[:n,:n].astype(np.float32)/n
+    noise=np.random.default_rng(151).random((128,128),dtype=np.float32)
+    color=np.empty((size,size,3),np.uint8)
+    normal=np.empty_like(color)
+    for tile in range(4):
+        posts=tile<2
+        def field(u,v,seed):
+            return sample(noise,u+tile*19+seed,v+tile*11,True)
+        grain=field(x*(64 if posts else 8),y*(5 if posts else 64),11)
+        weather=field(x*13,y*11,27)
+        spores=field(x*87,y*92,43)
+        run=field(x*29,y*3.1,5)*.62+field(x*52,y*8,12)*.38
+        heel=smooth((y-.74)*5.8) if posts else smooth((np.abs(x-.5)-.27)*5.)
+        exposed=smooth((.55*weather+.27*grain+.18*spores+.23*heel-.58)*11)
+        sludge=smooth((.61-run)*3.8)*(.24+.47*heel)
+        stain=run*(.75 if posts else .57)+weather*.25
+        vermilion=np.array([153,82,62]) + (stain-.43)[:,:,None]*np.array([83,48,33])
+        cedar=np.array([109,110,99]) + (grain-.46)[:,:,None]*np.array([62,60,50])
+        pigment=vermilion*(1-exposed[:,:,None])+cedar*exposed[:,:,None]
+        pigment*=1-.40*sludge[:,:,None]
+        dirt=smooth((.60*weather+.40*spores+.40*heel-.70)*9)
+        pigment=pigment*(1-.74*dirt[:,:,None])+np.array([58,65,36])*(.74*dirt[:,:,None])
+        row,col=(1-tile//2)*n,(tile%2)*n
+        color[row:row+n,col:col+n]=np.clip(pigment,0,255)
+        dy,dx=np.gradient(grain*.34+spores*.09-exposed*.44)
+        normal[row:row+n,col:col+n]=127.5+127.5*np.stack(
+            (-1.9*dx,1.9*dy,np.ones_like(dx)),axis=2)/np.sqrt(1+3.61*(dx*dx+dy*dy))[:,:,None]
+    mat=material('Torii vermilion',.86)
+    nodes=mat.node_tree.nodes
+    nodes['Colour atlas'].image=packed_jpeg(directory,'Faded vermilion and exposed cedar',color)
+    nodes['Normal atlas'].image=packed_jpeg(directory,'Flaking paint relief',normal,True)
+    surface=nodes.get('Principled BSDF')
+    surface.inputs['Specular IOR Level'].default_value=.18
+    surface.inputs['Coat Weight'].default_value=.026
+    drive(surface.inputs['Coat Roughness'],'default_value',.58,.39)
+    return mat
+
+
+def stone_block(mesh, center, width, depth, height, color, rng):
+    """Irregular split edges along both shoulders of each hand-set paver."""
+    x,y,z = center
+    outline = [(-.39,-.5),(.35,-.5),(.5,-.31),(.5,.34),(.36,.5),(-.32,.5),(-.5,.32),(-.5,-.34)]
+    outline = [(a+rng.uniform(-.055,.055),b+rng.uniform(-.055,.055)) for a,b in outline]
+    rings = [[(x+a*width*s,y+b*depth*s,z+h*height) for a,b in outline]
+             for s,h in ((.93,-.5),(1.,.24),(.88,.5))]
+    for ring in range(2):
+        for i in range(8):
+            j=(i+1)%8
+            c=shade(color,rng.uniform(.65,.90) if ring==0 else rng.uniform(.88,1.13))
+            mesh.face((rings[ring][i],rings[ring][j],rings[ring+1][j],rings[ring+1][i]),c)
+    for i in range(1,7):
+        mesh.face((rings[-1][0],rings[-1][i],rings[-1][i+1]),color)
+
+
+def torii_wood(mesh):
+    # Inward-leaning cedar posts, with toe rings darkened by decades of splashback.
+    bands = ((.12,.150),(.30,.145),(.64,.138),(1.05,.132),(1.42,.126),(1.74,.120),(1.97,.113))
+    for side in (-1,1):
+        mesh.tile=int(side==1)
+        n=24
+        rings = [[(side*(.80-.057*z)+r*m.cos(i*TAU/n),r*m.sin(i*TAU/n),z)
+                  for i in range(n)] for z,r in bands]
+        for j in range(len(rings)-1):
+            low,high=((bands[k][0]-.12)/1.85 for k in (j,j+1))
+            for i in range(n):
+                k=(i+1)%n
+                u,v=i/n,(i+1)/n
+                mesh.face((rings[j][i],rings[j][k],rings[j+1][k],rings[j+1][i]),(255,255,255),
+                          uv=[(u,low),(v,low),(v,high),(u,high)])
+        for foot in (.155,.245):
+            mesh.tube([(side*(.80-.057*foot),0,foot-.016),(side*(.80-.057*foot),0,foot+.016)],
+                      [.151,.151],tint('858777'),n)
+    mesh.tile=3
+    mesh.box((0,0,1.48),(2.04,.105,.128),(243,237,222))
+    mesh.box((0,-.008,1.48),(2.10,.121,.036),tint('b9b19b'))
+    for x in (-.90,.90):
+        mesh.box((x,-.065,1.43),(.043,.051,.078),tint('77402a'),angle=.15)
+    mesh.box((0,-.025,1.697),(.183,.126,.330),tint('843b2a'))
+    mesh.box((0,-.095,1.706),(.125,.023,.247),tint('4d3423'))
+    mesh.box((0,-.109,1.71),(.087,.003,.203),tint('664a2b'))
+
+
+def curved_lintel(mesh, length, width, bottom, depth, color, cap=False, painted=False):
+    # A shallow saddle at the middle turns up into a swept cap at each end.
+    rings=[]
+    for j in range(25):
+        u=j/12-1.
+        lift=.19*abs(u)**3.1
+        rear=width*(1-.12*abs(u))
+        rings.append([(u*length,y,z+bottom+lift) for y,z in
+                      ((-rear,0),(rear,0),(rear,depth*.72),(rear*.82,depth),
+                       (-rear*.82,depth),(-rear,depth*.72))])
+    for j in range(24):
+        for i in range(6):
+            k=(i+1)%6
+            c=shade(color,(.69,.93,.75,1.11,.98,.87)[i] * (1. if j%3 else .94))
+            uv=[(j/24,.04),(j/24,.94),((j+1)/24,.94),((j+1)/24,.04)] if painted else None
+            mesh.face((rings[j][i],rings[j][k],rings[j+1][k],rings[j+1][i]),c,uv=uv)
+    for end in (rings[0][::-1],rings[-1]):
+        for j in range(1,5):
+            mesh.face((end[0],end[j],end[j+1]),shade(color,.72))
+    if cap:
+        # Thin seams over the swept top suggest overlapping copper cover plates.
+        for j in (3,6,9,12,15,18,21):
+            a,b = V(rings[j][3]),V(rings[j][4])
+            delta = V((.006,0,.003))
+            mesh.face((a,b,b+delta,a+delta),shade(color,1.37))
+
+
+def shrine_and_approach(coll, stone, wood, dark, rng):
+    granite = Mesh(1)
+    for x in (-.79,.79):
+        stone_block(granite,(x,0,.065),.46,.46,.13,tint('5e675c'),rng)
+        stone_block(granite,(x,0,.132),.36,.34,.07,tint('697260'),rng)
+    sx,sy,sz=SHRINE_OFFSET
+    for y,z,w,d,h in ((.99,.061,1.07,.90,.13),(1.12,.195,.87,.68,.16),
+                       (1.14,.35,.72,.55,.19),(1.14,.475,.73,.58,.09),
+                       (1.14,.537,.66,.53,.046)):
+        stone_block(granite,(sx,y+sy,z),w,d,h,tint(rng.choice(('6e7166','686e5e','74725d'))),rng)
+    for i,y in enumerate((-3.56,-2.97,-2.43,-1.94,-1.45,-.94,-.49,.34,.74)):
+        x=.08*m.sin(y*1.8)-.12
+        stone_block(granite,(x,y,.031),.56 if i%3 else .69,.39,.10,
+                    tint(rng.choice(('6c6858','7c7868','89827a','666b5a'))),rng)
+    gabled = Mesh(1)
+    gabled.box((0,1.14,.49),(.51,.43,.49),tint('805437'))
+    gabled.box((0,.911,.48),(.36,.035,.35),tint('573829'))
+    for i in range(7):
+        gabled.box((-.147+i*.049,.889,.48),(.014,.015,.29),tint('996f46'))
+    gabled.box((0,.88,.627),(.39,.034,.035),tint('ac7848'))
+    gabled.box((0,.88,.328),(.39,.034,.036),tint('a8784f'))
+    roof=Mesh(1)
+    for side in (-1,1):
+        for i in range(8):
+            a=.817+i*.081
+            roof.face(((0,a,.93),(side*.385,a,.697),(side*.385,a+.084,.697),(0,a+.084,.93)),
+                      tint(rng.choice(('333d39','414743','373b34'))))
+            roof.tube([(0,a,.933),(side*.387,a,.700)],[.010,.010],tint('556057'),5)
+    roof.tube([(0,.786,.932),(0,1.481,.932)],[.034,.034],tint('424b43'),8)
+    for part in (gabled,roof):
+        part.vertices=[(x+sx,y+sy,z+sz) for x,y,z in part.vertices]
+    for name,mesh,mat in (('Torii footings and approach',granite,stone),
+                          ('Shrine cedar casing',gabled,wood),('Shrine tiled canopy',roof,dark)):
+        obj(coll,name,mesh.data(name,mat),TORII_CENTER,TORII_ANGLE)
+
+
+def gate_greenery(coll, rng):
+    mat=bpy.data.materials['Flower bank']
+    g=Mesh(2)
+    for rail in (0,1):
+        for i in range(36 if rail==0 else 20):
+            z=.11+i*.038
+            u=(-.80 if rail==0 else .79)+m.sin(i*.36)*.13
+            p=V((u,-.174+.029*m.sin(i*.63),z))
+            angle=rng.uniform(0,TAU)
+            vector=(.115*m.cos(angle),.075*m.sin(angle),rng.uniform(.036,.093))
+            blade(g,p,vector,rng.uniform(.028,.053),tint(rng.choice(('446841','5d7841','628247','3b5634'))),.028,True)
+            if i:
+                g.tube([previous,p],[.007,.006],tint('536344'),5)
+            previous=p
+    for _ in range(65):
+        x=rng.choice((-.80,.80))+rng.uniform(-.22,.22)
+        y=rng.uniform(-.25,.18)
+        blade(g,(x,y,.076),(rng.uniform(-.10,.10),rng.uniform(-.11,.12),.04),.015,tint('748048'),.018)
+    for i in range(20):
+        x=rng.choice((-.55,.51))+rng.uniform(-.13,.13)
+        y=rng.uniform(-1.88,-.30)
+        z=rng.uniform(.20,.39)
+        stem=(x+.045,y+.017,z)
+        g.tube([(x,y,.018),(x+.013,y,.14),stem],[.003,.003,.002],tint('74834e'),4)
+        first=len(g.colors)
+        blossom(g,stem,rng.uniform(.021,.039),(.23,-.30,.83),5+i%2)
+        if i%3==0:
+            for k in range(first,len(g.colors)):
+                rgb=g.colors[k]
+                if rgb[0]>210:
+                    g.colors[k]=tint('e7d5bd' if i%2 else 'bba4cf')
+    obj(coll,'Gate ivy and path flowers',g.data('Gate ivy and path flowers',mat),TORII_CENTER,TORII_ANGLE)
+
+
+def gate_moss(coll, rng):
+    mesh=Mesh(2)
+    colors=tuple(map(tint,('414931','58633d','7c8054','717840','4f5a37')))
+
+    def patch(center, width, depth, height_at):
+        x,y=center
+        rim=[]
+        for i in range(8):
+            angle=i*TAU/8
+            a=x+width*m.cos(angle)*rng.uniform(.62,1.)
+            b=y+depth*m.sin(angle)*rng.uniform(.64,1.)
+            rim.append((a,b,height_at(a,b)+.004))
+        heart=(x,y,height_at(x,y)+rng.uniform(.008,.019))
+        color=rng.choice(colors)
+        for i in range(8):
+            mesh.face((heart,rim[i],rim[(i+1)%8]),color,colors=[color,shade(color,.73),shade(color,.84)])
+
+    # Moss favours the near drip edge of the kasagi and the sheltered stone collars.
+    def cap_height(x,y):
+        a=min(1.,abs(x)/1.23)
+        edge=.178*(1-.12*a)
+        bevel=smooth((abs(y)/edge-.82)/.18)
+        return 2.066+.19*a**3.1-.019*bevel
+
+    for x,y in ((-.95,-.108),(-.54,-.134),(-.41,-.114),(.29,.10),(.82,-.113)):
+        for _ in range(25):
+            patch((x+rng.uniform(-.105,.105),y+rng.uniform(-.020,.023)),.022,.017,cap_height)
+    for site in (-.79,.79):
+        for _ in range(45):
+            x=site+rng.uniform(-.167,.159)
+            y=rng.uniform(-.156,-.114)
+            patch((x,y),.024,.019,lambda _x,_y:.166)
+    obj(coll,'Torii moss at drip edges and footings',mesh.data('Torii moss',weathered_craft('Torii moss',.94,41.)),
+        TORII_CENTER,TORII_ANGLE)
+
+
+def worn_parapet(coll, stone, rng):
+    mounts, pointing = Mesh(1), Mesh(1)
+    for side in ('left','right'):
+        rails=bpy.data.objects[f'Railing {side} posts']
+        for footing in vertices(rails.data).reshape(-1,8,3):
+            x,y=footing[:,:2].mean(axis=0)
+            stone_block(pointing,(x,y,.222),.204,.181,.028,tint('6c7264'),rng)
+            mounts.box((x,y,.243),(.122,.087,.017),tint('623d2c'),angle=.08)
+            for dx in (-.042,.042):
+                p=(x+dx,y,.250)
+                mounts.tube([p,(p[0],p[1],.264)],[.010,.009],tint('8b6751'),6)
+        curb=bpy.data.objects[f'Curb {side}']
+        rows=vertices(curb.data).reshape(-1,4,3)
+        for j in range(4,len(rows)-2,8):
+            a,b=rows[j,1],rows[j,2]
+            t=(rows[j+1,1]-rows[j-1,1])*.065
+            t[2]=0.
+            a,b=a+np.array([0,0,.0016]),b+np.array([0,0,.0016])
+            pointing.face((a-t,b-t,b+t,a+t),tint(rng.choice(('505447','5e5a4b','666b51'))))
+    obj(coll,'Irregular coping joints',pointing.data('Concrete joints and repairs',stone))
+    obj(coll,'Rusted railing mounts',mounts.data('Bolt-down iron shoes',bpy.data.materials['Rusted iron']))
+
+
+def torii_puddle_and_clearance(coll):
+    water=Mesh()
+    x,y,rx,ry=TORII_PUDDLE
+    ring=[]
+    for j in range(72):
+        a=j*TAU/72
+        r=float(puddle_radius(m.cos(a),m.sin(a)))
+        ring.append((x+rx*r*m.cos(a),y+ry*r*m.sin(a),.016))
+    for j in range(72):
+        water.face(((x,y,.016),ring[j],ring[(j+1)%72]),tint('758a85'))
+    obj(coll,'Torii mirror puddle',water.data('Torii mirror puddle',bpy.data.materials['Puddle']))
+    for name,stride in [('Grass',10),('Weeds',8),('Yellow flowers stems',8),('White flowers stems',8),
+                        ('Yellow flowers heads',35),('White flowers heads',35)]:
+        mesh=bpy.data.objects[name].data
+        arr=vertices(mesh).reshape(-1,stride,3)
+        px,py=arr[:,0,0],arr[:,0,1]
+        tx,ty=px-TORII_CENTER[0],py-TORII_CENTER[1]
+        lx=m.cos(TORII_ANGLE)*tx+m.sin(TORII_ANGLE)*ty
+        ly=-m.sin(TORII_ANGLE)*tx+m.cos(TORII_ANGLE)*ty
+        path=(ly>-3.83)&(ly<.97)&(np.abs(lx-.08*np.sin(ly*1.8)+.12)<.27)
+        feet=(np.abs(np.abs(lx)-.8)<.22)&(np.abs(ly)<.23)
+        shrine=(np.abs(lx-SHRINE_OFFSET[0])<.54)&(np.abs(ly-1.12-SHRINE_OFFSET[1])<.45)
+        du,dv=(px-x)/rx,(py-y)/ry
+        pool=np.hypot(du,dv)<puddle_radius(du,dv)
+        arr[path|feet|shrine|pool,:,2]-=2.
+        mesh.vertices.foreach_set('co',arr.ravel())
+        mesh.update()
+
+
+def polish_opening(scene, directory):
+    if scene.get('torii_polish'):
+        return False
+    coll=collection('Gate of the rain garden')
+    rng=random.Random(1742)
+    stone=weathered_craft('Torii stone',.77,24.)
+    red=vermilion_finish(directory)
+    cap=weathered_craft('Torii copper rain cap',.74,42.,.063)
+    cap.node_tree.nodes.get('Principled BSDF').inputs['Specular IOR Level'].default_value=.22
+    wood=weathered_craft('Shrine cedar',.63,30.,.17)
+    posts=Mesh(1)
+    torii_wood(posts)
+    posts.tile=2
+    curved_lintel(posts,1.16,.144,1.87,.15,(255,248,233),painted=True)
+    copper=Mesh(1)
+    curved_lintel(copper,1.23,.178,1.997,.069,tint('39392f'),True)
+    obj(coll,'Torii swept lintel and posts',posts.data('Torii vermilion joinery',red),TORII_CENTER,TORII_ANGLE)
+    obj(coll,'Torii copper rain cap',copper.data('Torii swept rain cap',cap),TORII_CENTER,TORII_ANGLE)
+    obj(coll,'ToriiReflection',None,TORII_CENTER,TORII_ANGLE)
+    shrine_and_approach(coll,stone,wood,cap,rng)
+    gate_greenery(coll,rng)
+    gate_moss(coll,rng)
+    worn_parapet(coll,stone,rng)
+    torii_puddle_and_clearance(coll)
+    set_camera(coll,'toriiClose',*TORII_CAMERA,31)
+
+    light = bpy.data.lights.new('Warm return off the wet roof','AREA')
+    return_light=obj(coll,light.name,light,(-.14,4.14,1.88))
+    return_light.rotation_euler=(V((1.15,6.55,1.32))-return_light.location).to_track_quat('-Z','Y').to_euler()
+    light.color=(1.,.78,.58)
+    light.shape='DISK'
+    light.size=3.1
+    drive(light,'energy',108.,.0)
+    pool=bpy.data.lights.new('Sun pool at the torii','SPOT')
+    patch=obj(coll,pool.name,pool,(3.16,10.6,5.95))
+    patch.rotation_euler=(V((1.46,6.02,.15))-patch.location).to_track_quat('-Z','Y').to_euler()
+    pool.color=(1.,.80,.56)
+    pool.spot_size=m.radians(27)
+    pool.spot_blend=.76
+    pool.shadow_soft_size=.34
+    drive(pool,'energy',5900.,.0)
+    if scene.get('rooftop_motion'):
+        native_cloud_motion(scene)
+    animate_shafts(scene,coll)
+    scene['torii_polish']=True
+    scene.frame_set(1)
+    return True
+
+
 def prepare_native(directory):
     scene=bpy.context.scene
     scene['Rain']=0.0
@@ -654,8 +1400,6 @@ def prepare_native(directory):
     sheet.keyframe_insert(data_path='location',frame=481)
     ramp=next(n for n in sheet.active_material.node_tree.nodes if n.type=='VALTORGB')
     ramp.color_ramp.elements[0].color=(.33,.33,.33,1)
-    for i,params in enumerate(SHAFTS):
-        ray_volume(i,*params,coll)
     haze=plain('Cool suspended moisture',(1,1,1),1)
     nodes=haze.node_tree.nodes
     nodes.remove(nodes.get('Principled BSDF'))
@@ -735,7 +1479,7 @@ def bake_canopy(directory):
     data.type='ORTHO'
     data.ortho_scale=CANOPY_SIZE
     scene.camera=cam
-    exclude=[o for o in scene.objects if o.name.startswith('Sun shaft') or
+    exclude=[o for o in scene.objects if o.name.startswith(('Sun shaft','Storm ')) or
              o.name in {'Suspended moisture','Rain streaks','Painted sky','Southern sky'}]
     for o in exclude:
         o.hide_render=True
@@ -759,6 +1503,50 @@ def bake_canopy(directory):
     return bakes
 
 
+def thin_grass(scene):
+    """Keep the old blade shapes but leave irregular patches of exposed rooftop."""
+    if scene.get('short_rooftop_grass'):
+        return False
+    grass=scene.objects['Grass']
+    original=grass.data
+    blades=vertices(original).reshape(-1,10,3)
+    colors=pigment(original).reshape(-1,10,3)
+    roots=blades[:,0]
+    x,y=roots[:,0],roots[:,1]
+    rng=np.random.default_rng(275)
+    cells=rng.random((32,32),dtype=np.float32)
+    clumps=.63*sample(cells,1.05*x+13,1.05*y+7,True)+.37*sample(cells,2.3*x+2,2.3*y+17,True)
+    cover=smooth((clumps-.19)/.63)
+    keep=(roots[:,2]>-.1)&(rng.random(len(roots))<.12+.62*cover)
+    blades=blades[keep]
+    colors=colors[keep]
+    ground=blades[:,:1,2].copy()
+    height=blades[:,-1,2]-ground[:,0]
+    scale=np.minimum(.35+.22*cover[keep],.43/np.maximum(.01,height))
+    blades[:,:,2]=ground+(blades[:,:,2]-ground)*scale[:,None]
+    origin=blades[:,:1,:2].copy()
+    blades[:,:,0:2]=origin+(blades[:,:,0:2]-origin)*np.sqrt(scale[:,None,None])
+
+    idx=np.arange(len(blades))*10
+    faces=[]
+    for j in (0,2,4):
+        faces.extend((idx[:,None]+[j,j+1,j+3,j+2]).tolist())
+    faces.extend((idx[:,None]+[6,7,8]).tolist())
+    mesh=bpy.data.meshes.new('Short tufted rooftop grass')
+    mesh.from_pydata(blades.reshape(-1,3).tolist(),[],faces)
+    for material in original.materials:
+        mesh.materials.append(material)
+    tint_attr=mesh.color_attributes.new(name='tint',type='BYTE_COLOR',domain='POINT')
+    rgba=np.ones((len(blades)*10,4),np.float32)
+    rgba[:,:3]=colors.reshape(-1,3)
+    tint_attr.data.foreach_set('color',rgba.ravel())
+    grass.data=mesh
+    bpy.data.meshes.remove(original)
+    scene['short_rooftop_grass']=True
+    print(f'Kept {len(blades):,} grass blades, capped at 0.43 m',flush=True)
+    return True
+
+
 def rgb_bytes(linear_rgb):
     c=np.clip(linear_rgb,0.,1.)
     return np.uint8(np.round(255*np.where(c<=.0031308,12.92*c,1.055*c**(1/2.4)-.055)))
@@ -769,7 +1557,8 @@ def linked_instances(name,prototypes,roots,scales,rotations,coll,ultra_fraction=
     parent=obj(coll,name,None)
     for i,(root,size,angle) in enumerate(zip(roots,scales,rotations)):
         data=prototypes[i%len(prototypes)]
-        instance=obj(coll,name,data,root,float(angle),float(size),parent)
+        scale=float(size) if np.ndim(size)==0 else tuple(map(float,size))
+        instance=obj(coll,name,data,root,float(angle),scale,parent)
         if ultra_fraction and (i*7919%1009)/1009 < ultra_fraction:
             instance['ultra_detail']=True
 
@@ -786,13 +1575,14 @@ def grass_lod(source,coll,mat,rng):
     # several real blades in each tuft; only the repeated geometry goes to GPU.
     for j in range(6):
         g=Mesh(2)
-        for idx in rng.choice(ids,24):
-            stem=(a[idx]-roots[idx])/max(.1,height[idx])
-            stem[:,:2]*=.91
+        for idx in rng.choice(ids,20):
+            stem=a[idx]-roots[idx]
+            stem[:,2]/=max(.06,height[idx])
+            stem[:,:2]/=.28+.48*height[idx]
             width=(stem[1::2]-stem[::2])*.48
             stem[1::2]+=width
             stem[::2]-=width
-            stem+=np.array([*rng.uniform(-.16,.16,2),0])
+            stem+=np.array([*rng.uniform(-.19,.19,2),0])
             color=rgb_bytes(c[idx])
             for lo,hi in ((0,4),(4,8)):
                 inds=[lo,lo+1,hi+1,hi]
@@ -801,7 +1591,9 @@ def grass_lod(source,coll,mat,rng):
                 g.face(stem[inds],None,colors=color[inds].tolist())
         prototypes.append(g.data(f'Meadow tuft {j}',mat))
     idx=rng.choice(ids,len(ids)//33,replace=False)
-    linked_instances('Bentgrass',prototypes,roots[idx],height[idx],rng.uniform(0,TAU,len(idx)),coll,.43)
+    spread=.28+.48*height[idx]
+    scales=np.column_stack((spread,spread,height[idx]))
+    linked_instances('Bentgrass',prototypes,roots[idx],scales,rng.uniform(0,TAU,len(idx)),coll,.43)
 
 
 def leaf_lod(source,name,coll,mat,rng,step):
@@ -880,8 +1672,15 @@ def runtime_scene(source):
     rng=np.random.default_rng(227)
     mats={k:material(n,r,m) for k,n,r,m in (
         ('grass','Botanical pigment',.68,0),('iron','Wet iron',.41,.29),
-        ('ground','Canopy lightmap',.90,0),('wall','Cast concrete',.85,.02))}
-    for n in ('lowWide','highWide','flowers'):
+        ('ground','Canopy lightmap',.90,0),('wall','Cast concrete',.85,.02),
+        ('Torii stone','Torii stone',.77,0),('Torii moss','Torii moss',.94,0),
+        ('Torii copper rain cap','Torii copper rain cap',.74,.16),('Shrine cedar','Shrine cedar',.68,0))}
+    for name,coat in (('Torii copper rain cap',.061),('Shrine cedar',.08)):
+        surface=mats[name].node_tree.nodes.get('Principled BSDF')
+        surface.inputs['Coat Weight'].default_value=coat
+        surface.inputs['Coat Roughness'].default_value=.52
+    mats['Torii copper rain cap'].node_tree.nodes.get('Principled BSDF').inputs['Specular IOR Level'].default_value=.22
+    for n in ('lowWide','highWide','flowers','toriiClose'):
         original=source.objects[n]
         copy=original.copy()
         copy.data=original.data.copy()
@@ -897,11 +1696,46 @@ def runtime_scene(source):
     plants={'Grass','Weeds','Foreground leaves','Shrubs and ivy','Cloud shadows','Rain streaks','Suspended moisture'}
     shared={}
     parent=obj(coll,'Linked hero plants',None)
+    sky_material = bpy.data.materials['Painted sky'].copy()
+    sky_material.name = 'Painted sky still'
+    sky_image = next(n for n in sky_material.node_tree.nodes if n.type == 'TEX_IMAGE')
+    for link in list(sky_image.inputs['Vector'].links):
+        sky_material.node_tree.links.remove(link)
+    fog_bank=bpy.data.materials.new('Storm bank alpha')
+    fog_bank.use_nodes=True
+    nodes=fog_bank.node_tree.nodes
+    pigment=nodes.new('ShaderNodeVertexColor')
+    pigment.layer_name='Shelf pigment'
+    fog_bank.node_tree.links.new(pigment.outputs['Color'],nodes.get('Principled BSDF').inputs['Base Color'])
+    fog_bank.node_tree.links.new(pigment.outputs['Alpha'],nodes.get('Principled BSDF').inputs['Alpha'])
+    aperture=bpy.data.materials.new('Storm aperture alpha')
+    aperture.use_nodes=True
+    nodes=aperture.node_tree.nodes
+    alpha=nodes.new('ShaderNodeVertexColor')
+    alpha.layer_name='Cloud rim opacity'
+    map_node=nodes.new('ShaderNodeTexImage')
+    map_node.image=next(n.image for n in bpy.data.materials['Storm cloud cover'].node_tree.nodes if n.type=='TEX_IMAGE')
+    surface=nodes.get('Principled BSDF')
+    # Keep vertex color and opacity on the same glTF color stream, with the
+    # panorama in a separate emissive slot so the exported alpha survives.
+    aperture.node_tree.links.new(alpha.outputs['Color'],surface.inputs['Base Color'])
+    aperture.node_tree.links.new(alpha.outputs['Alpha'],surface.inputs['Alpha'])
+    aperture.node_tree.links.new(map_node.outputs[0],surface.inputs['Emission Color'])
+    surface.inputs['Emission Strength'].default_value=1.
+    anchor=obj(coll,'ToriiReflectionAnchor',None,TORII_CENTER,TORII_ANGLE)
+    anchor.empty_display_size=.12
     for o in native:
         if o.type not in {'MESH','CURVE'} or o.name in plants or o.name.startswith(('Sun shaft','Yellow flowers','White flowers')):
             continue
         if o.name in ('Painted sky','Southern sky'):
-            mesh=o.data
+            mesh=o.data.copy()
+            mesh.materials[0] = sky_material
+        elif o.name=='Storm shelf banks':
+            mesh=o.data.copy()
+            mesh.materials[0]=fog_bank
+        elif o.name=='Storm aperture billows':
+            mesh=o.data.copy()
+            mesh.materials[0]=aperture
         elif o.data in shared:
             mesh=shared[o.data]
         else:
@@ -916,6 +1750,8 @@ def runtime_scene(source):
                 uv_mesh(mesh,kind)
                 mesh.materials.clear()
                 mesh.materials.append(mats[kind])
+            elif mat and mat.name in mats:
+                mesh.materials[0]=mats[mat.name]
             shared[o.data]=mesh
         copy=obj(coll,'web '+o.name,mesh,parent=parent if o.name.startswith(('Buttercup','Lady fern')) else None)
         copy.matrix_world=o.matrix_world.copy()
@@ -956,15 +1792,20 @@ def main():
             prepare_native(directory)
         if bpy.context.scene.get('rooftop_revision')!=2:
             raise ValueError('Expected the prepared native meadow; use --base for the original Blender scene')
-        gpu()
+        native_updated = add_native_motion()
+        polished = polish_opening(bpy.context.scene, directory)
+        storm = prepare_storm(bpy.context.scene, directory)
+        grass = thin_grass(bpy.context.scene)
         if args.proof:
+            gpu()
             still('lowWide',args.proof,960,10)
             return
-        if args.base:
+        if args.base or native_updated or polished or storm or grass:
             bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE),compress=True)
         if args.stills:
+            gpu()
             args.stills.mkdir(parents=True,exist_ok=True)
-            for cam,rain in [('lowWide',0),('highWide',1),('flowers',0)]:
+            for cam,rain in [('lowWide',0),('highWide',0),('toriiClose',0)]:
                 still(cam,args.stills/(cam+'.png'),1920,32,rain)
         if not args.native_only:
             export(directory)

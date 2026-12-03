@@ -363,7 +363,7 @@ export function createTokyoRenderer(redraw) {
     const { enabled, needsUpdate } = shadows;
     try {
       shadows.enabled = true;
-      roof.update(frame.reduced ? 0 : frame.time, 0);
+      roof.update(frame.reduced ? 0 : frame.local, 0);
       renderer.render(rooftopScene, openingCamera);
       pen.drawImage(renderer.domElement, 0, 0, W, H);
       return true;
