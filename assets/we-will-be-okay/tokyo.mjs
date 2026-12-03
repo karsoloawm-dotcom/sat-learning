@@ -391,8 +391,6 @@ export function createTokyoRenderer(redraw) {
       const sunny = !!shot?.sunny;
       roof.handles.hole.visible = sunny;
       roof.handles.beams.forEach(beam => { beam.visible = sunny; });
-      // Overcast cloud behind the dome fills the space the hidden opening leaves.
-      rooftopScene.background = sunny ? null : sky[0];
       if (frame.mode === 'storm') return storm.draw(pen, frame, rooftopScene, roof);
       const { view, start } = views[shot.preset];
       const travel = frame.reduced ? 0 : shot.travel * easing(frame.progress);
