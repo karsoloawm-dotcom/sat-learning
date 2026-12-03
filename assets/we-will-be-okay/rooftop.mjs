@@ -204,6 +204,10 @@ function canopyLighting(mat, atlas, clock, weather, surface, mirror) {
           float nearGround = 1.-smoothstep(.04,.68,meadow.y);
           outgoingLight *= 1.-nearGround*clamp(.32-length(baked)*.25,.03,.30);
           outgoingLight += diffuseColor.rgb*(.045+baked*.18);
+          // In rain the torii stays a dark wet vermilion, with a faint sky sheen on its top faces.
+          float vermilion = smoothstep(.06,.2,diffuseColor.r-diffuseColor.g);
+          float topFace = pow(max(0.,dot(normal,normalize(mat3(viewMatrix)*vec3(0.,1.,0.)))),4.);
+          outgoingLight += weather*vermilion*(diffuseColor.rgb*.11 + vec3(.09,.12,.16)*topFace*.7);
           outgoingLight = mix(outgoingLight,vec3(.16,.21,.28),1.-exp(-.0032*length(cameraPosition-meadow)));
         ` : `
           float source=max(.04,dot(diffuseColor.rgb,vec3(.22,.66,.12)));
@@ -248,7 +252,8 @@ function districtLighting(material, clock, weather, stormAtlas) {
         float distanceToRoof = length(cameraPosition - districtPoint);
         float depth = 1. - exp(-max(0., distanceToRoof - 7.)*(.029 + .012*weather));
         float cloudTop = smoothstep(-1., 24., districtCloudHeight());
-        float veil = 1. - (1. - .83*depth)*(1. - .98*cloudTop);
+        // Solid, hazed silhouettes: the towers stay darker than the cloud behind them (AD round 4).
+        float veil = 1. - (1. - .6*depth)*(1. - .34*cloudTop);
         vec3 direct = outgoingLight*cloud;
         ${lamps ? '' : `
         // Suppress the close rooftop's warm spot spill on distant plaster.
@@ -272,14 +277,14 @@ function districtLighting(material, clock, weather, stormAtlas) {
         ` : ''}
         float value = dot(lit,vec3(.22,.65,.13));
         lit = mix(lit,value*vec3(.73,.89,1.07),.22+.27*depth);
-        outgoingLight = mix(lit, mix(fog, fog*vec3(.74,.88,1.07),depth), veil);
+        outgoingLight = mix(lit, mix(fog, fog*vec3(.74,.88,1.07),depth)*.8, veil);
         #include <opaque_fragment>`)
       .replace('#include <colorspace_fragment>', `
         #include <colorspace_fragment>
         ${stormAtlas ? `
         // Match the backdrop after tone mapping, where the upper facade meets the clouds.
         vec3 backdropColor = districtCloud(normalize(districtPoint-cameraPosition))*mix(.91,.65,weather);
-        float dissolved = .98*smoothstep(8.,31.,districtCloudHeight());
+        float dissolved = .25*smoothstep(8.,31.,districtCloudHeight());
         gl_FragColor.rgb = mix(gl_FragColor.rgb,linearToOutputTexel(vec4(backdropColor,1.)).rgb,dissolved);
         ` : ''}
       `);

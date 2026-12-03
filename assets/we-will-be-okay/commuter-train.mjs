@@ -70,9 +70,13 @@ export async function loadCommuterStock(loader, anisotropy, clouds) {
       material.envMap = environment;
       material.envMapIntensity = material.name.includes('stainless') ? 1.34 : .92;
     }
-    // The key's highlight along the curved upper skin clipped to a flat white band
-    // at 0:36. Roll off only the peak; the brushed reflections stay as they are.
+    // In the rain the body sat a stop above everything else (0:46.5): halve the sheet so the
+    // lit windows and the umbrella lead, and keep the pale end fascia in the gangway from popping.
+    if (material.name.startsWith('Painted driver cab fascia')) material.color.multiplyScalar(.42);
     if (material.name.startsWith('Brushed stainless')) {
+      material.color.multiplyScalar(.68);
+      // The key's highlight along the curved upper skin clipped to a flat white band
+      // at 0:36. Roll off only the peak; the brushed reflections stay as they are.
       material.customProgramCacheKey = () => 'commuter-stainless';
       material.onBeforeCompile = shader => {
         shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
