@@ -1884,9 +1884,16 @@ def district_material(name,roughness,metal,*,native):
     color=next(n for n in nodes if n.type=='VERTEX_COLOR').outputs['Color']
     if name=='District windows':
         links.new(color,surface.inputs['Emission Color'])
-        surface.inputs['Emission Strength'].default_value=.29
+        surface.inputs['Emission Strength'].default_value=.46
     if not native:
         return mat
+    if name!='District windows':
+        cool=nodes.new('ShaderNodeMixRGB')
+        cool.blend_type='MULTIPLY'
+        cool.inputs[0].default_value=1.
+        cool.inputs[2].default_value=(.56,.73,.88,1.)
+        links.new(color,cool.inputs[1])
+        links.new(cool.outputs[0],surface.inputs['Base Color'])
     surface.inputs['Coat Weight'].default_value=.43 if name=='District glazing' else .07
     surface.inputs['Coat Roughness'].default_value=.32
     math,_=motion_fields(tree)
@@ -1903,8 +1910,9 @@ def district_material(name,roughness,metal,*,native):
         links.new(socket,ramp.inputs['Value'])
         return ramp.outputs[0]
     drift=math('MULTIPLY',8.,math('SINE',math('ADD',math('MULTIPLY',x,.19),math('MULTIPLY',y,.068))))
-    cloud=transition(math('ADD',z,drift),2.,31.)
-    depth=transition(distance,9.,88.)
+    height=math('ADD',z,drift)
+    cloud=transition(height,-1.,26.)
+    depth=transition(distance,8.,84.)
     fog=math('SUBTRACT',1.,math('MULTIPLY',math('SUBTRACT',.91,math('MULTIPLY',.87,depth)),
                                math('SUBTRACT',1.,math('MULTIPLY',.98,cloud))))
     haze=nodes.new('ShaderNodeEmission')
@@ -1917,7 +1925,12 @@ def district_material(name,roughness,metal,*,native):
     links.new(fog,mix.inputs[0])
     links.new(surface.outputs[0],mix.inputs[1])
     links.new(haze.outputs[0],mix.inputs[2])
-    links.new(mix.outputs[0],nodes['Material Output'].inputs[0])
+    # At the wet cloud shelf, fade the silhouette into the real sky behind it.
+    veil=nodes.new('ShaderNodeMixShader')
+    links.new(math('MULTIPLY',.985,transition(height,10.,36.)),veil.inputs[0])
+    links.new(mix.outputs[0],veil.inputs[1])
+    links.new(nodes.new('ShaderNodeBsdfTransparent').outputs[0],veil.inputs[2])
+    links.new(veil.outputs[0],nodes['Material Output'].inputs[0])
     if name!='District windows':
         # The spill from the opening catches a single stack of facades.
         at=nodes.new('ShaderNodeVectorMath')
@@ -1926,7 +1939,7 @@ def district_material(name,roughness,metal,*,native):
         links.new(world,at.inputs[0])
         pool=math('MAXIMUM',0.,math('SUBTRACT',1.,math('MULTIPLY',at.outputs['Value'],.109)))
         stripe=math('SINE',math('ADD',math('MULTIPLY',x,.71),math('MULTIPLY',y,.35)))
-        strength=math('MULTIPLY',pool,math('ADD',.19,math('MULTIPLY',stripe,.031)))
+        strength=math('MULTIPLY',pool,math('ADD',.104,math('MULTIPLY',stripe,.025)))
         surface.inputs['Emission Color'].default_value=(1.,.67,.34,1.)
         links.new(strength,surface.inputs['Emission Strength'])
     return mat
@@ -1954,7 +1967,21 @@ def district_midrise(style,mats,rng):
     concrete.box((0,0,height/2),(8.8,8.6,height),stone)
     concrete.box((0,0,height+.14),(8.95,8.75,.28),shade(stone,1.12))
     # A set-back stair head, small AC banks, rail caps and a tank on the roof.
-    concrete.box((2.43,2.1,height+.99),(1.8,2.1,1.46),shade(stone,.92))
+    concrete.box((2.43,2.1,height+.99),(1.8,2.1,1.46),shade(stone,.78))
+    concrete.box((2.43,2.1,height+1.76),(1.94,2.27,.11),shade(stone,.98))
+    for side in (-1,1):
+        # Door lintels and dark louvres on the exposed faces of the stair head.
+        x=2.43+side*.909
+        y=2.1+side*1.059
+        concrete.box((x,1.75,height+.92),(.036,.50,.96),tint('475960'))
+        concrete.box((2.25,y,height+1.13),(.76,.040,.43),tint('37464d'))
+        for row in range(4):
+            concrete.box((2.25,y+side*.026,height+.995+row*.085),(.69,.035,.032),tint('667781'))
+    for px,py in ((0.,3.46),(-2.45,-.37)):
+        concrete.box((px,py,height+.34),(.91,.65,.42),shade(stone,1.09))
+        concrete.box((px,py-.353,height+.34),(.66,.041,.24),tint('536168'))
+    for y in (-4.27,4.27):
+        concrete.box((0,y,height+.29),(8.86,.14,.25),shade(stone,.78))
     for p in (-2.9,-.7,1.1):
         concrete.box((p,-2.48,height+.45),(.84,.65,.54),tint('8a8f8a'))
         concrete.box((p,-2.82,height+.46),(.62,.05,.30),tint('54636a'))
@@ -2178,7 +2205,7 @@ def open_puddle_approach(scene):
 
 
 def build_district(scene):
-    if scene.get('tokyo_rooftop_district')==3:
+    if scene.get('tokyo_rooftop_district')==5:
         return False
     upgrading=bool(scene.get('tokyo_rooftop_district'))
     if upgrading:
@@ -2239,7 +2266,7 @@ def build_district(scene):
         terrace_tank(collection('Water tank and service ladder'))
     if not upgrading:
         open_puddle_approach(scene)
-    scene['tokyo_rooftop_district']=3
+    scene['tokyo_rooftop_district']=5
     scene.frame_set(1)
     return True
 
@@ -2493,6 +2520,7 @@ def main():
     parser.add_argument('--base',type=Path)
     parser.add_argument('--stills',type=Path)
     parser.add_argument('--tank-still',type=Path)
+    parser.add_argument('--city-still',type=Path)
     parser.add_argument('--proof',type=Path)
     parser.add_argument('--native-only',action='store_true')
     args=parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
@@ -2529,6 +2557,9 @@ def main():
         if args.tank_still:
             gpu()
             still('tankClose',args.tank_still,1920,32)
+        if args.city_still:
+            gpu()
+            still('lowWide',args.city_still,1600,26)
         if not args.native_only:
             export(directory,paving_height,paving_roughness)
 
