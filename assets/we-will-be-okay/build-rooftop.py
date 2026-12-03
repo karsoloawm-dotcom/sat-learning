@@ -63,7 +63,7 @@ def packed_jpeg(directory, name, rgb, normal=False):
     return image
 
 
-def bake_atlas(directory, size, canopy, paving_height):
+def bake_atlas(directory, size, canopy, paving_height, paving_roughness):
     # Four guttered repeatable cells: concrete, oxidised enamel, foliage and wood.
     n = size//2
     y, x = np.mgrid[:n, :n].astype(np.float32) / n
@@ -108,8 +108,16 @@ def bake_atlas(directory, size, canopy, paving_height):
     strength=1.45
     length=np.sqrt(1.+strength**2*(dx*dx+dy*dy))
     normal[n:,:n]=127.5+127.5*np.stack((-strength*dx,strength*dy,np.ones_like(dx)),axis=2)/length[:,:,None]
+    # Water marks are larger than the normal detail. Keep the roughness atlas
+    # at 1024 in both tiers, with the same bottom-left UV quadrant.
+    mask_size=512
+    mask_step=paving_roughness.shape[0]//mask_size
+    gloss=np.full((mask_size*2,mask_size*2,3),69,np.uint8)
+    marks=paving_roughness.reshape(mask_size,mask_step,mask_size,mask_step).mean(axis=(1,3))
+    gloss[mask_size:,:mask_size]=255.*marks[:,:,None]
     return (packed_jpeg(directory, f"Rooftop pigments {size}", color),
-            packed_jpeg(directory, f"Rooftop relief {size}", normal, True))
+            packed_jpeg(directory, f"Rooftop relief {size}", normal, True),
+            packed_jpeg(directory, "Wet paving roughness 1024", gloss, True))
 
 
 def tint(hexcode):
@@ -325,9 +333,9 @@ SHRINE_OFFSET = (-.06,-.28,.31)
 # Endpoints and width in metres. The distant ends project onto different
 # patches of the painted opening. Emitters, light pools and web rays share them.
 SHAFTS = [
-    ((1.48,6.09,-.29),(6.34,53,24.8),.86,1.14,.142),
-    ((2.39,6.30,-.25),(5.71,51,24.1),.38,.52,.106),
-    ((.64,6.19,-.20),(5.35,52,24.6),.31,.36,.080),
+    ((1.48,6.09,-.29),(6.34,53,24.8),2.72,2.72,.131),
+    ((2.39,6.30,-.25),(5.71,51,24.1),.77,.77,.093),
+    ((.64,6.19,-.20),(5.35,52,24.6),.62,.62,.073),
 ]
 STORM_EYE = (.3,.2,.62)
 STORM_OPENING = (m.radians(1),m.radians(27))
@@ -928,7 +936,7 @@ def prepare_storm(scene, directory):
 
 def animate_shafts(scene, coll):
     for o in list(scene.objects):
-        if o.name.startswith('Sun shaft ') and o.type=='MESH':
+        if o.name.startswith(('Sun shaft ','Shaft aperture ')):
             bpy.data.objects.remove(o,do_unlink=True)
     fps=scene.render.fps/scene.render.fps_base
     time=f'((frame-1)/{fps})'
@@ -1778,16 +1786,17 @@ def paving_texture(slab):
     tone-=28.*old_water+18.*streaks+36.*drains+32.*edge_grime+48.*closed_joint+52.*fissure+37.*chip
     concrete=np.stack((tone+3.,tone+4.5,tone+1.),axis=2)
     green=np.stack((tone*.40+24.,tone*.49+30.,tone*.34+20.),axis=2)
-    color=np.clip(concrete*(1.-moss[:,:,None])+green*moss[:,:,None],12,240)
+    color=np.clip((concrete*(1.-moss[:,:,None])+green*moss[:,:,None])*.85,10,240)
     height=.00065*(pitting-.5)+.0016*(grit-.5)-.0035*fissure-.0034*closed_joint-.0065*chip+.0018*moss
-    return color,height
+    roughness=np.clip(.264+.055*(film-.5)-.080*old_water-.057*drains+.042*moss,.15,.31)
+    return color,height,roughness
 
 
 def weathered_floor(scene,directory):
     slab=scene.objects['Roof slab']
-    color,height=paving_texture(slab)
-    if scene.get('weathered_paving_atlas'):
-        return height,False
+    color,height,roughness=paving_texture(slab)
+    if scene.get('weathered_paving_atlas')==2:
+        return height,roughness,False
     seam=scene.objects.get('Concrete expansion joints')
     if seam:
         bpy.data.objects.remove(seam,do_unlink=True)
@@ -1795,13 +1804,13 @@ def weathered_floor(scene,directory):
     old=stones.data
     stones.data=approach_stones(random.Random(4134)).data('Weathered setts bedded in the terrace',stones.active_material)
     bpy.data.meshes.remove(old)
-    uv=slab.data.uv_layers.new(name='Weathered paving coordinates')
+    uv=slab.data.uv_layers.get('Weathered paving coordinates') or slab.data.uv_layers.new(name='Weathered paving coordinates')
     for loop in slab.data.loops:
         x,y,_=slab.data.vertices[loop.vertex_index].co
         uv.data[loop.index].uv=((x-CANOPY_MIN[0])/CANOPY_SIZE,(y-CANOPY_MIN[1])/CANOPY_SIZE)
     slab.data.uv_layers.active=uv
     uv.active_render=True
-    mat=plain('Weathered roof paving',(.19,.20,.18),.77)
+    mat=plain('Rain-polished roof paving',(.17,.19,.18),.26)
     slab.data.materials[0]=mat
     tree=mat.node_tree
     surface=tree.nodes.get('Principled BSDF')
@@ -1818,9 +1827,48 @@ def weathered_floor(scene,directory):
     bump.inputs['Strength'].default_value=.76
     tree.links.new(height_tex.outputs['Color'],bump.inputs['Height'])
     tree.links.new(bump.outputs['Normal'],surface.inputs['Normal'])
-    drive(surface.inputs['Roughness'],'default_value',.81,.59)
-    scene['weathered_paving_atlas']=True
-    return height,True
+    texture=tree.nodes.new('ShaderNodeTexImage')
+    texture.label='Drier ridges and slick water marks'
+    texture.image=packed_jpeg(directory,'Weathered paving roughness',np.repeat(roughness[:,:,None]*255.,3,axis=2),True)
+    tree.links.new(texture.outputs['Color'],surface.inputs['Roughness'])
+    surface.inputs['Coat Weight'].default_value=.27
+    surface.inputs['Coat Roughness'].default_value=.16
+    scene['weathered_paving_atlas']=2
+    return height,roughness,True
+
+
+def polish_storm_light(scene):
+    if scene.get('wide_storm_light'):
+        return False
+    coll=scene.objects['Sun pool at the torii'].users_collection[0]
+    animate_shafts(scene,coll)
+    sun=scene.objects['Sun'].data
+    sun.driver_remove('energy')
+    drive(sun,'energy',.19,.17)
+    bg=scene.world.node_tree.nodes['Background']
+    bg.inputs['Strength'].driver_remove('default_value')
+    drive(bg.inputs['Strength'],'default_value',.275,.52)
+    pool=scene.objects['Sun pool at the torii'].data
+    pool.spot_size=m.radians(40)
+    pool.spot_blend=.83
+    pool.color=(1.,.82,.58)
+    pool.driver_remove('energy')
+    drive(pool,'energy',12500.,0.)
+    meadow=scene.objects['Sunlit meadow'].data
+    meadow.spot_size=m.radians(17)
+    meadow.driver_remove('energy')
+    drive(meadow,'energy',37800.,0.)
+    water=bpy.data.materials['Puddle'].node_tree.nodes.get('Principled BSDF')
+    water.inputs['Roughness'].driver_remove('default_value')
+    drive(water.inputs['Roughness'],'default_value',.032,.054)
+    water.inputs['Coat Weight'].default_value=.93
+    water.inputs['Coat Roughness'].default_value=.035
+    water.inputs['Specular IOR Level'].default_value=.66
+    glare=next(n for n in scene.compositing_node_group.nodes if n.type=='GLARE')
+    glare.inputs['Strength'].default_value=.21
+    glare.inputs['Threshold'].default_value=1.08
+    scene['wide_storm_light']=True
+    return True
 
 
 DISTRICT_STYLES = (
@@ -1854,15 +1902,15 @@ def district_material(name,roughness,metal,*,native):
         ramp.inputs['From Max'].default_value=high
         links.new(socket,ramp.inputs['Value'])
         return ramp.outputs[0]
-    drift=math('MULTIPLY',7.,math('SINE',math('ADD',math('MULTIPLY',x,.19),math('MULTIPLY',y,.068))))
-    cloud=transition(math('ADD',z,drift),2.,36.)
-    depth=transition(distance,12.,105.)
+    drift=math('MULTIPLY',8.,math('SINE',math('ADD',math('MULTIPLY',x,.19),math('MULTIPLY',y,.068))))
+    cloud=transition(math('ADD',z,drift),2.,31.)
+    depth=transition(distance,9.,88.)
     fog=math('SUBTRACT',1.,math('MULTIPLY',math('SUBTRACT',.91,math('MULTIPLY',.87,depth)),
                                math('SUBTRACT',1.,math('MULTIPLY',.98,cloud))))
     haze=nodes.new('ShaderNodeEmission')
     tint_node=nodes.new('ShaderNodeMixRGB')
-    tint_node.inputs[1].default_value=(.073,.136,.188,1.)
-    tint_node.inputs[2].default_value=(.219,.282,.339,1.)
+    tint_node.inputs[1].default_value=(.070,.131,.187,1.)
+    tint_node.inputs[2].default_value=(.196,.267,.334,1.)
     links.new(cloud,tint_node.inputs[0])
     links.new(tint_node.outputs[0],haze.inputs['Color'])
     mix=nodes.new('ShaderNodeMixShader')
@@ -1910,6 +1958,10 @@ def district_midrise(style,mats,rng):
     for p in (-2.9,-.7,1.1):
         concrete.box((p,-2.48,height+.45),(.84,.65,.54),tint('8a8f8a'))
         concrete.box((p,-2.82,height+.46),(.62,.05,.30),tint('54636a'))
+    aerial=(-2.2,1.45,height+.22)
+    concrete.tube([aerial,(aerial[0],aerial[1],height+2.32)],[.031,.025],shade(stone,.72),6)
+    for z in (height+1.60,height+2.03):
+        concrete.tube([(-2.78,1.45,z),(-1.62,1.45,z)],[.016,.016],shade(stone,.83),5)
     if style%2==0:
         concrete.tube([(-2,2,height+.31),(-2,2,height+1.4)],[.58,.58],tint('777a72'),10)
     concrete.box((2.3,-4.405,height-1.10),(2.25,.13,.46),tint('6d786d' if style==2 else '8e7973'))
@@ -1961,7 +2013,7 @@ def district_tower(coll,mats,rng):
 def district_library(coll,mats):
     path=HERE.parents[1]/'We will be okay - Building library.blend'
     slots={
-        'Rainline apartments':[(12,28,-25,.86,-.18),(-23,39,-27,1.15,.09)],
+        'Rainline apartments':[(-23,39,-27,1.15,.09)],
         'West Lantern office':[(-29,45,-31,.67,.19),(28,63,-31,.54,-.18)],
         'Yoyogi clock silhouette':[(-44,71,-31,.38,.23)],
     }
@@ -2029,7 +2081,7 @@ def open_puddle_approach(scene):
 
 
 def build_district(scene):
-    if scene.get('tokyo_rooftop_district')==2:
+    if scene.get('tokyo_rooftop_district')==3:
         return False
     upgrading=bool(scene.get('tokyo_rooftop_district'))
     if upgrading:
@@ -2054,6 +2106,8 @@ def build_district(scene):
     prototypes=[district_midrise(i,mats,rng) for i in range(4)]
     for i,mesh in enumerate(prototypes[3]):
         obj(coll,f'District foreground residential block {i}',mesh,(-13.5,27,-23.7),.20,(1.22,1.16,1.70))
+    for i,mesh in enumerate(prototypes[2]):
+        obj(coll,f'District near office block {i}',mesh,(12,28,-25),-.18,(1.14,1.04,1.33))
     excluded=[(22.5,34.5,12),(-13.5,27,10),(12,28,9),(-29,45,11),
               (-23,39,9),(28,63,8),(-44,71,9)]
     for j,y in enumerate((-16,-3,10,23,37,50,63,76)):
@@ -2088,7 +2142,7 @@ def build_district(scene):
     terrace_tank(collection('Water tank and service ladder'))
     if not upgrading:
         open_puddle_approach(scene)
-    scene['tokyo_rooftop_district']=2
+    scene['tokyo_rooftop_district']=3
     scene.frame_set(1)
     return True
 
@@ -2314,13 +2368,17 @@ def runtime_scene(source):
     return scene,mats
 
 
-def export(directory,paving_height):
+def export(directory,paving_height,paving_roughness):
     source=bpy.context.scene
     sun,rain=bake_canopy(directory)
     scene,mats=runtime_scene(source)
+    paving=mats['ground'].node_tree
+    roughness=paving.nodes.new('ShaderNodeTexImage')
+    paving.links.new(roughness.outputs['Color'],paving.nodes.get('Principled BSDF').inputs['Roughness'])
     (HERE/'3d').mkdir(exist_ok=True)
     for size,suffix in ((1024,''),(4096,'-ultra')):
-        color,normal=bake_atlas(directory,size,(sun,rain),paving_height)
+        color,normal,gloss=bake_atlas(directory,size,(sun,rain),paving_height,paving_roughness)
+        roughness.image=gloss
         for mat in mats.values():
             mat.node_tree.nodes['Colour atlas'].image=color
             mat.node_tree.nodes['Normal atlas'].image=normal
@@ -2355,13 +2413,14 @@ def main():
         grass = thin_grass(bpy.context.scene)
         pavement = wet_pavement(bpy.context.scene)
         finish = finish_wet_paving(bpy.context.scene)
-        paving_height,aged = weathered_floor(bpy.context.scene,directory)
+        paving_height,paving_roughness,aged = weathered_floor(bpy.context.scene,directory)
         district = build_district(bpy.context.scene)
+        lit = polish_storm_light(bpy.context.scene)
         if args.proof:
             gpu()
             still('lowWide',args.proof,960,10)
             return
-        if args.base or native_updated or polished or simple_gate or storm or grass or pavement or finish or aged or district:
+        if args.base or native_updated or polished or simple_gate or storm or grass or pavement or finish or aged or district or lit:
             bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE),compress=True)
         if args.stills:
             gpu()
@@ -2369,7 +2428,7 @@ def main():
             for cam,rain in [('lowWide',0),('highWide',0),('toriiClose',0)]:
                 still(cam,args.stills/(cam+'.png'),1920,32,rain)
         if not args.native_only:
-            export(directory,paving_height)
+            export(directory,paving_height,paving_roughness)
 
 
 if __name__=='__main__':
