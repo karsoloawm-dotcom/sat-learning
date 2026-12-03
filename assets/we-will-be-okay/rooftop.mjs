@@ -23,9 +23,9 @@ const CLOUD_DRIFT = `
 `;
 
 const SHAFTS = [
-  [[1.48,-.29,-6.09],[6.34,24.8,-53],.86,.142],
-  [[2.39,-.25,-6.30],[5.71,24.1,-51],.38,.106],
-  [[.64,-.20,-6.19],[5.35,24.6,-52],.31,.080],
+  [[1.48,-.29,-6.09],[6.34,24.8,-53],2.72,.103],
+  [[2.39,-.25,-6.30],[5.71,24.1,-51],.77,.086],
+  [[.64,-.20,-6.19],[5.35,24.6,-52],.62,.064],
 ];
 
 const STORM_REFLECTION = `
@@ -102,10 +102,12 @@ function shaft(foot, top, radius, gain, weather) {
         float stepM=max(0.,hi-lo)/12., sum=0.;
         for(int i=0;i<12;i++){
           vec3 p=eye+d*(lo+(float(i)+.5)*stepM);
-          sum += (1.-smoothstep(0.,radius,length(p.xz))) *
-                 (1.-smoothstep(.19,1.,p.y/lengthM+.5));
+          float r = length(p.xz)/radius;
+          float core = 1.-smoothstep(.03,.85,r);
+          float halo = .09*(1.-smoothstep(.55,1.,r));
+          sum += (core+halo)*(1.-smoothstep(.24,1.,p.y/lengthM+.5));
         }
-        gl_FragColor=vec4(1.,.84,.56,(1.-exp(-gain*sum*stepM))*(1.-weather));
+        gl_FragColor=vec4(1.,.76,.47,(1.-exp(-gain*sum*stepM))*(1.-weather));
         #include <colorspace_fragment>
       }`,
   });
@@ -164,11 +166,13 @@ function projectMeadow(shader, clock, weather, { bend, sampleCanopy }) {
       .replace('#include <worldpos_vertex>', 'vec4 worldPosition = roofPoint;');
 }
 
-function canopyLighting(mat, atlas, clock, weather, surface) {
+function canopyLighting(mat, atlas, clock, weather, surface, mirror) {
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { roofAtlas: {value: atlas}, clock, weather });
+    if (mirror) Object.assign(shader.uniforms, mirror.uniforms);
     projectMeadow(shader, clock, weather, { bend: surface === 'foliage', sampleCanopy: true });
     shader.fragmentShader = 'uniform sampler2D roofAtlas; uniform float clock,weather; varying vec3 meadow;\n'
+      + (mirror ? 'uniform sampler2D puddleMirror; uniform float mirrorWeight; uniform mat4 mirrorProjection;\n' : '')
       + shader.fragmentShader.replace('#include <opaque_fragment>', `
         vec2 p=vec2(meadow.x,-meadow.z);
         vec2 st=clamp((p+vec2(5.,3.))/13.,.001,.999);
@@ -179,12 +183,38 @@ function canopyLighting(mat, atlas, clock, weather, surface) {
         ${surface === 'ground' ? `
           vec3 key = normalize(mat3(viewMatrix) * vec3(.21,.71,-.67));
           float relief = dot(normal - nonPerturbedNormal, key);
-          outgoingLight = baked * (.84 + .26*relief);
+          outgoingLight = baked * (.82 + .26*relief);
+          ${mirror ? `
+          vec4 projected = mirrorProjection * vec4(meadow.x,.016,meadow.z,1.);
+          vec2 mirrorUV = projected.xy / projected.w;
+          vec2 margin = min(mirrorUV,1.-mirrorUV);
+          float inside = smoothstep(.002,.075,min(margin.x,margin.y));
+          mirrorUV = clamp(mirrorUV,.004,.996);
+          vec2 blur = roughnessFactor*vec2(.034,.047);
+          vec3 reflection = .40*texture2D(puddleMirror,mirrorUV).rgb;
+          reflection += .15*(texture2D(puddleMirror,mirrorUV+vec2(blur.x,0.)).rgb
+            + texture2D(puddleMirror,mirrorUV-vec2(blur.x,0.)).rgb
+            + texture2D(puddleMirror,mirrorUV+vec2(0.,blur.y)).rgb
+            + texture2D(puddleMirror,mirrorUV-vec2(0.,blur.y)).rgb);
+          vec3 eye = normalize(cameraPosition - meadow);
+          float sheen = (.075+.41*pow(1.-clamp(eye.y,0.,1.),2.5))*(1.12-roughnessFactor);
+          outgoingLight = mix(outgoingLight, reflection*vec3(.80,.89,.97), sheen*mirrorWeight*inside);
+          ` : ''}
         ` : surface === 'craft' ? `
           float nearGround = 1.-smoothstep(.04,.68,meadow.y);
           outgoingLight *= 1.-nearGround*clamp(.32-length(baked)*.25,.03,.30);
           outgoingLight += diffuseColor.rgb*(.045+baked*.18);
           outgoingLight = mix(outgoingLight,vec3(.16,.21,.28),1.-exp(-.0032*length(cameraPosition-meadow)));
+          // Stepping stones and footings take the floor's baked light (they read as holes
+          // under realtime rain light alone): a touch lighter than the slabs, with a wet
+          // sheen on top and darker, water-filled edges.
+          float setts = 1.-smoothstep(.07,.16,meadow.y);
+          vec3 up = inverseTransformDirection(normal, viewMatrix);
+          float top = smoothstep(.55,.92,up.y);
+          vec3 eye = normalize(cameraPosition-meadow);
+          float sheen = (.04+.34*pow(1.-clamp(eye.y,0.,1.),3.))*(.55+.45*weather)*top;
+          vec3 stone = baked*mix(.62,1.08,top)*mix(1.45,.74,weather) + sheen*vec3(.42,.50,.58);
+          outgoingLight = mix(outgoingLight,stone,setts);
         ` : `
           float source=max(.04,dot(diffuseColor.rgb,vec3(.22,.66,.12)));
           float lightLevel=dot(baked,vec3(.22,.66,.12));
@@ -195,10 +225,11 @@ function canopyLighting(mat, atlas, clock, weather, surface) {
         `}
         #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'roof-' + surface;
+  mat.customProgramCacheKey = () => `roof-${surface}-${!!mirror}`;
 }
 function districtLighting(material, clock, weather, stormAtlas) {
   const glazing = material.name.startsWith('District glazing');
+  const lamps = material.name.startsWith('District windows');
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { clock, weather });
     if (stormAtlas) shader.uniforms.districtAtlas = { value: stormAtlas };
@@ -210,6 +241,12 @@ function districtLighting(material, clock, weather, stormAtlas) {
       districtPoint = (modelMatrix * districtVertex).xyz;
       #include <project_vertex>`);
     shader.fragmentShader = `varying vec3 districtPoint; uniform float clock, weather;
+      // Mean tone of the slate storm atlas, linear.
+      const vec3 DISTRICT_HAZE = vec3(.10,.155,.20);
+      float districtCloudHeight() {
+        return districtPoint.y + 5.*sin(districtPoint.x*.20 + districtPoint.z*.075 - clock*.076)
+          + 3.*sin(districtPoint.z*.28 + districtPoint.y*.16);
+      }
       ${stormAtlas ? `
       uniform sampler2D districtAtlas;
       vec3 districtCloud(vec3 ray) {
@@ -221,31 +258,70 @@ function districtLighting(material, clock, weather, stormAtlas) {
       + shader.fragmentShader.replace('#include <opaque_fragment>', `
         float cloud = .79 + .21*sin(districtPoint.x*.42 + districtPoint.z*.29 - clock*.21 + sin(districtPoint.z*.15));
         float distanceToRoof = length(cameraPosition - districtPoint);
-        float depth = 1. - exp(-max(0., distanceToRoof - 11.)*(.022 + .008*weather));
-        float shelf = 5.*sin(districtPoint.x*.20 + districtPoint.z*.075 - clock*.076)
-          + 3.*sin(districtPoint.z*.28 + districtPoint.y*.16);
-        float cloudTop = smoothstep(2., 31., districtPoint.y + shelf);
-        float veil = 1. - (1. - .80*depth)*(1. - .98*cloudTop);
-        vec3 lit = outgoingLight*cloud + diffuseColor.rgb*.16;
+        float depth = 1. - exp(-max(0., distanceToRoof - 7.)*(.029 + .012*weather));
+        float cloudTop = smoothstep(-1., 24., districtCloudHeight());
+        // Haze grows with distance (about 20% on the nearest blocks, 70% on the skyline) and
+        // thickens toward the street, but never dissolves a tower: silhouettes stay solid.
+        float far = smoothstep(12., 95., distanceToRoof);
+        float street = smoothstep(-2., -22., districtPoint.y);
+        float veil = clamp(mix(.2, .7, far) + .18*street + .1*cloudTop*far + .05*weather, 0., .82);
+        vec3 wall = inverseTransformDirection(normal, viewMatrix);
+        float facade = 1. - smoothstep(.25, .6, abs(wall.y));
+        vec3 direct = outgoingLight*cloud;
+        ${lamps ? '' : `
+        // Suppress the close rooftop's warm spot spill on distant plaster.
+        direct *= vec3(.71,.88,1.03)/(.96+1.32*dot(direct,vec3(.22,.65,.13)));
+        `}
+        vec3 lit = direct + diffuseColor.rgb*.14;
+        ${lamps ? `
+        // Tungsten-warm, not the cool grade the plaster gets.
+        lit = vec3(1., .66, .36)*(.35 + dot(lit, vec3(.22,.65,.13)));
+        veil *= .55;` : `
+        // A storey grid on every facade: recessed dark panes, a few warm lit rooms.
+        vec2 run = normalize(vec2(wall.z, -wall.x) + vec2(.00001));
+        vec2 bay = vec2(dot(districtPoint.xz, run), districtPoint.y)/vec2(2.7, 3.3);
+        vec2 cell = fract(bay);
+        float resolved = 1. - smoothstep(.12, .45, max(fwidth(bay).x, fwidth(bay).y));
+        float pane = smoothstep(.12,.17,cell.x)*(1.-smoothstep(.83,.88,cell.x))
+                   * smoothstep(.30,.35,cell.y)*(1.-smoothstep(.87,.92,cell.y))*facade*resolved;
+        lit = mix(lit, lit*vec3(.34,.42,.52), pane*${glazing ? '.55' : '.8'});
+        float room = fract(sin(dot(floor(bay) + floor(districtPoint.xz*.08)*vec2(17.,5.), vec2(13.31,71.17)))*914.3);
+        float lamp = pane*step(.984, room)*(1. - .6*far);
+        // In the sunny finale the faces toward the light shaft warm up and the far sides cool.
+        float sunward = dot(wall.xz, normalize(vec2(3., -20.) - districtPoint.xz));
+        lit *= mix(vec3(1.), mix(vec3(.80,.88,1.05), vec3(1.28,1.04,.80), smoothstep(-.3,.6,sunward)), facade*(1. - weather));
+        `}
         vec3 toBreak = (districtPoint - vec3(4.10, 3., -24.4))*vec3(.13, .16, .12);
         float spill = exp(-dot(toBreak, toBreak));
-        lit += vec3(.13, .092, .058)*spill*(1. - weather)*cloud;
+        lit += vec3(.078, .057, .035)*spill*(1. - weather)*cloud;
         vec3 fog = mix(vec3(.107, .167, .208), vec3(.19, .25, .29), cloudTop);
         vec3 lineOfSight = normalize(districtPoint - cameraPosition);
         ${stormAtlas ? `
-        fog = mix(fog,districtCloud(lineOfSight)*mix(.69,.48,weather),smoothstep(.15,1.,cloudTop));
+        fog = mix(fog,DISTRICT_HAZE*mix(.95,.72,weather),smoothstep(.15,1.,cloudTop));
         ${glazing ? `
-        vec3 panelNormal = inverseTransformDirection(normal, viewMatrix);
-        vec3 reflected = districtCloud(reflect(lineOfSight,panelNormal));
-        float reflection = .042 + .15*pow(1. - clamp(abs(dot(panelNormal,lineOfSight)),0.,1.),2.);
+        vec3 reflected = districtCloud(reflect(lineOfSight,wall));
+        float reflection = .02 + .07*pow(1. - clamp(abs(dot(wall,lineOfSight)),0.,1.),2.);
         lit += reflected*reflection*(.42 + .58*cloud);
         float towerRim = exp(-pow((districtPoint.x-17.8)*.39,2.)-pow((districtPoint.y-9.)*.102,2.));
-        lit += vec3(.30,.19,.10)*towerRim*max(0.,-panelNormal.x)*(1. - weather);` : ''}
+        lit += vec3(.30,.19,.10)*towerRim*max(0.,-wall.x)*(1. - weather);` : ''}
         ` : ''}
-        outgoingLight = mix(lit, mix(fog, fog*vec3(.74,.88,1.07),depth), veil);
-        #include <opaque_fragment>`);
+        float value = dot(lit,vec3(.22,.65,.13));
+        lit = mix(lit,value*vec3(.73,.89,1.07),.12+.32*far);
+        outgoingLight = mix(lit, mix(fog, fog*vec3(.74,.88,1.07),far), veil);
+        ${lamps ? '' : 'outgoingLight += vec3(1., .50, .19)*.30*lamp*(1.25 - .7*cell.y)*(1. - .7*veil);'}
+        #include <opaque_fragment>`)
+      .replace('#include <colorspace_fragment>', `
+        #include <colorspace_fragment>
+        ${stormAtlas ? `
+        // Sink the upper facade toward the overall cloud tone after tone mapping, without
+        // sampling the clouds behind it (that read as see-through towers).
+        vec3 backdropColor = DISTRICT_HAZE*mix(.91,.65,weather);
+        float dissolved = .45*smoothstep(8.,31.,districtCloudHeight())*smoothstep(12.,95.,length(cameraPosition-districtPoint));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb,linearToOutputTexel(vec4(backdropColor,1.)).rgb,dissolved);
+        ` : ''}
+      `);
   };
-  material.customProgramCacheKey = () => `rooftop-district-${glazing}-${!!stormAtlas}`;
+  material.customProgramCacheKey = () => `rooftop-district-${glazing}-${lamps}-${!!stormAtlas}`;
 }
 
 function rainCurtain() {
@@ -289,7 +365,7 @@ function rainCurtain() {
   return rain;
 }
 
-function puddleReflection(scene, group, surfaces, rain, variants, clock, weather, ultra) {
+function puddleReflection(scene, group, surfaces, floor, rain, variants, clock, weather, ultra) {
   const target = new THREE.WebGLRenderTarget(ultra ? 768 : 480, ultra ? 432 : 270);
   const camera = new THREE.PerspectiveCamera();
   const up = new THREE.Vector3(), forward = new THREE.Vector3(), surfacePoint = new THREE.Vector3();
@@ -303,6 +379,7 @@ function puddleReflection(scene, group, surfaces, rain, variants, clock, weather
     mirrorWeight: { value: 0 },
   };
   const mirrorSurface = surfaces.find(mesh => mesh.name === 'web_Torii_mirror_puddle') ?? surfaces[0];
+  const receivers = [...surfaces, ...floor];
   const previousBeforeRender = scene.onBeforeRender;
   let lastClock, lastWeather, lastHeight, lastVisibility, reflecting = false;
 
@@ -312,7 +389,7 @@ function puddleReflection(scene, group, surfaces, rain, variants, clock, weather
     if (!group.visible || !eye.isPerspectiveCamera || renderer.xr.isPresenting) return;
     viewProjection.multiplyMatrices(eye.projectionMatrix,eye.matrixWorldInverse);
     frustum.setFromProjectionMatrix(viewProjection,eye.coordinateSystem,eye.reversedDepth);
-    if (surfaces.every(mesh => !mesh.visible || !frustum.intersectsObject(mesh))) return;
+    if (receivers.every(mesh => !mesh.visible || !frustum.intersectsObject(mesh))) return;
     const height = surfacePoint.set(0, .016, 0).applyMatrix4(mirrorSurface.matrixWorld).y;
     camera.position.setFromMatrixPosition(eye.matrixWorld);
     if (camera.position.y <= height) return;
@@ -338,7 +415,7 @@ function puddleReflection(scene, group, surfaces, rain, variants, clock, weather
     const cubeFace = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
     const previousClipping = renderer.clippingPlanes, shadowUpdate = renderer.shadowMap.needsUpdate;
     const autoShadows = renderer.shadowMap.autoUpdate;
-    const hidden = [...surfaces, rain].filter(mesh => mesh.visible);
+    const hidden = [...receivers, rain].filter(mesh => mesh.visible);
     reflecting = true;
     for (const mesh of hidden) mesh.visible = false;
     try {
@@ -429,9 +506,10 @@ function reflectSky(material, skyMap, clock, weather, openingVisible, gate, stor
       vec3 sceneReflection = texture2D(puddleMirror, clamp(wetUV,.001,.999)).rgb;
       reflected = mix(reflected,sceneReflection,mirrorWeight*inside*mix(.95,.73,openingVisible));
       ` : ''}
-      reflected *= mix(vec3(.73,.81,.86),vec3(.53,.63,.69),weather);
+      // About half a stop under the paving's sky so the puddles don't lead the eye.
+      reflected *= .71*mix(vec3(.86,.91,.96),vec3(.64,.75,.82),weather);
       outgoingLight = mix(vec3(.020,.028,.033) + outgoingLight*.40, reflected,
-        .26 + .56*pow(1.-max(0.,eye.y),1.8));
+        .40 + .48*pow(1.-max(0.,eye.y),1.8));
       #include <opaque_fragment>`);
   };
   material.customProgramCacheKey = () => `roof-water-${!!gate}-${!!stormAtlas}-${!!mirror}`;
@@ -448,8 +526,8 @@ function reflectSky(material, skyMap, clock, weather, openingVisible, gate, stor
  * floorMaterial and puddleMaterial are the live surface materials (or null).
  * vegetationMaterials is an array of live foliage materials with wind support.
  * sky is the complete backdrop group. hole is the painted opening and rim
- * inside sky. Hide either via .visible; supply an overcast background behind
- * the dome if hiding just hole. beams is an array of light-shaft meshes and rain
+ * inside sky. Hide either via .visible; with just hole hidden, update() closes the
+ * storm cover behind it. beams is an array of light-shaft meshes and rain
  * is the built-in streaks object. Far-away light patches follow update(t, rain).
  * Material and object handles are owned by this set and released by dispose().
  */
@@ -461,7 +539,7 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
   const presets = Object.fromEntries(['lowWide', 'highWide', 'flowers', 'toriiClose'].map(name => [name, group.getObjectByName('preset_' + name)]));
   const geometries = new Set(), materials = new Set(), textures = new Set(), instances = [];
   const foliage = [];
-  const cloudMeshes = [], backdrop = [], aperture = [], puddles = [];
+  const cloudMeshes = [], backdrop = [], aperture = [], puddles = [], groundMeshes = [];
   const craft = new Set(), district = new Set();
   let sky, cloudCover, cloudRim, cloudBanks, water, ground;
   const anisotropy = Math.min(8, renderer?.capabilities.getMaxAnisotropy() ?? 1);
@@ -516,8 +594,16 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
         mat.depthWrite = false;
         mesh.renderOrder = 1;
       }
-      if (mat.name === 'Tank steel') mat.emissive.setRGB(.019,.025,.028);
-      if (mat.name === 'Canopy lightmap') ground = mat;
+      if (mat.name.startsWith('Tank steel')) mat.emissive.setRGB(.019,.025,.028);
+      if (mat.name.startsWith('Storm-aged tank paint') && mat.map) {
+        mat.emissiveMap = mat.map;
+        mat.emissive.setRGB(.11,.13,.14);
+        mat.emissiveIntensity = .42;
+      }
+      if (mat.name === 'Canopy lightmap') {
+        ground = mat;
+        groundMeshes.push(mesh);
+      }
       if (mat.name === 'Botanical pigment' || mat.name === 'Flower bank') foliage.push(mesh);
       if (mat.name.startsWith('Torii ') || mat.name.startsWith('Shrine ')) craft.add(mat);
       if (mat.name.startsWith('District ')) {
@@ -526,19 +612,46 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
       }
     }
   });
+  const clock = { value: 0 }, weather = { value: 0 };
   const skyNode = new THREE.Group(), hole = new THREE.Group();
   skyNode.name = 'Rooftop sky';
   hole.name = 'Cloud opening paint and rim';
   skyNode.add(hole);
   group.add(skyNode);
+  // Closed storm cover drawn first, shown whenever hole is hidden, so callers never see
+  // the empty background through the opening.
+  const overcast = cloudCover?.map ? new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), new THREE.ShaderMaterial({
+    uniforms: { atlas: { value: cloudCover.map }, clock, weather },
+    vertexShader: `varying vec3 overcastPoint;
+      void main() {
+        overcastPoint = (modelMatrix * vec4(position, 1.)).xyz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(overcastPoint, 1.);
+      }`,
+    fragmentShader: `uniform sampler2D atlas; uniform float clock, weather; varying vec3 overcastPoint;
+      void main() {
+        vec3 ray = normalize(overcastPoint - cameraPosition);
+        float az = atan(ray.x,-ray.z) - .01005*sin(clock*.39);
+        float el = asin(clamp(ray.y,-1.,1.)) + .0048*sin(clock*.30);
+        gl_FragColor = vec4(texture2D(atlas,vec2(.5+az/6.2831853,.5-el/3.14159265)).rgb*mix(.91,.65,weather),1.);
+        #include <colorspace_fragment>
+      }`,
+    side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false, toneMapped: false,
+  })) : null;
+  if (overcast) {
+    overcast.name = 'Closed storm cover';
+    overcast.renderOrder = -1000;
+    overcast.frustumCulled = false;
+    overcast.visible = false;
+    skyNode.add(overcast);
+    geometries.add(overcast.geometry);
+    materials.add(overcast.material);
+  }
   for (const mesh of backdrop) skyNode.attach(mesh);
   for (const mesh of aperture) hole.attach(mesh);
   const vegetationMaterials = [...new Set(foliage.map(mesh => mesh.material))];
-  const clock = { value: 0 }, weather = { value: 0 };
   for (const material of district) districtLighting(material, clock, weather, cloudCover?.map);
   if (sky) animateSky(sky, clock);
   if (ground?.map) {
-    canopyLighting(ground, ground.map, clock, weather, 'ground');
     for (const mat of vegetationMaterials) {
       canopyLighting(mat, ground.map, clock, weather, 'foliage');
     }
@@ -562,7 +675,8 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
   const beamMeshes = beams.map(({ mesh }) => mesh);
   const openingVisible = { value: 1 };
   const mirror = water && sky?.map && scene.isScene
-    ? puddleReflection(scene, group, puddles, rain, [skyNode,hole,...beamMeshes], clock, weather, ultra) : null;
+    ? puddleReflection(scene, group, puddles, groundMeshes, rain, [skyNode,hole,...beamMeshes], clock, weather, ultra) : null;
+  if (ground?.map) canopyLighting(ground, ground.map, clock, weather, 'ground', mirror);
   if (water && sky?.map) {
     reflectSky(water,sky.map,clock,weather,openingVisible,anchor?.matrixWorld.clone().invert(),cloudCover?.map,mirror);
   }
@@ -589,9 +703,9 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
     [[.2,7.1,-16],[.52,.25,-5.05],260,7],
     [[3.05,4.85,-14.3],[3.63,1.10,-7.26],305,11],
     [[-.14,1.88,-4.14],[1.15,1.32,-6.55],10,46],
-    [[3.16,5.95,-10.6],[1.46,.15,-6.02],295,27],
+    [[3.16,5.95,-10.6],[1.46,.15,-6.02],640,40],
   ].map(([pos, aim, power, angle]) => {
-    const lamp = new THREE.SpotLight('#ffdcaa',power,0,THREE.MathUtils.degToRad(angle)/2,.7);
+    const lamp = new THREE.SpotLight('#ffe2b0',power,0,THREE.MathUtils.degToRad(angle)/2,.78);
     lamp.position.fromArray(pos);
     lamp.target.position.fromArray(aim);
     group.add(lamp,lamp.target);
@@ -611,6 +725,7 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
     clock.value = rain.material.uniforms.time.value = t;
     weather.value = amount;
     openingVisible.value = Number(skyNode.visible && hole.visible);
+    if (overcast) overcast.visible = !hole.visible;
     // The opening leaves the remainder of the roof in a light passing shower.
     rain.material.uniforms.amount.value = .32+.68*amount;
     sky?.color.copy(CLEAR).lerp(OVERCAST, amount * .79).multiplyScalar(.69);
@@ -628,8 +743,8 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
     }
     beams.forEach((beam,index) => beam.update(t,index));
     for (const {lamp,power} of patches) lamp.intensity = power*(1-amount);
-    sun.intensity = THREE.MathUtils.lerp(.34,.19,amount);
-    fill.intensity = THREE.MathUtils.lerp(.42,.49,amount);
+    sun.intensity = THREE.MathUtils.lerp(.24,.17,amount);
+    fill.intensity = THREE.MathUtils.lerp(.34,.46,amount);
   }
   update();
   return {

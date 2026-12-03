@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.module.min.mjs';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.mjs';
-import { CAR_PITCH, TABATA_PASSENGER_Y, TABATA_WINDOW_STATIONS, createCommuterCars } from './commuter-train.mjs';
+import { CAR_PITCH, TABATA_PASSENGER_Y, TABATA_WINDOW_STATIONS } from './commuter-train.mjs';
 
 // Extra pieces for the re-edit's 3D shots, layered on the Blender sets by tokyo.mjs:
 //   carriage (0:40)  the last carriage at Tabata, seen from behind the wet fence across the tracks
@@ -24,7 +24,7 @@ function canvas(width, height) {
 }
 
 // The chain-link fence right in front of the lens: soft wires with beads of water caught at the crossings.
-function drawFence(pen, time) {
+function drawFence(pen, time, cabinLight) {
   pen.save();
   pen.strokeStyle = 'rgba(28,38,48,.55)';
   pen.lineWidth = 3.2;
@@ -38,6 +38,17 @@ function drawFence(pen, time) {
     pen.lineTo(k + H, 0);
   }
   pen.stroke();
+  if (cabinLight) {
+    const [left, right] = cabinLight;
+    const glow = pen.createLinearGradient(left, 0, right, 0);
+    glow.addColorStop(0, 'rgba(191,222,245,0)');
+    glow.addColorStop(.28, 'rgba(191,222,245,.19)');
+    glow.addColorStop(.72, 'rgba(191,222,245,.20)');
+    glow.addColorStop(1, 'rgba(191,222,245,0)');
+    pen.strokeStyle = glow;
+    pen.lineWidth = 2.6;
+    pen.stroke();
+  }
   pen.filter = 'none';
   for (let i = 0; i < 26; i++) {
     const a = (i * 137) % 23, b = (i * 59) % 12;
@@ -191,7 +202,7 @@ function rulerTrain() {
   const trackParts = [
     new THREE.BoxGeometry(390, .10, .075).translate(0, .18, -.65),
     new THREE.BoxGeometry(390, .10, .075).translate(0, .18, .65),
-    new THREE.BoxGeometry(390, .04, .04).translate(0, 5.50, 0),
+    new THREE.BoxGeometry(390, .04, .04).translate(0, 5.30, 0),
   ];
   for (let s = -192; s <= 192; s += 16) {
     trackParts.push(new THREE.BoxGeometry(.14, 6.05, .14).translate(s, 3.03, -2.1));
@@ -208,14 +219,19 @@ function rulerTrain() {
     bridge.rotation.y = turn;
     group.add(bridge);
   }
-  const cars = createCommuterCars(5);
-  for (const car of cars) {
-    car.rotation.y = turn - Math.PI / 2;
-    group.add(car);
-  }
+  const cars = [];
   return {
     group,
     cars,
+    setCars(stock) {
+      cars.forEach(car => car.removeFromParent());
+      cars.splice(0, cars.length, ...stock);
+      for (const car of cars) {
+        car.rotation.y = turn - Math.PI / 2;
+        car.traverse(mesh => { mesh.castShadow = false; });
+        group.add(car);
+      }
+    },
     // front: distance of the train's nose along the route; cars under an overpass or beyond it are hidden.
     place(front) {
       cars.forEach((car, i) => {
@@ -349,7 +365,11 @@ export function createScenes({ renderer, scene, camera }) {
           drawPassenger(pen, x, y, Math.abs(y1 - y) * 1.9, 1);
           pen.restore();
         }
-        drawFence(pen, frame.time);
+        const [first] = project(V(-9.28, 33.9 + offset, 2.2));
+        const [last] = project(V(-9.28, -3.9 + offset, 2.2));
+        const leftFence = Math.max(-80, Math.min(first, last));
+        const rightFence = Math.min(W + 80, Math.max(first, last));
+        drawFence(pen, frame.time, rightFence > leftFence + 20 ? [leftFence, rightFence] : null);
       },
     },
     vending: {
@@ -383,7 +403,11 @@ export function createScenes({ renderer, scene, camera }) {
     hide() {
       group.visible = false;
     },
+    setTrainCars(cars) {
+      ruler.setCars(cars);
+    },
     dispose() {
+      ruler.setCars([]);
       mirror.dispose();
       patchTexture.dispose();
       machine.userData.dispose();

@@ -3,7 +3,7 @@ import { GLTFLoader } from './vendor/GLTFLoader.mjs';
 import { addRooftop } from './rooftop.mjs';
 import { createStorm } from './storm.mjs';
 import { createScenes } from './scenes.mjs';
-import { CAR_PITCH, TABATA_FRONT_Y, TABATA_TRACK_X, createCommuterCars } from './commuter-train.mjs';
+import { CAR_PITCH, TABATA_FRONT_Y, TABATA_TRACK_X, createCommuterCars, loadCommuterStock } from './commuter-train.mjs';
 
 const FOV = 43;
 const W = 1280;
@@ -282,7 +282,21 @@ export function createTokyoRenderer(redraw) {
   const loader = new GLTFLoader();
   const models = new Map();
   const rooftopModels = new Map();
-  let current, previousShot, disposed = false, failed = false, ultra = false;
+  let current, previousShot, commuterStock, disposed = false, failed = false, ultra = false;
+  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const trainReady = loadCommuterStock(loader, anisotropy, sky[0].image).then(stock => {
+    if (disposed) {
+      releaseScene(stock);
+      return null;
+    }
+    commuterStock = stock;
+    scenes.setTrainCars(createCommuterCars(5, stock));
+    redraw();
+    return stock;
+  }).catch(error => {
+    if (!disposed) console.warn('Could not load commuter stock', error);
+    return null;
+  });
   renderer.domElement.addEventListener('webglcontextlost', () => { failed = true; redraw(); });
   renderer.domElement.addEventListener('webglcontextrestored', () => { failed = false; redraw(); });
 
@@ -293,7 +307,9 @@ export function createTokyoRenderer(redraw) {
       models.set(key, model);
       model.ready = splitModel(key + '.glb').then(data => data
         ? loader.parseAsync(data, ROOT.href)
-        : loader.loadAsync(new URL(key + '.glb', ROOT).href)).then(({ scene: root }) => {
+        : loader.loadAsync(new URL(key + '.glb', ROOT).href)).then(async ({ scene: root }) => {
+        const train = root.getObjectByName('Train');
+        const stock = train ? await trainReady : null;
         if (disposed) {
           releaseScene(root);
           return;
@@ -303,15 +319,16 @@ export function createTokyoRenderer(redraw) {
           if (!obj.isMesh) return;
           obj.castShadow = !obj.name.startsWith('Floor') && !obj.material.name.startsWith('water');
           obj.receiveShadow = true;
-          if (obj.material.map) obj.material.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+          if (obj.material.map) obj.material.map.anisotropy = anisotropy;
         });
-        model.train = root.getObjectByName('Train');
-        if (model.train) {
+        model.train = train;
+        if (train && stock) {
           // Keep the motion pivot from either GLB. The original meshes share the location atlas.
-          for (const child of model.train.children) child.visible = false;
-          createCommuterCars(2).forEach((car, i) => {
+          for (const child of train.children) child.visible = false;
+          model.commuterCars = createCommuterCars(2, stock);
+          model.commuterCars.forEach((car, i) => {
             car.position.copy(V(TABATA_TRACK_X, TABATA_FRONT_Y - i*CAR_PITCH, 0));
-            model.train.add(car);
+            train.add(car);
           });
         }
         model.water = reflectWater(root);
@@ -385,6 +402,7 @@ export function createTokyoRenderer(redraw) {
   return {
     prepare() {
       return Promise.all([
+        trainReady,
         loadOvergrownRooftop(ultra).ready,
         ...['rooftop', 'tabata', 'tokyo'].map(set => load(set, ultra).ready),
       ]);
@@ -469,11 +487,15 @@ export function createTokyoRenderer(redraw) {
     },
     dispose() {
       disposed = true;
-      for (const { root } of models.values()) if (root) releaseScene(root);
+      for (const { root, commuterCars } of models.values()) {
+        commuterCars?.forEach(car => car.removeFromParent());
+        if (root) releaseScene(root);
+      }
       for (const { roof } of rooftopModels.values()) roof?.dispose();
       releaseScene(actor);
       storm.dispose();
       scenes.dispose();
+      if (commuterStock) releaseScene(commuterStock);
       sky.forEach(texture => texture.dispose());
       renderer.dispose();
       renderer.forceContextLoss();
