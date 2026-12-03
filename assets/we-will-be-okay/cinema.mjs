@@ -72,7 +72,7 @@ void main() {
   float peak = max(max(c.r, c.g), c.b);
   if (peak > .85) c *= (.85 + .15 * (1. - exp((.85 - peak) / .15))) / peak;
 
-  c *= mix(.74, 1., smoothstep(.98, .3, length(dir * vec2(1.06, .84))));
+  c *= mix(.74, 1., 1. - smoothstep(.3, .98, length(dir * vec2(1.06, .84))));
 
   // Grain in film units, so 1080p and 4K look the same; strongest in the mids.
   vec2 cell = floor(uv * vec2(1600., 900.)) + floor(clock * 24.) * vec2(37.1, 17.3);
