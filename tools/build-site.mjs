@@ -88,6 +88,7 @@ const files = [
   'assets/we-will-be-okay/3d/overgrown-rooftop.glb',
   'assets/we-will-be-okay/3d/overgrown-rooftop-ultra.glb',
   'assets/we-will-be-okay/3d/tabata.glb',
+  'assets/we-will-be-okay/3d/commuter-train.glb',
   'assets/we-will-be-okay/3d/tabata-ultra.glb',
   'assets/we-will-be-okay/3d/tokyo.glb',
   'assets/we-will-be-okay/3d/tokyo-ultra.glb',

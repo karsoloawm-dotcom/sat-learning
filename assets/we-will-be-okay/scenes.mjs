@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.module.min.mjs';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.mjs';
-import { CAR_PITCH, TABATA_PASSENGER_Y, TABATA_WINDOW_STATIONS, createCommuterCars } from './commuter-train.mjs';
+import { CAR_PITCH, TABATA_PASSENGER_Y, TABATA_WINDOW_STATIONS } from './commuter-train.mjs';
 
 // Extra pieces for the re-edit's 3D shots, layered on the Blender sets by tokyo.mjs:
 //   carriage (0:40)  the last carriage at Tabata, seen from behind the wet fence across the tracks
@@ -191,7 +191,7 @@ function rulerTrain() {
   const trackParts = [
     new THREE.BoxGeometry(390, .10, .075).translate(0, .18, -.65),
     new THREE.BoxGeometry(390, .10, .075).translate(0, .18, .65),
-    new THREE.BoxGeometry(390, .04, .04).translate(0, 5.50, 0),
+    new THREE.BoxGeometry(390, .04, .04).translate(0, 5.30, 0),
   ];
   for (let s = -192; s <= 192; s += 16) {
     trackParts.push(new THREE.BoxGeometry(.14, 6.05, .14).translate(s, 3.03, -2.1));
@@ -208,14 +208,19 @@ function rulerTrain() {
     bridge.rotation.y = turn;
     group.add(bridge);
   }
-  const cars = createCommuterCars(5);
-  for (const car of cars) {
-    car.rotation.y = turn - Math.PI / 2;
-    group.add(car);
-  }
+  const cars = [];
   return {
     group,
     cars,
+    setCars(stock) {
+      cars.forEach(car => car.removeFromParent());
+      cars.splice(0, cars.length, ...stock);
+      for (const car of cars) {
+        car.rotation.y = turn - Math.PI / 2;
+        car.traverse(mesh => { mesh.castShadow = false; });
+        group.add(car);
+      }
+    },
     // front: distance of the train's nose along the route; cars under an overpass or beyond it are hidden.
     place(front) {
       cars.forEach((car, i) => {
@@ -383,7 +388,11 @@ export function createScenes({ renderer, scene, camera }) {
     hide() {
       group.visible = false;
     },
+    setTrainCars(cars) {
+      ruler.setCars(cars);
+    },
     dispose() {
+      ruler.setCars([]);
       mirror.dispose();
       patchTexture.dispose();
       machine.userData.dispose();
