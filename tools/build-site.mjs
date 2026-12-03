@@ -70,6 +70,7 @@ const files = [
   'assets/we-will-be-okay/we-will-be-okay.mjs',
   'assets/we-will-be-okay/player.css',
   'assets/we-will-be-okay/film.mjs',
+  'assets/we-will-be-okay/cinema.mjs',
   'assets/we-will-be-okay/grade.mjs',
   'assets/we-will-be-okay/district-grade.mjs',
   'assets/we-will-be-okay/tokyo.mjs',

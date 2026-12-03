@@ -1,5 +1,6 @@
 import { drawCity } from "./city.mjs";
 import { drawFlight } from "./flight.mjs";
+import { createCinema } from "./cinema.mjs";
 import { createGrade } from "./grade.mjs";
 import { clamp, drawCanopy, drawCharm, drawGlass, drawShelter, drawSignal, drawSky, smooth } from "./graphics.mjs";
 
@@ -288,11 +289,12 @@ export function createFilm(canvas, { use3D = true } = {}) {
   const texture = paper();
   const grain = ctx.createPattern(texture, "repeat");
   const grade = createGrade(ctx);
+  const cinema = createCinema();
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const poster = getOpeningStill();
   let lastTime = 0;
   let locations, disposed = false, ultra = false;
-  let usedOpeningFallback = false, firstLiveFrame;
+  let usedOpeningFallback = false, firstLiveFrame, drew3D = false;
   let posterMissing = false, firstPosterFrame;
   const locationsReady = use3D ? import("./tokyo.mjs").then(({ createTokyoRenderer }) => {
     if (disposed) return;
@@ -358,8 +360,9 @@ export function createFilm(canvas, { use3D = true } = {}) {
     const live = draw3D(pen, frame);
     if (frame.mode === OPENING_LOCATION) {
       drawOpeningFallback(pen, frame, live);
-      return true;
+      return drew3D = true;
     }
+    drew3D ||= live;
     return live;
   }
 
@@ -373,9 +376,14 @@ export function createFilm(canvas, { use3D = true } = {}) {
     ctx.save();
     try {
       ctx.setTransform(canvas.width / WIDTH, 0, 0, canvas.height / HEIGHT, 0, 0);
+      drew3D = false;
       drawShot(ctx, index, time, motion.matches, drawLocation);
+      // The print follows the 3D locations, crossfading with them through a transition.
+      let print = +drew3D;
       if (index > 0 && transition && progress < 1) {
+        drew3D = false;
         drawShot(previousCtx, index - 1, time, motion.matches, drawLocation);
+        print += (drew3D - print) * (1 - smooth(0, 1, progress));
         blend(ctx, previous, transition, smooth(0, 1, progress), motion.matches);
       }
       grade.draw(time);
@@ -383,6 +391,7 @@ export function createFilm(canvas, { use3D = true } = {}) {
       ctx.fillStyle = grain;
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
       ctx.globalAlpha = 1;
+      cinema.draw(ctx, print, time, WIDTH, HEIGHT);
       if (time > 333.2) {
         ctx.fillStyle = `rgba(3,7,15,${smooth(333.2, END, time)})`;
         ctx.fillRect(0, 0, WIDTH, HEIGHT);
@@ -434,6 +443,7 @@ export function createFilm(canvas, { use3D = true } = {}) {
       disposed = true;
       locations?.dispose();
       grade.dispose();
+      cinema.dispose();
       previous.width = previous.height = texture.width = texture.height = 0;
       canvas.width = canvas.height = 0;
     },
