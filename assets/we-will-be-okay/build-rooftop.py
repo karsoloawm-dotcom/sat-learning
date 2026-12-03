@@ -1075,58 +1075,40 @@ def stone_block(mesh, center, width, depth, height, color, rng):
 
 
 def torii_wood(mesh):
-    # Inward-leaning cedar posts, with toe rings darkened by decades of splashback.
-    bands = ((.12,.150),(.30,.145),(.64,.138),(1.05,.132),(1.42,.126),(1.74,.120),(1.97,.113))
+    """Four plain cedar poles, set straight into the old stone shoes."""
+    bands=((.13,.072),(.36,.070),(1.02,.066),(1.86,.061))
+    sides=14
     for side in (-1,1):
         mesh.tile=int(side==1)
-        n=24
-        rings = [[(side*(.80-.057*z)+r*m.cos(i*TAU/n),r*m.sin(i*TAU/n),z)
-                  for i in range(n)] for z,r in bands]
-        for j in range(len(rings)-1):
-            low,high=((bands[k][0]-.12)/1.85 for k in (j,j+1))
-            for i in range(n):
-                k=(i+1)%n
-                u,v=i/n,(i+1)/n
-                mesh.face((rings[j][i],rings[j][k],rings[j+1][k],rings[j+1][i]),(255,255,255),
-                          uv=[(u,low),(v,low),(v,high),(u,high)])
-        for foot in (.155,.245):
-            mesh.tube([(side*(.80-.057*foot),0,foot-.016),(side*(.80-.057*foot),0,foot+.016)],
-                      [.151,.151],tint('858777'),n)
-    mesh.tile=3
-    mesh.box((0,0,1.48),(2.04,.105,.128),(243,237,222))
-    mesh.box((0,-.008,1.48),(2.10,.121,.036),tint('b9b19b'))
-    for x in (-.90,.90):
-        mesh.box((x,-.065,1.43),(.043,.051,.078),tint('77402a'),angle=.15)
-    mesh.box((0,-.025,1.697),(.183,.126,.330),tint('843b2a'))
-    mesh.box((0,-.095,1.706),(.125,.023,.247),tint('4d3423'))
-    mesh.box((0,-.109,1.71),(.087,.003,.203),tint('664a2b'))
+        rings=[[(side*.76+r*m.cos(i*TAU/sides),r*m.sin(i*TAU/sides),height)
+                for i in range(sides)] for height,r in bands]
+        for row in range(len(rings)-1):
+            lo,hi=((bands[k][0]-.13)/1.73 for k in (row,row+1))
+            for i in range(sides):
+                k=(i+1)%sides
+                u,v=i/sides,(i+1)/sides
+                mesh.face((rings[row][i],rings[row][k],rings[row+1][k],rings[row+1][i]),
+                          (255,229,193),uv=[(u,lo),(v,lo),(v,hi),(u,hi)])
+    # The cylindrical lintel and tie beam have no plaque, joinery blocks or cap.
+    mesh.tile=2
+    mesh.tube([(-.93,0,1.86),(.93,0,1.86)],[.061,.058],(255,227,188),14)
+    mesh.tube([(-.79,0,1.25),(.79,0,1.25)],[.042,.041],(248,222,187),12)
 
 
-def curved_lintel(mesh, length, width, bottom, depth, color, cap=False, painted=False):
-    # A shallow saddle at the middle turns up into a swept cap at each end.
-    rings=[]
-    for j in range(25):
-        u=j/12-1.
-        lift=.19*abs(u)**3.1
-        rear=width*(1-.12*abs(u))
-        rings.append([(u*length,y,z+bottom+lift) for y,z in
-                      ((-rear,0),(rear,0),(rear,depth*.72),(rear*.82,depth),
-                       (-rear*.82,depth),(-rear,depth*.72))])
-    for j in range(24):
-        for i in range(6):
-            k=(i+1)%6
-            c=shade(color,(.69,.93,.75,1.11,.98,.87)[i] * (1. if j%3 else .94))
-            uv=[(j/24,.04),(j/24,.94),((j+1)/24,.94),((j+1)/24,.04)] if painted else None
-            mesh.face((rings[j][i],rings[j][k],rings[j+1][k],rings[j+1][i]),c,uv=uv)
-    for end in (rings[0][::-1],rings[-1]):
-        for j in range(1,5):
-            mesh.face((end[0],end[j],end[j+1]),shade(color,.72))
-    if cap:
-        # Thin seams over the swept top suggest overlapping copper cover plates.
-        for j in (3,6,9,12,15,18,21):
-            a,b = V(rings[j][3]),V(rings[j][4])
-            delta = V((.006,0,.003))
-            mesh.face((a,b,b+delta,a+delta),shade(color,1.37))
+def simplify_torii(scene):
+    gate=scene.objects.get('Torii swept lintel and posts')
+    if gate is None:
+        return False
+    coll=gate.users_collection[0]
+    simple=Mesh()
+    torii_wood(simple)
+    gate.data=simple.data('Four cedar poles',gate.active_material)
+    gate.name='Plain cedar torii'
+    bpy.data.objects.remove(scene.objects['Torii copper rain cap'],do_unlink=True)
+    old_moss=scene.objects['Torii moss at drip edges and footings']
+    bpy.data.objects.remove(old_moss,do_unlink=True)
+    gate_moss(coll,random.Random(1743))
+    return True
 
 
 def shrine_and_approach(coll, stone, wood, dark, rng):
@@ -1216,23 +1198,14 @@ def gate_moss(coll, rng):
         for i in range(8):
             mesh.face((heart,rim[i],rim[(i+1)%8]),color,colors=[color,shade(color,.73),shade(color,.84)])
 
-    # Moss favours the near drip edge of the kasagi and the sheltered stone collars.
-    def cap_height(x,y):
-        a=min(1.,abs(x)/1.23)
-        edge=.178*(1-.12*a)
-        bevel=smooth((abs(y)/edge-.82)/.18)
-        return 2.066+.19*a**3.1-.019*bevel
-
-    for x,y in ((-.95,-.108),(-.54,-.134),(-.41,-.114),(.29,.10),(.82,-.113)):
-        for _ in range(25):
-            patch((x+rng.uniform(-.105,.105),y+rng.uniform(-.020,.023)),.022,.017,cap_height)
+    # Moss is limited to the sheltered stone shoes.
     for site in (-.79,.79):
         for _ in range(45):
             x=site+rng.uniform(-.167,.159)
             y=rng.uniform(-.156,-.114)
             patch((x,y),.024,.019,lambda _x,_y:.166)
-    obj(coll,'Torii moss at drip edges and footings',mesh.data('Torii moss',weathered_craft('Torii moss',.94,41.)),
-        TORII_CENTER,TORII_ANGLE)
+    material=bpy.data.materials.get('Torii moss') or weathered_craft('Torii moss',.94,41.)
+    obj(coll,'Torii footing moss',mesh.data('Torii moss',material),TORII_CENTER,TORII_ANGLE)
 
 
 def worn_parapet(coll, stone, rng):
@@ -1297,14 +1270,9 @@ def polish_opening(scene, directory):
     cap=weathered_craft('Torii copper rain cap',.74,42.,.063)
     cap.node_tree.nodes.get('Principled BSDF').inputs['Specular IOR Level'].default_value=.22
     wood=weathered_craft('Shrine cedar',.63,30.,.17)
-    posts=Mesh(1)
+    posts=Mesh()
     torii_wood(posts)
-    posts.tile=2
-    curved_lintel(posts,1.16,.144,1.87,.15,(255,248,233),painted=True)
-    copper=Mesh(1)
-    curved_lintel(copper,1.23,.178,1.997,.069,tint('39392f'),True)
-    obj(coll,'Torii swept lintel and posts',posts.data('Torii vermilion joinery',red),TORII_CENTER,TORII_ANGLE)
-    obj(coll,'Torii copper rain cap',copper.data('Torii swept rain cap',cap),TORII_CENTER,TORII_ANGLE)
+    obj(coll,'Plain cedar torii',posts.data('Four cedar poles',red),TORII_CENTER,TORII_ANGLE)
     obj(coll,'ToriiReflection',None,TORII_CENTER,TORII_ANGLE)
     shrine_and_approach(coll,stone,wood,cap,rng)
     gate_greenery(coll,rng)
@@ -1479,7 +1447,7 @@ def bake_canopy(directory):
     data.type='ORTHO'
     data.ortho_scale=CANOPY_SIZE
     scene.camera=cam
-    exclude=[o for o in scene.objects if o.name.startswith(('Sun shaft','Storm ')) or
+    exclude=[o for o in scene.objects if o.name.startswith(('Sun shaft','Storm ','District ')) or
              o.name in {'Suspended moisture','Rain streaks','Painted sky','Southern sky'}]
     for o in exclude:
         o.hide_render=True
@@ -1501,6 +1469,25 @@ def bake_canopy(directory):
     scene['Rain']=0.
     scene.frame_set(1)
     return bakes
+
+
+def replace_grass_mesh(grass, blades, colors):
+    original=grass.data
+    idx=np.arange(len(blades))*10
+    faces=[]
+    for j in (0,2,4):
+        faces.extend((idx[:,None]+[j,j+1,j+3,j+2]).tolist())
+    faces.extend((idx[:,None]+[6,7,8]).tolist())
+    mesh=bpy.data.meshes.new('Short tufted rooftop grass')
+    mesh.from_pydata(blades.reshape(-1,3).tolist(),[],faces)
+    for material in original.materials:
+        mesh.materials.append(material)
+    attr=mesh.color_attributes.new(name='tint',type='BYTE_COLOR',domain='POINT')
+    rgba=np.ones((len(blades)*10,4),np.float32)
+    rgba[:,:3]=colors.reshape(-1,3)
+    attr.data.foreach_set('color',rgba.ravel())
+    grass.data=mesh
+    bpy.data.meshes.remove(original)
 
 
 def thin_grass(scene):
@@ -1527,23 +1514,325 @@ def thin_grass(scene):
     origin=blades[:,:1,:2].copy()
     blades[:,:,0:2]=origin+(blades[:,:,0:2]-origin)*np.sqrt(scale[:,None,None])
 
-    idx=np.arange(len(blades))*10
-    faces=[]
-    for j in (0,2,4):
-        faces.extend((idx[:,None]+[j,j+1,j+3,j+2]).tolist())
-    faces.extend((idx[:,None]+[6,7,8]).tolist())
-    mesh=bpy.data.meshes.new('Short tufted rooftop grass')
-    mesh.from_pydata(blades.reshape(-1,3).tolist(),[],faces)
-    for material in original.materials:
-        mesh.materials.append(material)
-    tint_attr=mesh.color_attributes.new(name='tint',type='BYTE_COLOR',domain='POINT')
-    rgba=np.ones((len(blades)*10,4),np.float32)
-    rgba[:,:3]=colors.reshape(-1,3)
-    tint_attr.data.foreach_set('color',rgba.ravel())
-    grass.data=mesh
-    bpy.data.meshes.remove(original)
+    replace_grass_mesh(grass,blades,colors)
     scene['short_rooftop_grass']=True
     print(f'Kept {len(blades):,} grass blades, capped at 0.43 m',flush=True)
+    return True
+
+
+def edge_planting(scene):
+    edges=[vertices(scene.objects[f'Curb {side}'].data).reshape(-1,4,3)[:,1,:2]
+           for side in ('left','right','stair')]
+    rng=np.random.default_rng(402)
+
+    def edge_distance(points):
+        distance=np.full(len(points),np.inf)
+        for edge in edges:
+            for a,b in zip(edge[:-1],edge[1:]):
+                direction=b-a
+                length=direction@direction
+                if length<1e-6:
+                    continue
+                offset=points-a
+                along=np.clip((offset@direction)/length,0.,1.)
+                np.minimum(distance,np.linalg.norm(offset-along[:,None]*direction,axis=1),out=distance)
+        return distance
+
+    grass=scene.objects['Grass']
+    blades=vertices(grass.data).reshape(-1,10,3)
+    colors=pigment(grass.data).reshape(-1,10,3)
+    positions=blades[:,0,:2]
+    margin=.53+.14*np.sin(3.*positions[:,0]+1.7*positions[:,1])
+    distance=edge_distance(positions)
+    keep=(distance<margin)&(rng.random(len(blades))<.52)
+    replace_grass_mesh(grass,blades[keep],colors[keep])
+
+    for name,stride in (('Weeds',8),('Foreground leaves',8),('Yellow flowers stems',8),('White flowers stems',8)):
+        mesh=scene.objects[name].data
+        parts=vertices(mesh).reshape(-1,stride,3)
+        drop=edge_distance(parts[:,0,:2])>.91
+        parts[drop,:,2]-=2.
+        mesh.vertices.foreach_set('co',parts.ravel())
+        mesh.update()
+        if name.endswith(' stems'):
+            heads=scene.objects[name.removesuffix(' stems')+' heads'].data
+            petals=vertices(heads).reshape(-1,35,3)
+            petals[drop,:,2]-=2.
+            heads.vertices.foreach_set('co',petals.ravel())
+            heads.update()
+    curb=np.concatenate(edges)
+    for plant in scene.objects:
+        if not plant.name.startswith(('Buttercup','Lady fern')):
+            continue
+        xy=np.asarray(plant.location[:2])
+        closest=curb[np.argmin(np.linalg.norm(curb-xy,axis=1))]
+        if np.linalg.norm(closest-xy)>.85:
+            plant.location[:2]=closest+.28*(xy-closest)
+    print(f'Paved terrace retains {keep.sum():,} grass blades along the curbs',flush=True)
+
+
+def wet_pavement(scene):
+    if scene.get('paved_rooftop'):
+        return False
+    edge_planting(scene)
+    coll=collection('Rain-washed concrete')
+    joints=Mesh()
+    outline=vertices(scene.objects['Roof slab'].data)[:,:2]
+    sample_x=np.linspace(-3,6,180)
+    r=random.Random(241)
+    for i,y in enumerate((.65,1.92,3.24,4.55,5.83,7.2)):
+        crossings=[]
+        for a,b in zip(outline,np.roll(outline,-1,axis=0)):
+            if (a[1]>y)!=(b[1]>y):
+                crossings.append(a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]))
+        if len(crossings)<2:
+            continue
+        left,right=min(crossings)+.13,max(crossings)-.13
+        for x in sample_x[(sample_x>left)&(sample_x<right)]:
+            width=r.uniform(.008,.014)
+            joints.face(((x,y-width,.004),(x+.054,y-width,.004),(x+.054,y+width,.004),(x,y+width,.004)),
+                        tint(r.choice(('3f4543','505854','59605a'))))
+        for x in np.arange(-2.1+i%2*.43,5.2,1.43):
+            if left+.3<x<right-.3:
+                joints.face(((x-.010,y,.004),(x+.010,y,.004),(x+.008,y+.90,.004),(x-.008,y+.90,.004)),tint('4a524d'))
+    obj(coll,'Concrete expansion joints',joints.data('Damp screed seams',plain('Crevice',(.074,.085,.083),.92)))
+    water=Mesh()
+    for x,y,rx,ry in ((-.60,1.40,.65,.65),(2.68,2.25,.76,.65),(3.23,4.61,.87,.66),(.17,5.17,.45,.54)):
+        rim=[]
+        for i in range(64):
+            a=i*TAU/64
+            edge=1.+.14*m.sin(3*a+x)+.08*m.sin(7*a+y)+.045*m.sin(11*a)
+            rim.append((x+rx*edge*m.cos(a),y+ry*edge*m.sin(a),.017))
+        for i in range(len(rim)):
+            water.face(((x,y,.017),rim[i],rim[(i+1)%len(rim)]),tint('829599'))
+    obj(coll,'Rain puddles on the concrete',water.data('Shallow puddles',bpy.data.materials['Puddle']))
+    scene['paved_rooftop']=True
+    return True
+
+
+DISTRICT_STYLES = (
+    ('District concrete',.72,.05),('District glazing',.31,.27),('District windows',.45,.02),
+)
+
+
+def district_material(name,roughness,metal,*,native):
+    mat=material(name,roughness,metal,False)
+    tree=mat.node_tree
+    nodes,links=tree.nodes,tree.links
+    surface=nodes.get('Principled BSDF')
+    color=next(n for n in nodes if n.type=='VERTEX_COLOR').outputs['Color']
+    if name=='District windows':
+        links.new(color,surface.inputs['Emission Color'])
+        surface.inputs['Emission Strength'].default_value=.57
+    if not native:
+        return mat
+    surface.inputs['Coat Weight'].default_value=.23 if name=='District glazing' else .07
+    surface.inputs['Coat Roughness'].default_value=.40
+    math,_=motion_fields(tree)
+    world=nodes.new('ShaderNodeNewGeometry').outputs['Position']
+    coordinates=nodes.new('ShaderNodeSeparateXYZ')
+    links.new(world,coordinates.inputs[0])
+    x,y,z=coordinates.outputs
+    distance=nodes.new('ShaderNodeCameraData').outputs['View Distance']
+    depth=math('MULTIPLY',math('SUBTRACT',distance,14.),.0135)
+    cloud=math('MULTIPLY',math('SUBTRACT',z,5.),.014)
+    fog=math('MINIMUM',.92,math('MAXIMUM',.12,math('ADD',depth,math('MAXIMUM',0.,cloud))))
+    haze=nodes.new('ShaderNodeEmission')
+    haze.inputs['Color'].default_value=(.102,.169,.205,1.)
+    mix=nodes.new('ShaderNodeMixShader')
+    links.new(fog,mix.inputs[0])
+    links.new(surface.outputs[0],mix.inputs[1])
+    links.new(haze.outputs[0],mix.inputs[2])
+    links.new(mix.outputs[0],nodes['Material Output'].inputs[0])
+    if name!='District windows':
+        # The spill from the opening catches a single stack of facades.
+        at=nodes.new('ShaderNodeVectorMath')
+        at.operation='DISTANCE'
+        at.inputs[1].default_value=(4.1,24.4,3.)
+        links.new(world,at.inputs[0])
+        pool=math('MAXIMUM',0.,math('SUBTRACT',1.,math('MULTIPLY',at.outputs['Value'],.109)))
+        stripe=math('SINE',math('ADD',math('MULTIPLY',x,.71),math('MULTIPLY',y,.35)))
+        strength=math('MULTIPLY',pool,math('ADD',.19,math('MULTIPLY',stripe,.031)))
+        surface.inputs['Emission Color'].default_value=(1.,.67,.34,1.)
+        links.new(strength,surface.inputs['Emission Strength'])
+    return mat
+
+
+def district_pane(mesh, edge, along, z, width, height, color, size=1.):
+    """A window panel on one of the four facade planes."""
+    a,b=along-width/2,along+width/2
+    bottom,top=z-height/2,z+height/2
+    n=edge%2
+    face=[((p if n else size),(size if n else p),h) for p,h in ((a,bottom),(b,bottom),(b,top),(a,top))]
+    if edge>=2:
+        face=[((-x if not n else x),(-y if n else y),h) for x,y,h in face]
+    if edge in (1,2):
+        face.reverse()
+    mesh.face(face,color)
+
+
+def district_midrise(style,mats,rng):
+    concrete,windows,lit=Mesh(),Mesh(),Mesh()
+    skin=(('626e71','2c414d'),('686963','344954'),('485f65','2d4651'),('788080','475b65'))
+    stone,glass=map(tint,skin[style])
+    floors=5+style
+    height=2.6*floors
+    concrete.box((0,0,height/2),(8.8,8.6,height),stone)
+    concrete.box((0,0,height+.14),(8.95,8.75,.28),shade(stone,1.12))
+    # A set-back stair head, small AC banks, rail caps and a tank on the roof.
+    concrete.box((2.43,2.1,height+.99),(1.8,2.1,1.46),shade(stone,.92))
+    for p in (-2.9,-.7,1.1):
+        concrete.box((p,-2.48,height+.45),(.84,.65,.54),tint('8a8f8a'))
+        concrete.box((p,-2.82,height+.46),(.62,.05,.30),tint('54636a'))
+    if style%2==0:
+        concrete.tube([(-2,2,height+.31),(-2,2,height+1.4)],[.58,.58],tint('777a72'),10)
+    concrete.box((2.3,-4.405,height-1.10),(2.25,.13,.46),tint('6d786d' if style==2 else '8e7973'))
+    for edge in range(4):
+        for row in range(floors):
+            z=1.53+2.6*row
+            if style in (1,3):
+                district_pane(concrete,edge,0,z-.84,8.7,.12,shade(stone,1.04),4.396)
+            for bay in range(5):
+                x=-3.24+bay*1.62
+                district_pane(windows,edge,x,z,1.16,1.07,shade(glass,rng.uniform(.77,1.28)),4.415)
+                if rng.random()<.087:
+                    district_pane(lit,edge,x,z,.99,.92,tint(rng.choice(('bb9964','b2a185','bfc6b6'))),4.427)
+    return [m.data(f'District midrise {style} {k}',mat) for k,(m,mat) in enumerate(zip((concrete,windows,lit),mats))]
+
+
+def district_tower(coll,mats,rng):
+    concrete,glass,lamps=Mesh(),Mesh(),Mesh()
+    height=73.
+    concrete.box((0,0,height/2),(11.96,11.96,height),tint('182b36'))
+    concrete.box((0,0,height+.32),(12.27,12.27,.65),tint('425661'))
+    concrete.box((0,1,height+1.52),(6.1,6.2,2.5),tint('566975'))
+    for edge in range(4):
+        for i in range(10):
+            x=-5.38+i*1.20
+            district_pane(concrete,edge,x,height*.5,.063,height,tint('637986'),6.04)
+        for floor in range(25):
+            z=1.5+2.89*floor
+            district_pane(concrete,edge,0,z-1.22,11.98,.082,tint('52616b'),6.03)
+            for bay in range(10):
+                x=-5.38+bay*1.2
+                shade_color=shade(tint(('314752','2b404e','3a525f','3b5665')[edge]),rng.uniform(.69,1.22))
+                district_pane(glass,edge,x,z,1.08,2.24,shade_color,6.016)
+                if rng.random()<.048:
+                    district_pane(lamps,edge,x,z,.82,1.30,tint('c6ac77'),6.027)
+    for k,(mesh,mat) in enumerate(zip((concrete,glass,lamps),mats)):
+        obj(coll,f'District Rain Glass tower {k}',mesh.data(f'Rain Glass tower {k}',mat),(22.5,34.5,-29),-.19)
+
+
+def district_library(coll,mats):
+    path=HERE.parents[1]/'We will be okay - Building library.blend'
+    slots={
+        'Rainline apartments':[(-13.5,27,-25,.93,.20),(12,28,-25,.86,-.18),(-23,39,-27,1.15,.09)],
+        'West Lantern office':[(-29,45,-31,.67,.19),(28,63,-31,.54,-.18)],
+        'Yoyogi clock silhouette':[(-44,71,-31,.38,.23)],
+    }
+    with bpy.data.libraries.load(str(path)) as (inventory,added):
+        added.collections=[name for name in slots if name in inventory.collections]
+    for source in added.collections:
+        for part in source.objects:
+            if part.type!='MESH' or 'Fine detail' in part.name:
+                continue
+            mesh=part.data.copy()
+            mesh.color_attributes['Surface tint'].name='Pigment'
+            base=part.active_material.name.split('.')[0]
+            mesh.materials[0]=mats[2 if base=='lamp' else 1 if base=='glass' else 0]
+            for ix,(x,y,z,scale,angle) in enumerate(slots[source.name]):
+                obj(coll,f'District library {source.name} {ix}',mesh,(x,y,z),angle,scale)
+
+
+def terrace_tank(coll):
+    steel,steel_detail=Mesh(1),Mesh(1)
+    x,y=3.55,7.26
+    dull,edges=tint('667879'),tint('859297')
+    steel.tube([(x,y,.52),(x,y,1.55),(x,y,1.64),(x,y,1.71)],
+               [.57,.57,.54,.26],dull,24)
+    for z in (.55,.79,1.03,1.27,1.50):
+        steel_detail.tube([(x,y,z),(x,y,z+.026)],[.582,.582],edges,24)
+    for s in (-1,1):
+        for t in (-1,1):
+            a,b=x+s*.38,y+t*.36
+            steel_detail.box((a,b,.27),(.12,.12,.54),tint('434d52'))
+            steel_detail.box((a,b,.021),(.23,.24,.04),tint('6c7776'))
+        a=x+s*.18
+        steel_detail.tube([(a,y-.64,.021),(a,y-.64,1.72),(a,y-.47,1.81)],
+                          [.025,.025,.024],tint('515b5e'),7)
+    for i in range(7):
+        z=.16+i*.226
+        steel_detail.tube([(x-.18,y-.64,z),(x+.18,y-.64,z)],[.018,.018],edges,6)
+    steel_detail.tube([(x+.32,y-.2,1.67),(x+.32,y-.2,1.81),(x+.53,y-.2,1.81),
+                       (x+.64,y-.2,1.69),(x+.64,y-.2,.14)],[.041]*5,tint('5b686a'),9)
+    iron=bpy.data.materials['Rusted iron']
+    obj(coll,'Rooftop water tank',steel.data('Pressed water tank',iron))
+    obj(coll,'Tank harness, pipe and ladder',steel_detail.data('Tank steel fittings',iron))
+
+
+def open_puddle_approach(scene):
+    # Clear the low camera's approach to the separately named reflection puddle.
+    for name,stride in (('Grass',10),('Weeds',8),('Foreground leaves',8),
+                        ('Yellow flowers stems',8),('White flowers stems',8)):
+        mesh=scene.objects[name].data
+        plants=vertices(mesh).reshape(-1,stride,3)
+        x,y,z=plants[:,0].T
+        block=(abs(x-.50)<.44)&(y>.42)&(y<1.66)&(z>-.1)
+        plants[block,:,2]-=1.8
+        mesh.vertices.foreach_set('co',plants.ravel())
+        mesh.update()
+        if name.endswith(' stems'):
+            heads=scene.objects[name.removesuffix(' stems')+' heads'].data
+            petals=vertices(heads).reshape(-1,35,3)
+            petals[block,:,2]-=1.8
+            heads.vertices.foreach_set('co',petals.ravel())
+            heads.update()
+
+
+def build_district(scene):
+    if scene.get('tokyo_rooftop_district'):
+        return False
+    coll=collection('Tokyo below the roof')
+    mats=[district_material(*spec,native=True) for spec in DISTRICT_STYLES]
+    rng=random.Random(721)
+    district_tower(coll,mats,rng)
+    district_library(coll,mats)
+    prototypes=[district_midrise(i,mats,rng) for i in range(4)]
+    excluded=[(22.5,34.5,12),(-13.5,27,10),(12,28,9),(-29,45,11),
+              (-23,39,9),(28,63,8),(-44,71,9)]
+    for j,y in enumerate((-16,-3,10,23,37,50,63,76)):
+        for i,x in enumerate(range(-64,66,11)):
+            px=x+rng.uniform(-1.1,1.1)
+            py=y+rng.uniform(-1.5,1.5)
+            if (-9<px<10 and py<18) or any(m.hypot(px-a,py-b)<r for a,b,r in excluded):
+                continue
+            style=rng.randrange(4)
+            height=rng.uniform(.84,1.48) if y>19 else rng.uniform(.71,1.12)
+            if x in (2,13) and j==3:
+                height=1.62
+            angle=rng.choice((-.08,.04,.17,m.pi/2))
+            for k,mesh in enumerate(prototypes[style]):
+                obj(coll,f'District grid {j}-{i}-{k}',mesh,(px,py,-25.6),angle,(1.,1.,height))
+    far=Mesh()
+    for layer in range(2):
+        for i in range(35):
+            angle=i*.18+layer*.088
+            distance=71+layer*12
+            x,y=distance*m.sin(angle),distance*m.cos(angle)
+            height=rng.uniform(12.,31.)
+            far.box((x,y,-25+height/2),(rng.uniform(4,7),rng.uniform(3,6),height),tint('869ea7'),angle*.41)
+    obj(coll,'District distant roofline',far.data('District distant roofline',mats[0]))
+    footprint=vertices(scene.objects['Roof slab'].data)
+    host=Mesh()
+    for a,b in zip(footprint,np.roll(footprint,-1,axis=0)):
+        host.face(((a[0],a[1],-25.6),(b[0],b[1],-25.6),(b[0],b[1],-.05),(a[0],a[1],-.05)),tint('627078'))
+    obj(coll,'District roof support',host.data('Concrete below the terrace',mats[0]))
+    for building in coll.objects:
+        building.visible_shadow=False
+    terrace_tank(collection('Water tank and service ladder'))
+    open_puddle_approach(scene)
+    scene['tokyo_rooftop_district']=True
+    scene.frame_set(1)
     return True
 
 
@@ -1696,6 +1985,8 @@ def runtime_scene(source):
     plants={'Grass','Weeds','Foreground leaves','Shrubs and ivy','Cloud shadows','Rain streaks','Suspended moisture'}
     shared={}
     parent=obj(coll,'Linked hero plants',None)
+    district_parent=obj(coll,'District instanced blocks',None)
+    district_mats={spec[0]:district_material(*spec,native=False) for spec in DISTRICT_STYLES}
     sky_material = bpy.data.materials['Painted sky'].copy()
     sky_material.name = 'Painted sky still'
     sky_image = next(n for n in sky_material.node_tree.nodes if n.type == 'TEX_IMAGE')
@@ -1752,8 +2043,13 @@ def runtime_scene(source):
                 mesh.materials.append(mats[kind])
             elif mat and mat.name in mats:
                 mesh.materials[0]=mats[mat.name]
+            elif mat and mat.name in district_mats:
+                mesh.materials[0]=district_mats[mat.name]
             shared[o.data]=mesh
-        copy=obj(coll,'web '+o.name,mesh,parent=parent if o.name.startswith(('Buttercup','Lady fern')) else None)
+        district=o.name.startswith('District ')
+        name=o.name if district else 'web '+o.name
+        host=district_parent if district else parent if o.name.startswith(('Buttercup','Lady fern')) else None
+        copy=obj(coll,name,mesh,parent=host)
         copy.matrix_world=o.matrix_world.copy()
     return scene,mats
 
@@ -1794,13 +2090,16 @@ def main():
             raise ValueError('Expected the prepared native meadow; use --base for the original Blender scene')
         native_updated = add_native_motion()
         polished = polish_opening(bpy.context.scene, directory)
+        simple_gate = simplify_torii(bpy.context.scene)
         storm = prepare_storm(bpy.context.scene, directory)
         grass = thin_grass(bpy.context.scene)
+        pavement = wet_pavement(bpy.context.scene)
+        district = build_district(bpy.context.scene)
         if args.proof:
             gpu()
             still('lowWide',args.proof,960,10)
             return
-        if args.base or native_updated or polished or storm or grass:
+        if args.base or native_updated or polished or simple_gate or storm or grass or pavement or district:
             bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE),compress=True)
         if args.stills:
             gpu()

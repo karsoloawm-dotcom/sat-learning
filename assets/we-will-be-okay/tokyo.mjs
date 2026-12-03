@@ -3,6 +3,7 @@ import { GLTFLoader } from './vendor/GLTFLoader.mjs';
 import { addRooftop } from './rooftop.mjs';
 import { createStorm } from './storm.mjs';
 import { createScenes } from './scenes.mjs';
+import { CAR_PITCH, TABATA_FRONT_Y, TABATA_TRACK_X, createCommuterCars } from './commuter-train.mjs';
 
 const FOV = 43;
 const W = 1280;
@@ -305,6 +306,14 @@ export function createTokyoRenderer(redraw) {
           if (obj.material.map) obj.material.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
         });
         model.train = root.getObjectByName('Train');
+        if (model.train) {
+          // Keep the motion pivot from either GLB. The original meshes share the location atlas.
+          for (const child of model.train.children) child.visible = false;
+          createCommuterCars(2).forEach((car, i) => {
+            car.position.copy(V(TABATA_TRACK_X, TABATA_FRONT_Y - i*CAR_PITCH, 0));
+            model.train.add(car);
+          });
+        }
         model.water = reflectWater(root);
         redraw();
       }).catch(error => {
