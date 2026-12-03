@@ -497,8 +497,9 @@ function reflectSky(material, skyMap, clock, weather, openingVisible, gate, stor
  * vegetationMaterials is an array of live foliage materials with wind support.
  * sky is the complete backdrop group. hole is the painted opening and rim
  * inside sky. Hide either via .visible; with just hole hidden, update() closes the
- * storm cover behind it. beams is an array of light-shaft meshes and rain
- * is the built-in streaks object. Far-away light patches follow update(t, rain).
+ * storm cover behind it. opening.value (0-1, default 1) parts that cover over the
+ * visible hole for an animated reveal. beams is an array of light-shaft meshes, shown
+ * only with the opening; rain is the built-in streaks object. Far-away light patches follow update(t, rain).
  * Material and object handles are owned by this set and released by dispose().
  */
 export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
@@ -589,23 +590,37 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
   skyNode.add(hole);
   group.add(skyNode);
   // Closed storm cover drawn first, shown whenever hole is hidden, so callers never see
-  // the empty background through the opening.
+  // the empty background through the opening. While handles.opening is below 1 it is drawn
+  // over the painted sky instead, with a torn hole that grows to the painted opening.
+  const opening = { value: 1 };
   const overcast = cloudCover?.map ? new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), new THREE.ShaderMaterial({
-    uniforms: { atlas: { value: cloudCover.map }, clock, weather },
+    uniforms: { atlas: { value: cloudCover.map }, clock, weather, opening: { value: 0 } },
     vertexShader: `varying vec3 overcastPoint;
       void main() {
         overcastPoint = (modelMatrix * vec4(position, 1.)).xyz;
         gl_Position = projectionMatrix * viewMatrix * vec4(overcastPoint, 1.);
       }`,
-    fragmentShader: `uniform sampler2D atlas; uniform float clock, weather; varying vec3 overcastPoint;
+    fragmentShader: `uniform sampler2D atlas; uniform float clock, weather, opening; varying vec3 overcastPoint;
       void main() {
         vec3 ray = normalize(overcastPoint - cameraPosition);
         float az = atan(ray.x,-ray.z) - .01005*sin(clock*.39);
         float el = asin(clamp(ray.y,-1.,1.)) + .0048*sin(clock*.30);
-        gl_FragColor = vec4(texture2D(atlas,vec2(.5+az/6.2831853,.5-el/3.14159265)).rgb*mix(.91,.65,weather),1.);
+        vec2 uv = vec2(.5+az/6.2831853,.5-el/3.14159265);
+        float alpha = 1.;
+        if (opening > 0.) {
+          // The painted opening's ellipse (see STORM_REFLECTION), scaled by how far it has opened.
+          vec2 offset = vec2((az-.0174533)*.891, el-.471239);
+          float angle = -.25*sin(clock*.28), c = cos(angle), s = sin(angle);
+          float r = length((mat2(c,s,-s,c)*offset)/vec2(.171,.085)) / max(opening, .001);
+          float tear = dot(texture2D(atlas, uv*vec2(5.,3.)).rgb, vec3(.33));
+          alpha = smoothstep(.62, 1.18, r + .45*(tear-.5));
+        }
+        gl_FragColor = vec4(texture2D(atlas,uv).rgb*mix(.91,.65,weather),alpha);
         #include <colorspace_fragment>
       }`,
     side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false, toneMapped: false,
+    // Opaque-list blending, so it still sorts by renderOrder ahead of the set.
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   })) : null;
   if (overcast) {
     overcast.name = 'Closed storm cover';
@@ -694,8 +709,13 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
     if (renderer && sun.shadow.needsUpdate) renderer.shadowMap.needsUpdate = true;
     clock.value = rain.material.uniforms.time.value = t;
     weather.value = amount;
-    openingVisible.value = Number(skyNode.visible && hole.visible);
-    if (overcast) overcast.visible = !hole.visible;
+    openingVisible.value = Number(skyNode.visible && hole.visible) * opening.value;
+    if (overcast) {
+      overcast.visible = !hole.visible || opening.value < 1;
+      overcast.renderOrder = hole.visible ? -99 : -1000;
+      overcast.material.uniforms.opening.value = hole.visible ? opening.value : 0;
+    }
+    if (cloudRim) cloudRim.opacity = opening.value;
     // The opening leaves the remainder of the roof in a light passing shower.
     rain.material.uniforms.amount.value = .32+.68*amount;
     sky?.color.copy(CLEAR).lerp(OVERCAST, amount * .79).multiplyScalar(.69);
@@ -712,6 +732,8 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
       }
     }
     beams.forEach((beam,index) => beam.update(t,index));
+    // No shaft without the opening, even in a light shower.
+    for (const mesh of beamMeshes) mesh.visible &&= hole.visible && opening.value > 0;
     for (const {lamp,power} of patches) lamp.intensity = power*(1-amount);
     sun.intensity = THREE.MathUtils.lerp(.24,.17,amount);
     fill.intensity = THREE.MathUtils.lerp(.34,.46,amount);
@@ -721,7 +743,7 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
     group, presets, update,
     handles: {
       floorMaterial: ground ?? null, puddleMaterial: water ?? null, vegetationMaterials,
-      sky: skyNode, hole, beams: beamMeshes, rain,
+      sky: skyNode, hole, beams: beamMeshes, rain, opening,
     },
     dispose() {
       group.removeFromParent();

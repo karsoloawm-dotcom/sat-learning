@@ -31,7 +31,8 @@ const mix = (a, b, p) => a + (b - a) * p;
 const easing = p => p * p * (3 - 2 * p);
 
 const ROOFTOP_SHOTS = {
-  // Every torii shot is in the rain except the last, which keeps the cloud opening and light shaft.
+  // Every torii shot is in the rain except the last, which keeps the cloud opening and light shaft
+  // (the storm, storm.mjs, opens it on screen).
   roofOpening: { preset: 'lowWide', rain: .9, travel: .72 },
   roofRain: { preset: 'highWide', rain: .92, travel: .65, figure: true },
   roofWide: { preset: 'lowWide', rain: .86, travel: .26, figure: true },
@@ -388,9 +389,9 @@ export function createTokyoRenderer(redraw) {
     try {
       shadows.enabled = true;
       const shot = ROOFTOP_SHOTS[frame.mode];
-      const sunny = !!shot?.sunny;
-      roof.handles.hole.visible = sunny;
-      roof.handles.beams.forEach(beam => { beam.visible = sunny; });
+      // The opening shows only in the sunlit finale and in the storm, which parts the clouds itself.
+      roof.handles.hole.visible = !!shot?.sunny || frame.mode === 'storm';
+      roof.handles.opening.value = 1;
       if (frame.mode === 'storm') return storm.draw(pen, frame, rooftopScene, roof);
       const { view, start } = views[shot.preset];
       const travel = frame.reduced ? 0 : shot.travel * easing(frame.progress);

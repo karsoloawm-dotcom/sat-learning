@@ -2,8 +2,8 @@ import * as THREE from './vendor/three.module.min.mjs';
 
 // The storm breaks on the rooftop (3:27.6-3:46.4). A bead hangs under the fence rail with the torii upside down inside
 // it, slips into the musical return, and lands in the puddle that spans two pavers in front of the gate. The ripple
-// bends the gate's reflection and one tilt finds the real gate, still in the rain. The rooftop's sunlit version,
-// with the cloud opening and light shaft, is saved for the final torii shot (4:44.5).
+// bends the gate's reflection, and the clouds part over the roof: the opening tears wide in the puddle's sky and
+// the light shaft lands as one tilt finds the real gate. The rest of the rooftop shots stay closed until 4:44.5.
 const W = 1280;
 const H = 720;
 const TAU = Math.PI * 2;
@@ -387,7 +387,7 @@ export function createStorm(renderer) {
         pen.fill();
       }
     }
-    streaksOver(pen, t, 1);
+    streaksOver(pen, t, 1 - .55 * smooth(213.4, 215.6, t));
     vignette(pen);
   }
 
@@ -395,7 +395,10 @@ export function createStorm(renderer) {
     draw(pen, frame, scene, roof) {
       const stage = layout(roof);
       const t = frame.time;
-      roof.update(frame.reduced ? 0 : frame.local, 1);
+      // After the return the clouds part (3:31.5-3:35.2), then the shaft lands as the rain eases.
+      roof.handles.opening.value = smoother(211.55, 215.2, t);
+      const clearing = smooth(213.4, 215.6, t);
+      roof.update(frame.reduced ? 0 : frame.local, 1 - .8 * clearing);
       if (t < CUT) drawBeadShot(pen, scene, stage, t);
       else drawPuddleShot(pen, scene, stage, t, frame.reduced);
       return true;
