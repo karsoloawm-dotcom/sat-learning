@@ -24,7 +24,7 @@ function canvas(width, height) {
 }
 
 // The chain-link fence right in front of the lens: soft wires with beads of water caught at the crossings.
-function drawFence(pen, time) {
+function drawFence(pen, time, cabinLight) {
   pen.save();
   pen.strokeStyle = 'rgba(28,38,48,.55)';
   pen.lineWidth = 3.2;
@@ -38,6 +38,17 @@ function drawFence(pen, time) {
     pen.lineTo(k + H, 0);
   }
   pen.stroke();
+  if (cabinLight) {
+    const [left, right] = cabinLight;
+    const glow = pen.createLinearGradient(left, 0, right, 0);
+    glow.addColorStop(0, 'rgba(240,176,100,0)');
+    glow.addColorStop(.28, 'rgba(240,176,100,.17)');
+    glow.addColorStop(.72, 'rgba(240,176,100,.18)');
+    glow.addColorStop(1, 'rgba(240,176,100,0)');
+    pen.strokeStyle = glow;
+    pen.lineWidth = 2.6;
+    pen.stroke();
+  }
   pen.filter = 'none';
   for (let i = 0; i < 26; i++) {
     const a = (i * 137) % 23, b = (i * 59) % 12;
@@ -354,7 +365,11 @@ export function createScenes({ renderer, scene, camera }) {
           drawPassenger(pen, x, y, Math.abs(y1 - y) * 1.9, 1);
           pen.restore();
         }
-        drawFence(pen, frame.time);
+        const [first] = project(V(-9.28, 33.9 + offset, 2.2));
+        const [last] = project(V(-9.28, -3.9 + offset, 2.2));
+        const leftFence = Math.max(-80, Math.min(first, last));
+        const rightFence = Math.min(W + 80, Math.max(first, last));
+        drawFence(pen, frame.time, rightFence > leftFence + 20 ? [leftFence, rightFence] : null);
       },
     },
     vending: {
