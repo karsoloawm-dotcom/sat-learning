@@ -212,8 +212,8 @@ function canopyLighting(mat, atlas, clock, weather, surface, mirror) {
           vec3 up = inverseTransformDirection(normal, viewMatrix);
           float top = smoothstep(.55,.92,up.y);
           vec3 eye = normalize(cameraPosition-meadow);
-          float sheen = (.04+.34*pow(1.-clamp(eye.y,0.,1.),3.))*(.55+.45*weather)*top;
-          vec3 stone = baked*mix(.62,1.08,top)*mix(1.45,.74,weather) + sheen*vec3(.42,.50,.58);
+          float sheen = (.03+.16*pow(1.-clamp(eye.y,0.,1.),3.))*(.55+.45*weather)*top;
+          vec3 stone = baked*mix(.62,1.08,top)*mix(.9,.46,weather) + sheen*vec3(.36,.42,.48);
           outgoingLight = mix(outgoingLight,stone,setts);
         ` : `
           float source=max(.04,dot(diffuseColor.rgb,vec3(.22,.66,.12)));
@@ -274,22 +274,21 @@ function districtLighting(material, clock, weather, stormAtlas) {
         `}
         vec3 lit = direct + diffuseColor.rgb*.14;
         ${lamps ? `
-        // Tungsten-warm, not the cool grade the plaster gets.
-        lit = vec3(1., .66, .36)*(.35 + dot(lit, vec3(.22,.65,.13)));
-        veil *= .55;` : `
-        // A storey grid on every facade: recessed dark panes, a few warm lit rooms.
-        vec2 run = normalize(vec2(wall.z, -wall.x) + vec2(.00001));
-        vec2 bay = vec2(dot(districtPoint.xz, run), districtPoint.y)/vec2(2.7, 3.3);
-        vec2 cell = fract(bay);
-        float resolved = 1. - smoothstep(.12, .45, max(fwidth(bay).x, fwidth(bay).y));
-        float pane = smoothstep(.12,.17,cell.x)*(1.-smoothstep(.83,.88,cell.x))
-                   * smoothstep(.30,.35,cell.y)*(1.-smoothstep(.87,.92,cell.y))*facade*resolved;
-        lit = mix(lit, lit*vec3(.34,.42,.52), pane*${glazing ? '.55' : '.8'});
-        float room = fract(sin(dot(floor(bay) + floor(districtPoint.xz*.08)*vec2(17.,5.), vec2(13.31,71.17)))*914.3);
-        float lamp = pane*step(.984, room)*(1. - .6*far);
-        // In the sunny finale the faces toward the light shaft warm up and the far sides cool.
+        // One lit room per modelled pane: amber, brightest at the ceiling, darker at the sill,
+        // some behind a blind or a drawn curtain. The UV runs 0-1 across the pane quad.
+        vec2 room = (vec2(vUv.x, 1. - vUv.y)*2. - .018)/.964;
+        float upward = dFdx(room.y)*dFdx(districtPoint.y) + dFdy(room.y)*dFdy(districtPoint.y);
+        if (upward < 0.) room.y = 1. - room.y;
+        float pick = fract(sin(dot(floor(districtPoint*.9), vec3(12.99,78.23,37.72)))*43758.55);
+        float glow = mix(.42, 1.08, smoothstep(.05, .95, room.y));
+        glow *= 1. - .55*step(.72, pick)*step(.5, fract(room.y*7.))*smoothstep(.6, .2, room.y);
+        glow *= 1. - .6*step(pick, .2)*smoothstep(.34, .22, room.x);
+        lit = vec3(1., .50, .13)*1.7*glow;
+        veil *= .45;` : `
+        // Shaft-side faces warm up in the sunny finale; the far sides cool.
         float sunward = dot(wall.xz, normalize(vec2(3., -20.) - districtPoint.xz));
         lit *= mix(vec3(1.), mix(vec3(.80,.88,1.05), vec3(1.28,1.04,.80), smoothstep(-.3,.6,sunward)), facade*(1. - weather));
+        ${glazing ? 'lit *= .5; // one consistent dark glass that mirrors the sky' : ''}
         `}
         vec3 toBreak = (districtPoint - vec3(4.10, 3., -24.4))*vec3(.13, .16, .12);
         float spill = exp(-dot(toBreak, toBreak));
@@ -300,7 +299,7 @@ function districtLighting(material, clock, weather, stormAtlas) {
         fog = mix(fog,DISTRICT_HAZE*mix(.95,.72,weather),smoothstep(.15,1.,cloudTop));
         ${glazing ? `
         vec3 reflected = districtCloud(reflect(lineOfSight,wall));
-        float reflection = .02 + .07*pow(1. - clamp(abs(dot(wall,lineOfSight)),0.,1.),2.);
+        float reflection = .07 + .2*pow(1. - clamp(abs(dot(wall,lineOfSight)),0.,1.),2.);
         lit += reflected*reflection*(.42 + .58*cloud);
         float towerRim = exp(-pow((districtPoint.x-17.8)*.39,2.)-pow((districtPoint.y-9.)*.102,2.));
         lit += vec3(.30,.19,.10)*towerRim*max(0.,-wall.x)*(1. - weather);` : ''}
@@ -308,7 +307,6 @@ function districtLighting(material, clock, weather, stormAtlas) {
         float value = dot(lit,vec3(.22,.65,.13));
         lit = mix(lit,value*vec3(.73,.89,1.07),.12+.32*far);
         outgoingLight = mix(lit, mix(fog, fog*vec3(.74,.88,1.07),far), veil);
-        ${lamps ? '' : 'outgoingLight += vec3(1., .50, .19)*.30*lamp*(1.25 - .7*cell.y)*(1. - .7*veil);'}
         #include <opaque_fragment>`)
       .replace('#include <colorspace_fragment>', `
         #include <colorspace_fragment>
@@ -321,6 +319,8 @@ function districtLighting(material, clock, weather, stormAtlas) {
         ` : ''}
       `);
   };
+  // Lit panes need their quad UVs for the ceiling-to-sill gradient.
+  if (lamps) material.defines = { ...material.defines, USE_UV: '' };
   material.customProgramCacheKey = () => `rooftop-district-${glazing}-${lamps}-${!!stormAtlas}`;
 }
 
@@ -477,9 +477,10 @@ function reflectSky(material, skyMap, clock, weather, openingVisible, gate, stor
         float distanceToGate=-p.z/min(-.0001,r.z);
         if (r.z>=-.0001 || distanceToGate<=0. || distanceToGate>22.) return sky;
         vec2 q=p.xy+r.xy*distanceToGate;
-        float post=boxSilhouette(vec2(abs(q.x),q.y),vec2(.76,1.),vec2(.069,.86));
-        float bar=boxSilhouette(q,vec2(0.,1.25),vec2(.79,.043));
-        float lintel=boxSilhouette(q,vec2(0.,1.86),vec2(.93,.061));
+        // Classic gate: posts lean in 5 degrees, nuki 27% down, kasagi overhanging 45%.
+        float post=boxSilhouette(vec2(abs(q.x)+.0873*(q.y-.13),q.y),vec2(.76,1.),vec2(.067,.86));
+        float bar=boxSilhouette(q,vec2(0.,1.40),vec2(.77,.042));
+        float lintel=boxSilhouette(vec2(q.x,q.y-.03*q.x*q.x),vec2(0.,1.86),vec2(1.17,.066));
         return mix(sky,vec3(.27,.066,.029),max(post,max(bar,lintel))*.72);
       }
     ` : '') + shader.fragmentShader.replace('#include <opaque_fragment>', `
@@ -606,6 +607,13 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
       }
       if (mat.name === 'Botanical pigment' || mat.name === 'Flower bank') foliage.push(mesh);
       if (mat.name.startsWith('Torii ') || mat.name.startsWith('Shrine ')) craft.add(mat);
+      // The floor grate shares the railings' iron; give it the floor's baked light so it
+      // reads as wet rusted iron in rain instead of a black hole.
+      if (mesh.name.includes('Grated_scupper')) {
+        mesh.material = mat.clone();
+        materials.add(mesh.material);
+        craft.add(mesh.material);
+      }
       if (mat.name.startsWith('District ')) {
         mesh.castShadow = mesh.receiveShadow = false;
         district.add(mat);

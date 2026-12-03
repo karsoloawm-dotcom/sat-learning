@@ -1099,12 +1099,15 @@ def stone_block(mesh, center, width, depth, height, color, rng):
 
 
 def torii_wood(mesh):
-    """Four plain cedar poles, set straight into the old stone shoes."""
+    """Two plain cedar posts leaning in about 5 degrees from the old stone shoes, a long
+    kasagi overhanging about 45% of the post spacing with thicker, lifted ends, and a nuki
+    27% below the top that passes through the posts."""
+    base,top,lean=.76,1.86,.0873   # footing half-span, kasagi height, inward run per metre
     bands=((.13,.072),(.36,.070),(1.02,.066),(1.86,.061))
     sides=14
     for side in (-1,1):
         mesh.tile=int(side==1)
-        rings=[[(side*.76+r*m.cos(i*TAU/sides),r*m.sin(i*TAU/sides),height)
+        rings=[[(side*(base-lean*(height-.13))+r*m.cos(i*TAU/sides),r*m.sin(i*TAU/sides),height)
                 for i in range(sides)] for height,r in bands]
         for row in range(len(rings)-1):
             lo,hi=((bands[k][0]-.13)/1.73 for k in (row,row+1))
@@ -1113,10 +1116,28 @@ def torii_wood(mesh):
                 u,v=i/sides,(i+1)/sides
                 mesh.face((rings[row][i],rings[row][k],rings[row+1][k],rings[row+1][i]),
                           (255,229,193),uv=[(u,lo),(v,lo),(v,hi),(u,hi)])
-    # The cylindrical lintel and tie beam have no plaque, joinery blocks or cap.
     mesh.tile=2
-    mesh.tube([(-.93,0,1.86),(.93,0,1.86)],[.061,.058],(255,227,188),14)
-    mesh.tube([(-.79,0,1.25),(.79,0,1.25)],[.042,.041],(248,222,187),12)
+    span=base-lean*(top-.13)
+    reach=span+.9*span
+    mesh.tube([(-reach,0,top+.045),(-span,0,top+.008),(0,0,top),(span,0,top+.008),(reach,0,top+.045)],
+              [.074,.064,.061,.064,.074],(255,227,188),14)
+    tie=1.40
+    stub=base-lean*(tie-.13)+.12
+    mesh.tube([(-stub,0,tie),(stub,0,tie)],[.042,.041],(248,222,187),12)
+
+
+def classic_torii(scene):
+    """Rebuild the gate in place with the classic leaning silhouette."""
+    if scene.get('classic_torii'):
+        return False
+    gate=scene.objects['Plain cedar torii']
+    old=gate.data
+    wood=Mesh()
+    torii_wood(wood)
+    gate.data=wood.data('Plain cedar torii',gate.active_material)
+    bpy.data.meshes.remove(old)
+    scene['classic_torii']=True
+    return True
 
 
 def simplify_torii(scene):
@@ -2012,9 +2033,23 @@ def weathered_floor(scene,directory):
 
 def dark_scupper(scene):
     """The grate was sharing the railings' orange enamel; make it dark, wet, rusted iron."""
-    if scene.get('dark_scupper'):
+    if scene.get('dark_scupper')==2:
         return False
     grate=scene.objects['Grated scupper']
+    mat=bpy.data.materials.get('Scupper iron')
+    if mat is None:
+        mat=build_scupper_iron()
+    grate.data.materials[0]=mat
+    # The web tier multiplies this pigment over the oxide atlas cell: visible rust, not black.
+    pigment=grate.data.color_attributes['Pigment']
+    rgba=np.tile((.40,.27,.19,1.),(len(pigment.data),1)).astype(np.float32)
+    rgba[:,:3]*=np.random.default_rng(31).uniform(.8,1.15,(len(rgba),1))
+    pigment.data.foreach_set('color_srgb',rgba.ravel())
+    scene['dark_scupper']=2
+    return True
+
+
+def build_scupper_iron():
     mat=bpy.data.materials.new('Scupper iron')
     mat.use_nodes=True
     nodes=mat.node_tree.nodes
@@ -2031,14 +2066,7 @@ def dark_scupper(scene):
     surface.inputs['Roughness'].default_value=.62
     surface.inputs['Coat Weight'].default_value=.45
     surface.inputs['Coat Roughness'].default_value=.07
-    grate.data.materials[0]=mat
-    # The web tier multiplies this pigment over the oxide atlas cell.
-    pigment=grate.data.color_attributes['Pigment']
-    rgba=np.tile((.16,.12,.10,1.),(len(pigment.data),1)).astype(np.float32)
-    rgba[:,:3]*=np.random.default_rng(31).uniform(.8,1.15,(len(rgba),1))
-    pigment.data.foreach_set('color_srgb',rgba.ravel())
-    scene['dark_scupper']=True
-    return True
+    return mat
 
 
 def seam_cutter():
@@ -2351,6 +2379,7 @@ def district_pane(mesh, edge, along, z, width, height, color, size=1.):
 
 def district_midrise(style,mats,rng):
     concrete,windows,lit=Mesh(),Mesh(),Mesh()
+    rooms=random.Random(4407+style)  # extra lit rooms, off the layout's random sequence
     skin=(('626e71','2c414d'),('686963','344954'),('485f65','2d4651'),('788080','475b65'))
     stone,glass=map(tint,skin[style])
     floors=5+style
@@ -2391,10 +2420,13 @@ def district_midrise(style,mats,rng):
             for bay in range(7):
                 x=-3.48+bay*1.16
                 width=(.68,.56,.78,.66)[(bay+style)%4]
-                district_pane(windows,edge,x,z,width,.81,shade(glass,rng.uniform(.63,1.19)),4.415)
+                # One consistent dark glass; the draw keeps the layout's random sequence.
+                district_pane(windows,edge,x,z,width,.81,shade(glass,.9+.18*(rng.uniform(.63,1.19)-.63)),4.415)
                 district_pane(concrete,edge,x,z-.43,width+.12,.045,shade(stone,1.22),4.44)
-                if rng.random()<.066:
-                    district_pane(lit,edge,x,z,width*.72,.59,tint(rng.choice(('bb9766','957b63','c6ad88'))),4.427)
+                warm=('bb9766','957b63','c6ad88')
+                pick=rng.choice(warm) if rng.random()<.066 else None
+                if pick or rooms.random()<.06:
+                    district_pane(lit,edge,x,z,width*.72,.59,tint(pick or rooms.choice(warm)),4.427)
             if style in (0,3) and edge in (1,3):
                 side=1 if edge==1 else -1
                 for x in (-2.32,2.32):
@@ -2407,6 +2439,7 @@ def district_midrise(style,mats,rng):
 
 def district_tower(coll,mats,rng):
     concrete,glass,lamps=Mesh(),Mesh(),Mesh()
+    rooms=random.Random(5521)
     height=73.
     concrete.box((0,0,height/2),(11.96,11.96,height),tint('182b36'))
     concrete.box((0,0,height+.32),(12.27,12.27,.65),tint('425661'))
@@ -2420,9 +2453,9 @@ def district_tower(coll,mats,rng):
             district_pane(concrete,edge,0,z-1.22,11.98,.082,tint('52616b'),6.03)
             for bay in range(10):
                 x=-5.38+bay*1.2
-                shade_color=shade(tint(('314752','2b404e','3a525f','3b5665')[edge]),rng.uniform(.80,1.15))
+                shade_color=shade(tint(('314752','2b404e','3a525f','3b5665')[edge]),.95+.15*(rng.uniform(.80,1.15)-.8))
                 district_pane(glass,edge,x,z,1.08,2.24,shade_color,6.016)
-                if rng.random()<.043:
+                if rng.random()<.043 or rooms.random()<.035:
                     district_pane(lamps,edge,x,z,.74,.72,tint('af956b'),6.027)
     for k,(mesh,mat) in enumerate(zip((concrete,glass,lamps),mats)):
         obj(coll,f'District Rain Glass tower {k}',mesh.data(f'Rain Glass tower {k}',mat),(22.5,34.5,-29),-.19)
@@ -2596,7 +2629,7 @@ def open_puddle_approach(scene):
 
 
 def build_district(scene):
-    if scene.get('tokyo_rooftop_district')==5:
+    if scene.get('tokyo_rooftop_district')==6:
         return False
     upgrading=bool(scene.get('tokyo_rooftop_district'))
     if upgrading:
@@ -2657,7 +2690,7 @@ def build_district(scene):
         terrace_tank(collection('Water tank and service ladder'))
     if not upgrading:
         open_puddle_approach(scene)
-    scene['tokyo_rooftop_district']=5
+    scene['tokyo_rooftop_district']=6
     scene.frame_set(1)
     return True
 
@@ -2941,6 +2974,7 @@ def main():
         native_updated = add_native_motion()
         polished = polish_opening(bpy.context.scene, directory)
         simple_gate = simplify_torii(bpy.context.scene)
+        simple_gate = classic_torii(bpy.context.scene) or simple_gate
         storm = prepare_storm(bpy.context.scene, directory)
         grass = thin_grass(bpy.context.scene)
         pavement = wet_pavement(bpy.context.scene)
