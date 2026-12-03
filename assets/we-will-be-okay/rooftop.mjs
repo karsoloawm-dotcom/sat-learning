@@ -540,6 +540,11 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
         mesh.renderOrder = 1;
       }
       if (mat.name.startsWith('Tank steel')) mat.emissive.setRGB(.019,.025,.028);
+      if (mat.name.startsWith('Storm-aged tank paint') && mat.map) {
+        mat.emissiveMap = mat.map;
+        mat.emissive.setRGB(.11,.13,.14);
+        mat.emissiveIntensity = .42;
+      }
       if (mat.name === 'Canopy lightmap') {
         ground = mat;
         groundMeshes.push(mesh);
