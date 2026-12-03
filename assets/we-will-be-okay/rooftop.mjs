@@ -30,7 +30,7 @@ const SHAFTS = [
 
 const STORM_REFLECTION = `
   uniform sampler2D stormAtlas;
-  vec3 wetStormReflection(vec3 ray, vec3 blue, float seconds) {
+  vec3 wetStormReflection(vec3 ray, vec3 blue, float seconds, float openingVisible) {
     float azimuth = atan(ray.x,-ray.z) - .01005*sin(seconds*.39);
     float elevation = asin(clamp(ray.y,-1.,1.)) + .0048*sin(seconds*.30);
     vec2 offset = vec2((azimuth-.0174533)*.891,elevation-.471239);
@@ -40,7 +40,7 @@ const STORM_REFLECTION = `
     vec2 opening = (mat2(c,s,-s,c)*offset)/vec2(.171,.085)/(1.+.10*sin(seconds*.62));
     float aperture = 1.-smoothstep(.98,1.22,length(opening));
     vec2 uv = vec2(.5+azimuth/6.2831853,.5-elevation/3.14159265);
-    return mix(texture2D(stormAtlas,uv).rgb,blue,aperture);
+    return mix(texture2D(stormAtlas,uv).rgb,blue,aperture*openingVisible);
   }
 `;
 
@@ -176,7 +176,11 @@ function canopyLighting(mat, atlas, clock, weather, surface) {
         vec3 dry=texture2D(roofAtlas,uv,1.).rgb, wet=texture2D(roofAtlas,uv+vec2(.5,-.5),1.).rgb;
         float cloud=.91+.09*sin(p.x*1.8+p.y*.72-clock*.32+sin(p.y*.97+clock*.13));
         vec3 baked=mix(dry*cloud,wet,weather);
-        ${surface === 'ground' ? 'outgoingLight=baked*.84;' : surface === 'craft' ? `
+        ${surface === 'ground' ? `
+          vec3 key = normalize(mat3(viewMatrix) * vec3(.21,.71,-.67));
+          float relief = dot(normal - nonPerturbedNormal, key);
+          outgoingLight = baked * (.84 + .26*relief);
+        ` : surface === 'craft' ? `
           float nearGround = 1.-smoothstep(.04,.68,meadow.y);
           outgoingLight *= 1.-nearGround*clamp(.32-length(baked)*.25,.03,.30);
           outgoingLight += diffuseColor.rgb*(.045+baked*.18);
@@ -193,9 +197,11 @@ function canopyLighting(mat, atlas, clock, weather, surface) {
   };
   mat.customProgramCacheKey = () => 'roof-' + surface;
 }
-function districtLighting(material, clock, weather) {
+function districtLighting(material, clock, weather, stormAtlas) {
+  const glazing = material.name.startsWith('District glazing');
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { clock, weather });
+    if (stormAtlas) shader.uniforms.districtAtlas = { value: stormAtlas };
     shader.vertexShader = 'varying vec3 districtPoint;\n' + shader.vertexShader.replace('#include <project_vertex>', `
       vec4 districtVertex = vec4(transformed, 1.);
       #ifdef USE_INSTANCING
@@ -203,22 +209,43 @@ function districtLighting(material, clock, weather) {
       #endif
       districtPoint = (modelMatrix * districtVertex).xyz;
       #include <project_vertex>`);
-    shader.fragmentShader = 'varying vec3 districtPoint; uniform float clock, weather;\n'
+    shader.fragmentShader = `varying vec3 districtPoint; uniform float clock, weather;
+      ${stormAtlas ? `
+      uniform sampler2D districtAtlas;
+      vec3 districtCloud(vec3 ray) {
+        float az = atan(ray.x,-ray.z) - .01005*sin(clock*.39);
+        float el = asin(clamp(ray.y,-1.,1.)) + .0048*sin(clock*.30);
+        return texture2D(districtAtlas,vec2(.5+az/6.2831853,.5-el/3.14159265)).rgb;
+      }` : ''}
+    `
       + shader.fragmentShader.replace('#include <opaque_fragment>', `
         float cloud = .79 + .21*sin(districtPoint.x*.42 + districtPoint.z*.29 - clock*.21 + sin(districtPoint.z*.15));
         float distanceToRoof = length(cameraPosition - districtPoint);
-        float depth = 1. - exp(-max(0., distanceToRoof - 13.)*(.013 + .0048*weather));
-        float cloudTop = smoothstep(13., 56., districtPoint.y);
-        float veil = min(.97, .09 + .62*depth + .58*cloudTop);
-        vec3 lit = outgoingLight*cloud + diffuseColor.rgb*.186;
+        float depth = 1. - exp(-max(0., distanceToRoof - 11.)*(.022 + .008*weather));
+        float shelf = 5.*sin(districtPoint.x*.20 + districtPoint.z*.075 - clock*.076)
+          + 3.*sin(districtPoint.z*.28 + districtPoint.y*.16);
+        float cloudTop = smoothstep(2., 31., districtPoint.y + shelf);
+        float veil = 1. - (1. - .80*depth)*(1. - .98*cloudTop);
+        vec3 lit = outgoingLight*cloud + diffuseColor.rgb*.16;
         vec3 toBreak = (districtPoint - vec3(4.10, 3., -24.4))*vec3(.13, .16, .12);
         float spill = exp(-dot(toBreak, toBreak));
-        lit += vec3(.34, .21, .093)*spill*(1. - weather)*cloud;
+        lit += vec3(.13, .092, .058)*spill*(1. - weather)*cloud;
         vec3 fog = mix(vec3(.107, .167, .208), vec3(.19, .25, .29), cloudTop);
-        outgoingLight = mix(lit, fog, veil);
+        vec3 lineOfSight = normalize(districtPoint - cameraPosition);
+        ${stormAtlas ? `
+        fog = mix(fog,districtCloud(lineOfSight)*mix(.69,.48,weather),smoothstep(.15,1.,cloudTop));
+        ${glazing ? `
+        vec3 panelNormal = inverseTransformDirection(normal, viewMatrix);
+        vec3 reflected = districtCloud(reflect(lineOfSight,panelNormal));
+        float reflection = .042 + .15*pow(1. - clamp(abs(dot(panelNormal,lineOfSight)),0.,1.),2.);
+        lit += reflected*reflection*(.42 + .58*cloud);
+        float towerRim = exp(-pow((districtPoint.x-17.8)*.39,2.)-pow((districtPoint.y-9.)*.102,2.));
+        lit += vec3(.30,.19,.10)*towerRim*max(0.,-panelNormal.x)*(1. - weather);` : ''}
+        ` : ''}
+        outgoingLight = mix(lit, mix(fog, fog*vec3(.74,.88,1.07),depth), veil);
         #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => 'rooftop-district-fog';
+  material.customProgramCacheKey = () => `rooftop-district-${glazing}-${!!stormAtlas}`;
 }
 
 function rainCurtain() {
@@ -252,7 +279,7 @@ function rainCurtain() {
     fragmentShader: `
       uniform float amount;
       void main() {
-        gl_FragColor = vec4(.63, .77, .88, .23 * amount);
+        gl_FragColor = vec4(.55, .67, .77, .35 * amount);
         #include <colorspace_fragment>
       }`,
   });
@@ -262,10 +289,93 @@ function rainCurtain() {
   return rain;
 }
 
-function reflectSky(material, skyMap, clock, weather, gate, stormAtlas) {
+function puddleReflection(scene, group, surfaces, rain, variants, clock, weather, ultra) {
+  const target = new THREE.WebGLRenderTarget(ultra ? 768 : 480, ultra ? 432 : 270);
+  const camera = new THREE.PerspectiveCamera();
+  const up = new THREE.Vector3(), forward = new THREE.Vector3(), surfacePoint = new THREE.Vector3();
+  const frustum = new THREE.Frustum(), viewProjection = new THREE.Matrix4();
+  const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0));
+  const previousWorld = new THREE.Matrix4(), previousProjection = new THREE.Matrix4();
+  const bias = new THREE.Matrix4().set(.5,0,0,.5, 0,.5,0,.5, 0,0,.5,.5, 0,0,0,1);
+  const uniforms = {
+    puddleMirror: { value: target.texture },
+    mirrorProjection: { value: new THREE.Matrix4() },
+    mirrorWeight: { value: 0 },
+  };
+  const mirrorSurface = surfaces.find(mesh => mesh.name === 'web_Torii_mirror_puddle') ?? surfaces[0];
+  const previousBeforeRender = scene.onBeforeRender;
+  let lastClock, lastWeather, lastHeight, lastVisibility, reflecting = false;
+
+  function beforeScene(renderer, world, eye, renderTarget) {
+    if (reflecting) return;
+    previousBeforeRender.call(this,renderer,world,eye,renderTarget);
+    if (!group.visible || !eye.isPerspectiveCamera || renderer.xr.isPresenting) return;
+    viewProjection.multiplyMatrices(eye.projectionMatrix,eye.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(viewProjection,eye.coordinateSystem,eye.reversedDepth);
+    if (surfaces.every(mesh => !mesh.visible || !frustum.intersectsObject(mesh))) return;
+    const height = surfacePoint.set(0, .016, 0).applyMatrix4(mirrorSurface.matrixWorld).y;
+    camera.position.setFromMatrixPosition(eye.matrixWorld);
+    if (camera.position.y <= height) return;
+    const visibility = variants.reduce((bits,mesh) => (bits << 1) | Number(mesh.visible),0);
+    if (clock.value === lastClock && weather.value === lastWeather && height === lastHeight
+        && visibility === lastVisibility && previousWorld.equals(eye.matrixWorld)
+        && previousProjection.equals(eye.projectionMatrix)) return;
+    camera.position.y = 2*height - camera.position.y;
+    camera.up.copy(up.setFromMatrixColumn(eye.matrixWorld, 1));
+    camera.up.y *= -1;
+    eye.getWorldDirection(forward);
+    forward.y *= -1;
+    camera.lookAt(forward.add(camera.position));
+    camera.updateMatrixWorld();
+    camera.projectionMatrix.copy(eye.projectionMatrix);
+    camera.projectionMatrixInverse.copy(eye.projectionMatrixInverse);
+    uniforms.mirrorProjection.value.copy(bias).multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
+    clip.constant = -height - .002;
+
+    // The three puddle meshes share a plane. Draw once for this camera and time,
+    // without re-entering from water or changing the outer film pass's settings.
+    const activeTarget = renderer.getRenderTarget();
+    const cubeFace = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
+    const previousClipping = renderer.clippingPlanes, shadowUpdate = renderer.shadowMap.needsUpdate;
+    const autoShadows = renderer.shadowMap.autoUpdate;
+    const hidden = [...surfaces, rain].filter(mesh => mesh.visible);
+    reflecting = true;
+    for (const mesh of hidden) mesh.visible = false;
+    try {
+      renderer.clippingPlanes = [...previousClipping, clip];
+      renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
+      renderer.setRenderTarget(target);
+      renderer.clear();
+      renderer.render(world, camera);
+      uniforms.mirrorWeight.value = 1;
+      lastClock = clock.value;
+      lastWeather = weather.value;
+      lastHeight = height;
+      lastVisibility = visibility;
+      previousWorld.copy(eye.matrixWorld);
+      previousProjection.copy(eye.projectionMatrix);
+    } finally {
+      renderer.setRenderTarget(activeTarget, cubeFace, mip);
+      renderer.clippingPlanes = previousClipping;
+      renderer.shadowMap.autoUpdate = autoShadows;
+      renderer.shadowMap.needsUpdate = shadowUpdate;
+      for (const mesh of hidden) mesh.visible = true;
+      reflecting = false;
+    }
+  }
+  // Run before the outer pass prepares its clipping uniforms and draw list.
+  scene.onBeforeRender = beforeScene;
+  return { uniforms, dispose() {
+    if (scene.onBeforeRender === beforeScene) scene.onBeforeRender = previousBeforeRender;
+    target.dispose();
+  } };
+}
+
+function reflectSky(material, skyMap, clock, weather, openingVisible, gate, stormAtlas, mirror) {
   // The horizon, cloud opening and glitter in the water follow the actual viewing ray.
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, { vault: { value: skyMap }, clock, weather });
+    Object.assign(shader.uniforms, { vault: { value: skyMap }, clock, weather, openingVisible });
+    if (mirror) Object.assign(shader.uniforms, mirror.uniforms);
     if (stormAtlas) shader.uniforms.stormAtlas = { value: stormAtlas };
     if (gate) shader.uniforms.gateFromWorld = { value: gate };
     shader.vertexShader = 'varying vec3 rooftopPoint;\n' + shader.vertexShader.replace(
@@ -275,7 +385,8 @@ function reflectSky(material, skyMap, clock, weather, gate, stormAtlas) {
     shader.fragmentShader = `
       varying vec3 rooftopPoint;
       uniform sampler2D vault;
-      uniform float clock, weather;
+      uniform float clock, weather, openingVisible;
+      ${mirror ? 'uniform sampler2D puddleMirror; uniform mat4 mirrorProjection; uniform float mirrorWeight;' : ''}
     ` + CLOUD_DRIFT + (stormAtlas ? STORM_REFLECTION : '') + (gate ? `
       uniform mat4 gateFromWorld;
       float boxSilhouette(vec2 p, vec2 center, vec2 halfSize) {
@@ -296,21 +407,34 @@ function reflectSky(material, skyMap, clock, weather, gate, stormAtlas) {
       }
     ` : '') + shader.fragmentShader.replace('#include <opaque_fragment>', `
       vec2 p = rooftopPoint.xz;
-      vec2 n = vec2(sin(49.*p.y + 2.4*sin(11.*p.x) + clock),
-                    sin(38.*p.x - 13.*p.y + clock*1.4));
+      vec2 cell = floor(p*8.0);
+      float phase = fract(sin(dot(cell,vec2(41.17,63.29)))*275.19 + clock*.83);
+      vec2 offset = fract(p*8.0)-.5;
+      float radius = length(offset);
+      float ring = cos(45.*(radius - phase*.72)) * exp(-16.*abs(radius - phase*.72)) * (1. - phase);
+      vec2 n = offset * ring + .19*vec2(sin(44.*p.y + clock),sin(38.*p.x - 13.*p.y + clock*1.4));
       vec3 eye = normalize(cameraPosition - rooftopPoint);
       vec3 refl = reflect(-eye, normalize(vec3(n.x*(.003+.025*weather),1.,n.y*(.006+.021*weather))));
       vec2 uv = vec2(.5 + atan(refl.x, -refl.z)/2.7925268,
                      (540.-300.*refl.y/max(.025,length(refl.xz)))/630.);
       uv = clamp(uv,.001,.999);
       vec3 reflected = texture2D(vault, driftingCloudUV(uv, clock)).rgb;
-      ${stormAtlas ? 'reflected = wetStormReflection(refl,reflected,clock);' : ''}
-      reflected *= mix(vec3(.81,.88,.92),vec3(.45,.55,.63),weather);
+      ${stormAtlas ? 'reflected = wetStormReflection(refl,reflected,clock,openingVisible);' : ''}
       ${gate ? 'reflected = toriiReflection(rooftopPoint,refl,reflected);' : ''}
-      outgoingLight = mix(outgoingLight*.35, reflected, .25+.62*pow(1.-max(0.,eye.y),1.6));
+      ${mirror ? `
+      vec4 projected = mirrorProjection * vec4(rooftopPoint, 1.);
+      vec2 wetUV = projected.xy / projected.w + n*(.0009 + .009*weather);
+      vec2 margin = min(wetUV, 1.-wetUV);
+      float inside = smoothstep(0., .025, min(margin.x,margin.y));
+      vec3 sceneReflection = texture2D(puddleMirror, clamp(wetUV,.001,.999)).rgb;
+      reflected = mix(reflected,sceneReflection,mirrorWeight*inside*mix(.95,.73,openingVisible));
+      ` : ''}
+      reflected *= mix(vec3(.73,.81,.86),vec3(.53,.63,.69),weather);
+      outgoingLight = mix(vec3(.020,.028,.033) + outgoingLight*.40, reflected,
+        .26 + .56*pow(1.-max(0.,eye.y),1.8));
       #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => `roof-water-${!!gate}-${!!stormAtlas}`;
+  material.customProgramCacheKey = () => `roof-water-${!!gate}-${!!stormAtlas}-${!!mirror}`;
 }
 
 /**
@@ -319,6 +443,15 @@ function reflectSky(material, skyMap, clock, weather, gate, stormAtlas) {
  * authored in the .blend at 16:9. update takes seconds and rain from 0 (light
  * shower under the opening) to 1 (full rain).
  * The caller owns renderer size, tone mapping, shadow enablement and pass order.
+ *
+ * Optional handles for variants sharing this set:
+ * floorMaterial and puddleMaterial are the live surface materials (or null).
+ * vegetationMaterials is an array of live foliage materials with wind support.
+ * sky is the complete backdrop group. hole is the painted opening and rim
+ * inside sky. Hide either via .visible; supply an overcast background behind
+ * the dome if hiding just hole. beams is an array of light-shaft meshes and rain
+ * is the built-in streaks object. Far-away light patches follow update(t, rain).
+ * Material and object handles are owned by this set and released by dispose().
  */
 export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
   const ultra = quality === '4k';
@@ -328,9 +461,9 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
   const presets = Object.fromEntries(['lowWide', 'highWide', 'flowers', 'toriiClose'].map(name => [name, group.getObjectByName('preset_' + name)]));
   const geometries = new Set(), materials = new Set(), textures = new Set(), instances = [];
   const foliage = [];
-  const cloudMeshes = [];
+  const cloudMeshes = [], backdrop = [], aperture = [], puddles = [];
   const craft = new Set(), district = new Set();
-  let sky, cloudCover, cloudRim, cloudBanks, water, ground, tank;
+  let sky, cloudCover, cloudRim, cloudBanks, water, ground;
   const anisotropy = Math.min(8, renderer?.capabilities.getMaxAnisotropy() ?? 1);
   group.traverse(mesh => {
     if (!mesh.isMesh) return;
@@ -345,11 +478,13 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
         depthWrite: false, fog: false, toneMapped: false });
       mesh.material = sky;
       mesh.renderOrder = -100;
+      aperture.push(mesh);
       materials.add(sky);
     } else if (mat.name === 'Storm cloud cover') {
       cloudCover ??= new THREE.MeshBasicMaterial({ map: mat.map ?? mat.emissiveMap,
         side: THREE.DoubleSide, depthWrite: true, fog: false, toneMapped: false });
       mesh.material = cloudCover;
+      backdrop.push(mesh);
       cloudMeshes.push(mesh);
       materials.add(cloudCover);
     } else if (mat.name === 'Storm aperture alpha') {
@@ -357,6 +492,7 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
         transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
       mesh.material = cloudRim;
       mesh.renderOrder = -10;
+      aperture.push(mesh);
       cloudMeshes.push(mesh);
       materials.add(cloudRim);
     } else if (mat.name === 'Storm bank alpha') {
@@ -364,12 +500,23 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
         depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
       mesh.material = cloudBanks;
       mesh.renderOrder = 1;
+      backdrop.push(mesh);
       cloudMeshes.push(mesh);
       materials.add(cloudBanks);
     } else {
       mesh.receiveShadow = true;
-      mesh.castShadow = !['Puddle', 'Crevice', 'Canopy lightmap'].includes(mat.name);
-      if (mat.name === 'Puddle') water = mat;
+      mesh.castShadow = !['Puddle', 'Wet paving fringe', 'Crevice', 'Canopy lightmap'].includes(mat.name);
+      if (mat.name === 'Puddle') {
+        water = mat;
+        mat.depthWrite = false;
+        mesh.renderOrder = 2;
+        puddles.push(mesh);
+      }
+      if (mat.name === 'Wet paving fringe') {
+        mat.depthWrite = false;
+        mesh.renderOrder = 1;
+      }
+      if (mat.name === 'Tank steel') mat.emissive.setRGB(.019,.025,.028);
       if (mat.name === 'Canopy lightmap') ground = mat;
       if (mat.name === 'Botanical pigment' || mat.name === 'Flower bank') foliage.push(mesh);
       if (mat.name.startsWith('Torii ') || mat.name.startsWith('Shrine ')) craft.add(mat);
@@ -377,22 +524,22 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
         mesh.castShadow = mesh.receiveShadow = false;
         district.add(mat);
       }
-      if (mesh.name === 'web_Rooftop_water_tank' || mesh.name.startsWith('web_Tank_harness')) {
-        // The tower cuts off most of the sky on this side of the roof.
-        tank ??= Object.assign(mat.clone(), {
-          emissive: new THREE.Color('#a6bdda'), emissiveMap: mat.map, emissiveIntensity: .16,
-        });
-        mesh.material = tank;
-        materials.add(tank);
-      }
     }
   });
+  const skyNode = new THREE.Group(), hole = new THREE.Group();
+  skyNode.name = 'Rooftop sky';
+  hole.name = 'Cloud opening paint and rim';
+  skyNode.add(hole);
+  group.add(skyNode);
+  for (const mesh of backdrop) skyNode.attach(mesh);
+  for (const mesh of aperture) hole.attach(mesh);
+  const vegetationMaterials = [...new Set(foliage.map(mesh => mesh.material))];
   const clock = { value: 0 }, weather = { value: 0 };
-  for (const material of district) districtLighting(material, clock, weather);
+  for (const material of district) districtLighting(material, clock, weather, cloudCover?.map);
   if (sky) animateSky(sky, clock);
   if (ground?.map) {
     canopyLighting(ground, ground.map, clock, weather, 'ground');
-    for (const mat of new Set(foliage.map(mesh => mesh.material))) {
+    for (const mat of vegetationMaterials) {
       canopyLighting(mat, ground.map, clock, weather, 'foliage');
     }
     for (const mat of craft) canopyLighting(mat, ground.map, clock, weather, 'craft');
@@ -409,10 +556,16 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
   }
   const anchor = group.getObjectByName('ToriiReflectionAnchor');
   group.updateMatrixWorld(true);
-  if (water && sky?.map) {
-    reflectSky(water,sky.map,clock,weather,anchor?.matrixWorld.clone().invert(),cloudCover?.map);
-  }
   const rain = rainCurtain();
+  rain.renderOrder = 3;
+  const beams = SHAFTS.map(([foot,top,radius,gain]) => shaft(foot,top,radius,gain,weather));
+  const beamMeshes = beams.map(({ mesh }) => mesh);
+  const openingVisible = { value: 1 };
+  const mirror = water && sky?.map && scene.isScene
+    ? puddleReflection(scene, group, puddles, rain, [skyNode,hole,...beamMeshes], clock, weather, ultra) : null;
+  if (water && sky?.map) {
+    reflectSky(water,sky.map,clock,weather,openingVisible,anchor?.matrixWorld.clone().invert(),cloudCover?.map,mirror);
+  }
   geometries.add(rain.geometry);
   materials.add(rain.material);
   const fill = new THREE.HemisphereLight('#a9c8ee', '#445651', .48);
@@ -426,7 +579,6 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
   sun.shadow.normalBias = .009;
   sun.shadow.autoUpdate = false;
   sun.shadow.needsUpdate = true;
-  const beams = SHAFTS.map(([foot,top,radius,gain]) => shaft(foot,top,radius,gain,weather));
   for (const { mesh: beam } of beams) {
     group.add(beam);
     geometries.add(beam.geometry);
@@ -458,8 +610,9 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
     if (renderer && sun.shadow.needsUpdate) renderer.shadowMap.needsUpdate = true;
     clock.value = rain.material.uniforms.time.value = t;
     weather.value = amount;
+    openingVisible.value = Number(skyNode.visible && hole.visible);
     // The opening leaves the remainder of the roof in a light passing shower.
-    rain.material.uniforms.amount.value = .23+.77*amount;
+    rain.material.uniforms.amount.value = .32+.68*amount;
     sky?.color.copy(CLEAR).lerp(OVERCAST, amount * .79).multiplyScalar(.69);
     const stormLight = THREE.MathUtils.lerp(.91,.65,amount);
     cloudCover?.color.setScalar(stormLight);
@@ -481,8 +634,13 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
   update();
   return {
     group, presets, update,
+    handles: {
+      floorMaterial: ground ?? null, puddleMaterial: water ?? null, vegetationMaterials,
+      sky: skyNode, hole, beams: beamMeshes, rain,
+    },
     dispose() {
       group.removeFromParent();
+      mirror?.dispose();
       sun.shadow.dispose();
       instances.forEach(mesh => mesh.dispose());
       geometries.forEach(geometry => geometry.dispose());
