@@ -16,6 +16,7 @@ import math as m
 import random
 
 import bpy
+import bmesh
 import numpy as np
 import OpenImageIO as oiio
 from mathutils import Vector
@@ -345,6 +346,8 @@ FLOWER_CAM = ((2.94,5.77,1.34),(3.64,7.08,1.11))
 CANOPY_MIN = (-5,-3)
 CANOPY_SIZE = 13
 PAVING_ROWS = (.65,1.92,3.24,4.55,5.83,7.2)
+SEAM = (.006,.014,.0025)  # groove half-width, depth and arris bevel (m)
+TEST_SLAB = (3,2)  # paving row and column beside the grated scupper
 
 
 def vertices(mesh):
@@ -1747,7 +1750,10 @@ def paving_texture(slab):
     vertical=abs((across+.715)%1.43-.715)
     joint=np.minimum(horizontal,vertical)
     moss_wandering=joint+.050*(film-.47)
-    closed_joint=smooth((.023-joint)*57.)
+    # The seams are real grooves now; the map only carries silt and worn arrises.
+    silt=smooth((SEAM[0]+.003-joint)*300.)
+    arris=smooth((.026+.016*(noise(41.,7,51)-.5)-joint)*110.)
+    edge_chip=smooth((noise(13.,33,17)-.64)*9.)*smooth((.040-joint)*70.)
 
     border=vertices(slab.data)[:,:2].tolist()
     edge=distance([border+[border[0]]],.65)
@@ -1783,19 +1789,23 @@ def paving_texture(slab):
         .56*smooth((.05-cracks)*30.),
     ))
     tone=155.+8.*np.sin(row*3.07+column*2.20)+17.*(blotch-.5)+13.*(grit-.5)
-    tone-=28.*old_water+18.*streaks+36.*drains+32.*edge_grime+48.*closed_joint+52.*fissure+37.*chip
+    # Pigment only: stains, silt and moss. No painted joint shadow, crack or chip occlusion.
+    tone-=28.*old_water+18.*streaks+36.*drains+32.*edge_grime+16.*silt+20.*fissure
+    tone+=9.*edge_chip
     concrete=np.stack((tone+3.,tone+4.5,tone+1.),axis=2)
     green=np.stack((tone*.40+24.,tone*.49+30.,tone*.34+20.),axis=2)
     color=np.clip((concrete*(1.-moss[:,:,None])+green*moss[:,:,None])*.85,10,240)
-    height=.00065*(pitting-.5)+.0016*(grit-.5)-.0035*fissure-.0034*closed_joint-.0065*chip+.0018*moss
-    roughness=np.clip(.264+.055*(film-.5)-.080*old_water-.057*drains+.042*moss,.15,.31)
+    height=(.00065*(pitting-.5)+.0016*(grit-.5)-.0035*fissure-.0065*chip+.0018*moss
+            -.0016*arris-.0035*edge_chip)
+    roughness=np.clip(.264+.055*(film-.5)+.030*(grit-.5)+.022*(pitting-.5)+.020*arris
+                      -.080*old_water-.057*drains+.042*moss,.15,.33)
     return color,height,roughness
 
 
 def weathered_floor(scene,directory):
     slab=scene.objects['Roof slab']
     color,height,roughness=paving_texture(slab)
-    if scene.get('weathered_paving_atlas')==2:
+    if scene.get('weathered_paving_atlas')==3:
         return height,roughness,False
     seam=scene.objects.get('Concrete expansion joints')
     if seam:
@@ -1833,8 +1843,105 @@ def weathered_floor(scene,directory):
     tree.links.new(texture.outputs['Color'],surface.inputs['Roughness'])
     surface.inputs['Coat Weight'].default_value=.27
     surface.inputs['Coat Roughness'].default_value=.16
-    scene['weathered_paving_atlas']=2
+    scene['weathered_paving_atlas']=3
     return height,roughness,True
+
+
+def seam_cutter(cell=None):
+    """Boxes along the same joints paving_texture() paints; one cell's frame for the slab test."""
+    g=Mesh()
+    w,top=2*SEAM[0],.01
+    h,z=top+SEAM[1],(top-SEAM[1])/2
+    bands=(-4.5,)+PAVING_ROWS+(9.5,)
+    for row,(lo,hi) in enumerate(zip(bands,bands[1:])):
+        off=2.1-((row-1)%2)*.43
+        if cell and row!=cell[0]:
+            continue
+        xs=[1.43*k-off for k in (range(cell[1],cell[1]+2) if cell else range(-2,9))]
+        if cell:
+            for y in (lo,hi):
+                g.box((xs[0]+.715,y,z),(1.43+w,w,h),(128,128,128))
+        for x in xs:
+            g.box((x,(lo+hi)/2,z),(w,hi-lo+w,h),(128,128,128))
+    if not cell:
+        for y in PAVING_ROWS:
+            g.box((2.,y,z),(16.,w,h),(128,128,128))
+    return g
+
+
+def recessed_seams(scene, cell=None):
+    """Cut real joints into the roof deck: grooves SEAM deep with a small bevelled arris."""
+    if scene.get('recessed_seams')==1:
+        return False
+    slab=scene.objects['Roof slab']
+    data=seam_cutter(cell).data('Seam cutter',slab.active_material)
+    bm=bmesh.new()
+    bm.from_mesh(data)
+    bmesh.ops.remove_doubles(bm,verts=bm.verts,dist=1e-5)
+    bm.to_mesh(data)
+    bm.free()
+    knife=bpy.data.objects.new('Seam cutter',data)
+    scene.collection.objects.link(knife)
+    depth=slab.modifiers.new('Slab depth','SOLIDIFY')
+    depth.thickness=.03
+    depth.offset=-1 if slab.data.polygons[0].normal.z>0 else 1
+    cut=slab.modifiers.new('Recessed joints','BOOLEAN')
+    cut.object=knife
+    cut.operation='DIFFERENCE'
+    cut.solver='EXACT'
+    cut.use_self=True
+    cut.use_hole_tolerant=True
+    arris=slab.modifiers.new('Arris','BEVEL')
+    arris.width=SEAM[2]
+    arris.segments=2
+    arris.limit_method='ANGLE'
+    graph=bpy.context.evaluated_depsgraph_get()
+    mesh=bpy.data.meshes.new_from_object(slab.evaluated_get(graph),preserve_all_data_layers=True,depsgraph=graph)
+    old=slab.data
+    slab.modifiers.clear()
+    slab.data=mesh
+    bpy.data.meshes.remove(old)
+    mesh.name='Roof deck with recessed joints'
+    bpy.data.objects.remove(knife,do_unlink=True)
+    bpy.data.meshes.remove(data)
+    bm=bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.delete(bm,geom=[f for f in bm.faces if f.normal.z<-.9],context='FACES')
+    bm.to_mesh(mesh)
+    bm.free()
+    if cell is None:
+        scene['recessed_seams']=1
+    return True
+
+
+def slab_preview(out):
+    """Seam and arris check under a temporary grazing sun: textured, then neutral grey. Never saved."""
+    scene=bpy.context.scene
+    keep={'Roof slab','Grated scupper','Cracked screed','Torii footings and approach'}
+    for o in scene.objects:
+        o.hide_render=o.type!='CAMERA' and o.name not in keep
+    world=bpy.data.worlds.new('Slab test fill')
+    world.use_nodes=True
+    bg=world.node_tree.nodes['Background']
+    bg.inputs['Color'].default_value=(.55,.60,.68,1)
+    bg.inputs['Strength'].default_value=.06
+    scene.world=world
+    lamp=bpy.data.lights.new('Grazing test light','SUN')
+    lamp.energy=9.
+    lamp.angle=m.radians(1.5)
+    light=obj(scene.collection,'Grazing test light',lamp)
+    low=m.radians(6)
+    travel=V((.72,-.69,0)).normalized()*m.cos(low)+V((0,0,-m.sin(low)))
+    light.rotation_euler=travel.to_track_quat('-Z','Y').to_euler()
+    set_camera(scene.collection,'Slab test',(.45,2.45,.55),(1.5,3.75,0),40)
+    gpu()
+    out.mkdir(parents=True,exist_ok=True)
+    still('Slab test',out/'Slab test - Textured grazing.png',2560,64)
+    surface=scene.objects['Roof slab'].active_material.node_tree.nodes['Principled BSDF']
+    for link in list(surface.inputs['Base Color'].links):
+        surface.id_data.links.remove(link)
+    surface.inputs['Base Color'].default_value=(.2,.2,.2,1)
+    still('Slab test',out/'Slab test - Neutral grazing.png',2560,64)
 
 
 def polish_storm_light(scene):
@@ -2522,6 +2629,7 @@ def main():
     parser.add_argument('--tank-still',type=Path)
     parser.add_argument('--city-still',type=Path)
     parser.add_argument('--proof',type=Path)
+    parser.add_argument('--slab-test',type=Path,help='render the one-slab seam check and stop without saving')
     parser.add_argument('--native-only',action='store_true')
     args=parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
     bpy.ops.wm.open_mainfile(filepath=str((args.base or SOURCE).resolve()),use_scripts=False)
@@ -2539,15 +2647,19 @@ def main():
         grass = thin_grass(bpy.context.scene)
         pavement = wet_pavement(bpy.context.scene)
         finish = finish_wet_paving(bpy.context.scene)
+        seams = recessed_seams(bpy.context.scene, TEST_SLAB if args.slab_test else None)
         paving_height,paving_roughness,aged = weathered_floor(bpy.context.scene,directory)
         district = build_district(bpy.context.scene)
         tank = weather_tank(bpy.context.scene,directory)
         lit = polish_storm_light(bpy.context.scene)
+        if args.slab_test:
+            slab_preview(args.slab_test)
+            return
         if args.proof:
             gpu()
             still('lowWide',args.proof,960,10)
             return
-        if args.base or native_updated or polished or simple_gate or storm or grass or pavement or finish or aged or district or tank or lit:
+        if args.base or native_updated or polished or simple_gate or storm or grass or pavement or finish or seams or aged or district or tank or lit:
             bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE),compress=True)
         if args.stills:
             gpu()
