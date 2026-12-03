@@ -84,7 +84,8 @@ export function readSurface(group) {
         if (y < .45 && y > lower[cell]) lower[cell] = y;
       });
       if (blocker) raster(a, b, c, 0, (cell, y) => {
-        if (y > .14 && (y < 1.3 || /tank|top rail/i.test(name))) blocked[cell] = 1;
+        const clearance = gate ? 1.60 : 1.30;
+        if (y > .14 && (y < clearance || /tank|top rail/i.test(name))) blocked[cell] = 1;
       });
       // A vertical post's side faces have zero area in a top-down projection.
       // Fill a horizontal cross section so the gate opening stays walkable.
