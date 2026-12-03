@@ -19,8 +19,8 @@ export const impactGLSL = `
       vec4 hit = strikeAt(p + vec2(float(i),float(j))*.25);
       vec2 d = p-hit.xy;
       float r = length(d), age = max(0., rainTime-hit.z);
-      float wave = (r-.46*age)*99.;
-      slope += d/max(.008,r) * cos(wave) * exp(-.45*abs(wave)-3.*age) * hit.w;
+      float wave = (r-(.24+.15*fract(hit.x*21.17+hit.y*7.93))*age)*134.;
+      slope += d/max(.008,r) * cos(wave) * exp(-.45*abs(wave)-4.6*age) * hit.w;
     }
     return slope;
   }`;
@@ -56,7 +56,7 @@ function batch(template, landing, cycle, uniforms, body, fragment) {
 }
 
 export function makeDrops(surface, ultra) {
-  const count = ultra ? 7400 : 2900;
+  const count = ultra ? 9000 : 3450;
   const targets = new Float32Array(count * 4), timing = new Float32Array(count * 4);
   const data = new Float32Array(FIELD * FIELD * 4);
   const texture = new THREE.DataTexture(data, FIELD, FIELD, THREE.RGBAFormat, THREE.FloatType);
@@ -90,13 +90,13 @@ export function makeDrops(surface, ultra) {
   const streaks = batch(plane, landing, cycle, uniforms, `
     float fall=age/cycle.x, drip=step(cycle.w,0.);
     float h=cycle.z*(1.-mix(fall,fall*fall,drip));
-    float len=min(cycle.z-h,.07+.11*abs(cycle.w));
+    float len=min(cycle.z-h,.09+.17*abs(cycle.w));
     h+=(position.y+.5)*len;
     p += vec3(-${WIND[0]}*h*(1.-drip),h,-${WIND[1]}*h*(1.-drip));
     vec4 view=modelViewMatrix*vec4(p,1.);
     view.x+=position.x*(.004+.0025*abs(cycle.w));
     gl_Position=projectionMatrix*view;
-    opacity=(.17+.12*abs(cycle.w))*smoothstep(0.,.07,fall);
+    opacity=(.23+.15*abs(cycle.w))*smoothstep(0.,.07,fall);
   `, `float edge=1.-pow(abs(vUv.x*2.-1.),2.);
     gl_FragColor=vec4(.61,.75,.84,edge*opacity*(1.-.72*vUv.y));`);
   // One small crown per strike. The droplets arc outward and fall under gravity.

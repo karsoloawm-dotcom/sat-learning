@@ -17,7 +17,7 @@ function stormDome(atlas, time) {
         float rim=1.-smoothstep(.065,.135,length((uv-vec2(.5028,.35))*vec2(1.8,1.)));
         clouds=mix(clouds,texture2D(atlas,vec2(fract(uv.x+.29),uv.y)).rgb,rim);
         vec3 horizon=vec3(.155,.205,.247);
-        gl_FragColor=vec4(mix(horizon,clouds*vec3(.71,.78,.82),smoothstep(-.10,.32,d.y)*.9),1.);
+        gl_FragColor=vec4(mix(horizon,clouds*vec3(.71,.78,.82)*(1.-.42*smoothstep(.22,.87,d.y)),smoothstep(-.10,.32,d.y)*.9),1.);
         #include <colorspace_fragment>
       }`,
   });
@@ -87,17 +87,19 @@ function wetFloor(source, puddle, uniforms, mirror) {
       {
       vec2 p=wetPoint.xz;
       float relief=.36*sin(1.9*p.x+.73*p.y)+.27*sin(2.13*p.y-.4*p.x)+.15*sin(5.1*p.x+2.6*p.y);
-      float pool=${puddle ? '1.' : 'smoothstep(relief-.09,relief+.08,saturation-.48)'};
+      float pool=${puddle ? '1.' : 'smoothstep(relief-.09,relief+.08,saturation*.24-.36)'};
       vec2 slope=rippleSlope(p);
       float grain=sin(p.x*119.+sin(p.y*71.))*sin(p.y*111.);
       vec3 eye=normalize(cameraPosition-wetPoint);
       vec3 n=normalize(vec3(slope.x*.14+grain*.016,1.,slope.y*.14));
       vec4 projection=mirrorVP*vec4(wetPoint.x,.018,wetPoint.z,1.);
       vec2 st=.5+.5*projection.xy/projection.w;
-      st+=slope*.004+(1.-pool)*grain*.0016;
-      vec3 image=texture2D(mirror,clamp(st,.002,.998),1.-pool).rgb;
+      st+=slope*.003+(1.-pool)*(normal.xy*.009+grain*.003);
+      vec3 image=texture2D(mirror,clamp(st,.002,.998),3.*(1.-pool)).rgb;
       float fresnel=pow(1.-max(0.,dot(n,eye)),2.1);
-      outgoingLight=mix(outgoingLight*vec3(.50,.54,.56),image,.10+.25*pool+(.40+.18*pool)*fresnel);
+      float gloss=mix(.025+.07*fresnel,.34+.48*fresnel,pool);
+      vec3 paving=${puddle ? 'outgoingLight*.76' : 'mix(dry,wet,.38)*(.80+.10*grain+.21*dot(normal-nonPerturbedNormal,vec3(.4,.8,.2)))'};
+      outgoingLight=mix(paving,image,gloss);
       outgoingLight+=vec3(.12,.16,.18)*length(slope)*pool;
       }
       #include <opaque_fragment>`);
@@ -108,16 +110,23 @@ function wetFloor(source, puddle, uniforms, mirror) {
 
 function wetPlant(source, uniforms) {
   const mat = source.clone();
-  mat.roughness = .37;
+  mat.roughness = .54;
+  mat.metalness = 0;
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = impactGLSL + 'uniform float saturation;\n' +
+    shader.fragmentShader = 'varying float plantTone;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
+      vec3 pigment=diffuseColor.rgb*mix(vec3(.52,.67,.55),vec3(.74,.73,.52),plantTone);
+      float wrap=.47+.36*abs(normal.y)+.13*normal.x;
+      outgoingLight=pigment*wrap + min(reflectedLight.directSpecular,vec3(.035))*.38;
+      #include <opaque_fragment>`);
+    shader.vertexShader = impactGLSL + 'varying float plantTone; uniform float saturation;\n' +
       shader.vertexShader.replace('#include <project_vertex>', `
         mat4 shoot=modelMatrix;
         #ifdef USE_INSTANCING
           shoot=shoot*instanceMatrix;
         #endif
         vec3 tip=(shoot*vec4(transformed,1.)).xyz;
+        plantTone=fract(sin(dot(shoot[3].xz,vec2(73.1,29.4)))*1247.3);
         float h=clamp(tip.y-max(0.,shoot[3].y),0.,1.);
         float angle=1.1*sin(dot(tip.xz,vec2(2.3,1.7)));
         float impulse=bendImpulse(tip.xz);
@@ -141,7 +150,7 @@ export async function createRainRooftop(renderer, quality = 'auto') {
   const saturation = { value: .46 }, uniforms = {...drops.uniforms, saturation};
   const handles = roof.handles;
   const layers = handles ? [handles.sky, handles.hole, handles.rain, ...handles.beams] : [];
-  const swaps = [], made = new Map(), omitted = [drops.group];
+  const cards = [], swaps = [], made = new Map(), omitted = [drops.group];
   let atlas;
   roof.group.traverse(mesh => {
     const name = mesh.name.replaceAll('_',' ');
@@ -155,15 +164,72 @@ export async function createRainRooftop(renderer, quality = 'auto') {
     const puddle=mat===handles?.puddleMaterial || mat.name==='Puddle';
     const plant=handles?.vegetationMaterials.includes(mat) || isPlant(mesh);
     if (floor || puddle || (plant && !ultra)) omitted.push(mesh);
-    if (!(floor || puddle || plant || /torii|shrine|rail|tank|iron|zinc/i.test(mat.name+' '+name))) return;
-    const key = mat.uuid + (floor ? 'floor' : '');
+    const district=mat.name.startsWith('District ');
+    const leafCard=/Foreground.leaves|Shrubs.and.ivy|Weeds/i.test(name) && mesh.isInstancedMesh;
+    if (leafCard) cards.push([mesh,mesh.geometry,leafSprig(mesh.geometry)]);
+    if (!(floor || puddle || plant || district || /torii|shrine|rail|tank|iron|zinc/i.test(mat.name+' '+name))) return;
+    const key = mat.uuid + (floor ? 'floor' : leafCard ? 'card' : '');
     if (!made.has(key)) {
       let wet;
       if (floor || puddle) wet = wetFloor(mat, puddle, uniforms, mirror);
-      else if (plant) wet = wetPlant(mat, uniforms);
+      else if (plant) {
+        wet = wetPlant(mat, uniforms);
+        if (leafCard) {
+          const compile=wet.onBeforeCompile;
+          wet.onBeforeCompile=shader=>{
+            compile(shader);
+            shader.vertexShader='varying vec2 bladeUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbladeUV=uv;');
+            shader.fragmentShader='varying vec2 bladeUV;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+              #include <color_fragment>
+              float width=pow(max(.001,sin(bladeUV.y*3.14159)),.74);
+              float across=abs(2.*bladeUV.x-1.);
+              if(across>width)discard;
+              float vein=exp(-across*35.)+.20*pow(.5+.5*cos((bladeUV.y-across*.22)*70.),12.);
+              diffuseColor.rgb*=.90+.19*vein;`);
+          };
+          wet.customProgramCacheKey=()=>'rain-leaf-card';
+        }
+      }
+      else if (district) {
+        wet=mat.clone();
+        if (mat.name.startsWith('District windows')) {
+          wet.emissive.setRGB(.62,.27,.09); wet.emissiveIntensity=.72;
+        } else wet.color.multiplyScalar(.64);
+        wet.onBeforeCompile=shader=>{
+          shader.uniforms.rainTime=uniforms.rainTime;
+          shader.fragmentShader='uniform float rainTime;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+            float range=length(vViewPosition);
+            float curtain=smoothstep(14.,80.,range)*(.5+.5*sin(vViewPosition.x*.36+vViewPosition.z*.11+rainTime*.24));
+            outgoingLight=mix(outgoingLight,vec3(.17,.22,.25),curtain*.30);
+            #include <opaque_fragment>`);
+        };
+        wet.customProgramCacheKey=()=>'rain-district';
+      }
       else {
         wet = mat.clone(); wet.color.multiplyScalar(.72); wet.roughness=.20;
-        wet.metalness=Math.min(.65, (wet.metalness || 0)+.13);
+        wet.metalness=.12;
+        if (mat.name==='Torii vermilion') {
+          wet.onBeforeCompile=shader=>{
+            shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
+              #include <color_fragment>
+              float wood=dot(diffuseColor.rgb,vec3(.34,.54,.12));
+              diffuseColor.rgb=vec3(.30,.043,.023)*(.36+2.3*sqrt(max(wood,0.)));
+            `);
+          };
+          wet.customProgramCacheKey=()=>'rain-vermilion';
+        } else if (/steel|iron|zinc/i.test(mat.name)) {
+          wet.roughness=.41; wet.metalness=.16;
+          wet.onBeforeCompile=shader=>{
+            shader.vertexShader='varying vec3 steelPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsteelPoint=(modelMatrix*vec4(position,1.)).xyz;');
+            shader.fragmentShader='varying vec3 steelPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+              #include <color_fragment>
+              vec2 st=vec2(dot(steelPoint.xz,vec2(1.,.79)),steelPoint.y);
+              float streak=sin(st.x*32.+1.3*sin(st.x*13.+st.y*2.))*sin(st.x*11.-st.y*3.);
+              diffuseColor.rgb=mix(diffuseColor.rgb*.84,vec3(.105,.045,.025),smoothstep(.35,.93,streak)*.72);
+            `);
+          };
+          wet.customProgramCacheKey=()=>'rain-painted-steel';
+        }
       }
       made.set(key,wet);
     }
@@ -179,6 +245,7 @@ export async function createRainRooftop(renderer, quality = 'auto') {
   let rainy, amount = 1, time = 0, elapsed = 0;
   function setRain(on) {
     rainy = on;
+    for (const [mesh,dry,wet] of cards) mesh.geometry=on ? wet : dry;
     for (const [mesh,dry,wet] of swaps) mesh.material = on ? wet : dry;
     for (const layer of layers) layer.visible = !on;
     dome.visible = drops.group.visible = fill.visible = rim.visible = on;
@@ -191,7 +258,7 @@ export async function createRainRooftop(renderer, quality = 'auto') {
   return {
     scene, presets: roof.presets, surface, setRain,
     setDensity(name) { amount = DENSITY[name]; drops.density(amount); },
-    inPuddle(x,z) { return rainy && (saturation.value-.48>puddleLevel(x,z) || surface.isPuddle(x,z)); },
+    inPuddle(x,z) { return rainy && (saturation.value*.24-.36>puddleLevel(x,z) || surface.isPuddle(x,z)); },
     footstep(x,z) { drops.footstep(x,z,time); },
     render(camera, dt, reduced) {
       elapsed += dt;
@@ -207,6 +274,7 @@ export async function createRainRooftop(renderer, quality = 'auto') {
     },
     dispose() {
       mirror.dispose(); drops.dispose(); dome.geometry.dispose(); dome.material.dispose();
+      for (const [,,geo] of cards) geo.dispose();
       for (const mat of made.values()) mat.dispose();
       roof.dispose();
     },
