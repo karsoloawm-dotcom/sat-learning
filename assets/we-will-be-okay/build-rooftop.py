@@ -1884,9 +1884,16 @@ def district_material(name,roughness,metal,*,native):
     color=next(n for n in nodes if n.type=='VERTEX_COLOR').outputs['Color']
     if name=='District windows':
         links.new(color,surface.inputs['Emission Color'])
-        surface.inputs['Emission Strength'].default_value=.29
+        surface.inputs['Emission Strength'].default_value=.46
     if not native:
         return mat
+    if name!='District windows':
+        cool=nodes.new('ShaderNodeMixRGB')
+        cool.blend_type='MULTIPLY'
+        cool.inputs[0].default_value=1.
+        cool.inputs[2].default_value=(.56,.73,.88,1.)
+        links.new(color,cool.inputs[1])
+        links.new(cool.outputs[0],surface.inputs['Base Color'])
     surface.inputs['Coat Weight'].default_value=.43 if name=='District glazing' else .07
     surface.inputs['Coat Roughness'].default_value=.32
     math,_=motion_fields(tree)
@@ -1903,8 +1910,9 @@ def district_material(name,roughness,metal,*,native):
         links.new(socket,ramp.inputs['Value'])
         return ramp.outputs[0]
     drift=math('MULTIPLY',8.,math('SINE',math('ADD',math('MULTIPLY',x,.19),math('MULTIPLY',y,.068))))
-    cloud=transition(math('ADD',z,drift),2.,31.)
-    depth=transition(distance,9.,88.)
+    height=math('ADD',z,drift)
+    cloud=transition(height,-1.,26.)
+    depth=transition(distance,8.,84.)
     fog=math('SUBTRACT',1.,math('MULTIPLY',math('SUBTRACT',.91,math('MULTIPLY',.87,depth)),
                                math('SUBTRACT',1.,math('MULTIPLY',.98,cloud))))
     haze=nodes.new('ShaderNodeEmission')
@@ -1917,7 +1925,12 @@ def district_material(name,roughness,metal,*,native):
     links.new(fog,mix.inputs[0])
     links.new(surface.outputs[0],mix.inputs[1])
     links.new(haze.outputs[0],mix.inputs[2])
-    links.new(mix.outputs[0],nodes['Material Output'].inputs[0])
+    # At the wet cloud shelf, fade the silhouette into the real sky behind it.
+    veil=nodes.new('ShaderNodeMixShader')
+    links.new(math('MULTIPLY',.985,transition(height,10.,36.)),veil.inputs[0])
+    links.new(mix.outputs[0],veil.inputs[1])
+    links.new(nodes.new('ShaderNodeBsdfTransparent').outputs[0],veil.inputs[2])
+    links.new(veil.outputs[0],nodes['Material Output'].inputs[0])
     if name!='District windows':
         # The spill from the opening catches a single stack of facades.
         at=nodes.new('ShaderNodeVectorMath')
@@ -1926,7 +1939,7 @@ def district_material(name,roughness,metal,*,native):
         links.new(world,at.inputs[0])
         pool=math('MAXIMUM',0.,math('SUBTRACT',1.,math('MULTIPLY',at.outputs['Value'],.109)))
         stripe=math('SINE',math('ADD',math('MULTIPLY',x,.71),math('MULTIPLY',y,.35)))
-        strength=math('MULTIPLY',pool,math('ADD',.19,math('MULTIPLY',stripe,.031)))
+        strength=math('MULTIPLY',pool,math('ADD',.104,math('MULTIPLY',stripe,.025)))
         surface.inputs['Emission Color'].default_value=(1.,.67,.34,1.)
         links.new(strength,surface.inputs['Emission Strength'])
     return mat
@@ -1954,7 +1967,21 @@ def district_midrise(style,mats,rng):
     concrete.box((0,0,height/2),(8.8,8.6,height),stone)
     concrete.box((0,0,height+.14),(8.95,8.75,.28),shade(stone,1.12))
     # A set-back stair head, small AC banks, rail caps and a tank on the roof.
-    concrete.box((2.43,2.1,height+.99),(1.8,2.1,1.46),shade(stone,.92))
+    concrete.box((2.43,2.1,height+.99),(1.8,2.1,1.46),shade(stone,.78))
+    concrete.box((2.43,2.1,height+1.76),(1.94,2.27,.11),shade(stone,.98))
+    for side in (-1,1):
+        # Door lintels and dark louvres on the exposed faces of the stair head.
+        x=2.43+side*.909
+        y=2.1+side*1.059
+        concrete.box((x,1.75,height+.92),(.036,.50,.96),tint('475960'))
+        concrete.box((2.25,y,height+1.13),(.76,.040,.43),tint('37464d'))
+        for row in range(4):
+            concrete.box((2.25,y+side*.026,height+.995+row*.085),(.69,.035,.032),tint('667781'))
+    for px,py in ((0.,3.46),(-2.45,-.37)):
+        concrete.box((px,py,height+.34),(.91,.65,.42),shade(stone,1.09))
+        concrete.box((px,py-.353,height+.34),(.66,.041,.24),tint('536168'))
+    for y in (-4.27,4.27):
+        concrete.box((0,y,height+.29),(8.86,.14,.25),shade(stone,.78))
     for p in (-2.9,-.7,1.1):
         concrete.box((p,-2.48,height+.45),(.84,.65,.54),tint('8a8f8a'))
         concrete.box((p,-2.82,height+.46),(.62,.05,.30),tint('54636a'))
@@ -2061,6 +2088,103 @@ def terrace_tank(coll):
     obj(coll,'Tank harness, pipe and ladder',steel_detail.data('Tank steel fittings',iron))
 
 
+def tank_atlas(directory):
+    """Bleached painted steel, with runoff tied to the horizontal bands."""
+    size=512
+    row,u=np.mgrid[:size,:size].astype(np.float32)/size
+    v=1.-row
+    rng=np.random.default_rng(682)
+    lattice=rng.random((128,128),dtype=np.float32)
+    broad=sample(lattice,u*12,v*7,True)
+    peeled=sample(lattice,u*49,v*36,True)
+    grain=sample(lattice,u*94,v*108,True)
+    rust=np.zeros_like(u)
+    seam=np.zeros_like(u)
+    for band in (.057,.247,.437,.628,.819,.97):
+        seam=np.maximum(seam,np.exp(-((v-band)*93)**2))
+        for _ in range(13):
+            start=rng.random()
+            d=(band-v)/rng.uniform(.035,.24)
+            x=(u-start+.50-.009*d)%1.-.50
+            trace=np.exp(-(x/rng.uniform(.0023,.012))**2)
+            rust=np.maximum(rust,trace*smooth(d*13)*smooth((1.-d)*1.25)*rng.uniform(.45,1.))
+    flake=smooth((.64*peeled+.36*broad+.24*rust-.73)*8.)
+    base=smooth((.23-v+.11*(broad-.5))*5.)
+    decay=np.clip(.80*rust+.43*flake+.17*seam,0.,1.)
+    coat=np.array([126.,148.,142.])+((broad-.5)*12+(grain-.5)*5)[:,:,None]
+    oxide=np.array([112.,65.,41.])+((broad-.5)*16+(grain-.5)*9)[:,:,None]
+    rgb=(coat*(1.-decay[:,:,None])+oxide*decay[:,:,None])*(1.-.34*base[:,:,None])
+    dents=.20*np.sin(TAU*(3*u+.21*v))+.16*sample(lattice,u*17,v*9,True)
+    dy,dx=np.gradient(.61*dents-.19*seam-.22*flake+.044*grain)
+    length=np.sqrt(1.+2.3**2*(dx*dx+dy*dy))
+    relief=127.5+127.5*np.stack((-2.3*dx,2.3*dy,np.ones_like(dx)),axis=2)/length[:,:,None]
+    return (packed_jpeg(directory,'Tank paint and rust runoff',rgb),
+            packed_jpeg(directory,'Tank panel joins and dents',relief,True))
+
+
+def wrap_tank(mesh, *, fittings=False):
+    uv=mesh.uv_layers.active
+    pigment=mesh.color_attributes['Pigment']
+    rgba=np.ones((len(pigment.data),4),np.float32)
+    rgba[:,:3]=(.82,.76,.70) if fittings else (.98,.99,.98)
+    pigment.data.foreach_set('color_srgb',rgba.ravel())
+    for face in mesh.polygons:
+        points=[mesh.vertices[mesh.loops[i].vertex_index].co for i in face.loop_indices]
+        angles=[(m.atan2(p.y-7.26,p.x-3.55)/TAU+.54)%1. for p in points]
+        if max(angles)-min(angles)>.5:
+            angles=[a+1. if a<.5 else a for a in angles]
+        for index,point,u in zip(face.loop_indices,points,angles):
+            v=point.z/1.86 if fittings else (point.z-.49)/1.26
+            uv.data[index].uv=(u,np.clip(v,.01,.99))
+        face.use_smooth=not fittings and abs(face.normal.z)<.67
+
+
+def weather_tank(scene,directory):
+    if scene.get('painted_tank_weathering'):
+        return False
+    body=scene.objects['Rooftop water tank']
+    fittings=scene.objects['Tank harness, pipe and ladder']
+    coll=body.users_collection[0]
+    coat=material('Storm-aged tank paint',.49,.18)
+    texture,normal=tank_atlas(directory)
+    nodes=coat.node_tree.nodes
+    nodes['Colour atlas'].image=texture
+    nodes['Normal atlas'].image=normal
+    surface=nodes.get('Principled BSDF')
+    surface.inputs['Coat Weight'].default_value=.21
+    surface.inputs['Coat Roughness'].default_value=.32
+    for part in (body,fittings):
+        part.data.materials[0]=coat
+        wrap_tank(part.data,fittings=part==fittings)
+
+    x,y=3.55,7.26
+    hatch=Mesh()
+    hatch.tube([(x,y,1.699),(x,y,1.742),(x,y,1.761)],[.251,.258,.236],tint('ccd4ca'),24)
+    hatch.tube([(x-.10,y,1.767),(x-.10,y,1.81),(x+.092,y,1.81),(x+.092,y,1.766)],
+               [.012]*4,tint('b9c5b9'),6)
+    for z,count in ((.575,14),(1.522,14),(1.755,8)):
+        radius=.583 if z<1.7 else .211
+        for i in range(count):
+            angle=TAU*i/count
+            a,b=x+radius*m.cos(angle),y+radius*m.sin(angle)
+            hatch.tube([(a,b,z-.007),(a,b,z+.010)],[.011,.010],tint('b4c1b3'),7)
+    detail=obj(coll,'Water tank hatch and rivets',hatch.data('Tank hatch and riveted seams',coat))
+    wrap_tank(detail.data,fittings=True)
+
+    moss=Mesh()
+    rng=random.Random(5438)
+    for dx,dy in ((-.38,-.36),(-.38,.36),(.38,-.36),(.38,.36),(-.18,-.64),(.18,-.64),(.64,-.20)):
+        for _ in range(12):
+            a,b=x+dx+rng.uniform(-.10,.10),y+dy+rng.uniform(-.11,.11)
+            scale=rng.uniform(.012,.046)
+            ring=[(a+scale*m.cos(i*TAU/6),b+.8*scale*m.sin(i*TAU/6),.006) for i in range(6)]
+            moss.face(ring,tint(rng.choice(('45513a','5b5b3f','4b6240','64533d'))),uv=[(.5,.5)]*6)
+    obj(coll,'Water tank moss around the feet',moss.data('Damp tank footing growth',material('Tank footing moss',.94,atlas=False)))
+    set_camera(coll,'tankClose',(2.58,5.35,1.42),(3.62,7.24,.94),24)
+    scene['painted_tank_weathering']=True
+    return True
+
+
 def open_puddle_approach(scene):
     # Clear the low camera's approach to the separately named reflection puddle.
     for name,stride in (('Grass',10),('Weeds',8),('Foreground leaves',8),
@@ -2081,19 +2205,18 @@ def open_puddle_approach(scene):
 
 
 def build_district(scene):
-    if scene.get('tokyo_rooftop_district')==3:
+    if scene.get('tokyo_rooftop_district')==5:
         return False
     upgrading=bool(scene.get('tokyo_rooftop_district'))
     if upgrading:
-        for name in ('Tokyo below the roof','Water tank and service ladder'):
-            old=bpy.data.collections[name]
-            meshes={o.data for o in old.objects}
-            for building in list(old.objects):
-                bpy.data.objects.remove(building,do_unlink=True)
-            bpy.data.collections.remove(old)
-            for mesh in meshes:
-                if not mesh.users:
-                    bpy.data.meshes.remove(mesh)
+        old=bpy.data.collections['Tokyo below the roof']
+        meshes={o.data for o in old.objects}
+        for building in list(old.objects):
+            bpy.data.objects.remove(building,do_unlink=True)
+        bpy.data.collections.remove(old)
+        for mesh in meshes:
+            if not mesh.users:
+                bpy.data.meshes.remove(mesh)
         for name,_,_ in DISTRICT_STYLES:
             old=bpy.data.materials.get(name)
             if old and not old.users:
@@ -2139,10 +2262,11 @@ def build_district(scene):
     obj(coll,'District roof support',host.data('Concrete below the terrace',mats[0]))
     for building in coll.objects:
         building.visible_shadow=False
-    terrace_tank(collection('Water tank and service ladder'))
+    if not scene.objects.get('Rooftop water tank'):
+        terrace_tank(collection('Water tank and service ladder'))
     if not upgrading:
         open_puddle_approach(scene)
-    scene['tokyo_rooftop_district']=3
+    scene['tokyo_rooftop_district']=5
     scene.frame_set(1)
     return True
 
@@ -2395,6 +2519,8 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base',type=Path)
     parser.add_argument('--stills',type=Path)
+    parser.add_argument('--tank-still',type=Path)
+    parser.add_argument('--city-still',type=Path)
     parser.add_argument('--proof',type=Path)
     parser.add_argument('--native-only',action='store_true')
     args=parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
@@ -2415,18 +2541,25 @@ def main():
         finish = finish_wet_paving(bpy.context.scene)
         paving_height,paving_roughness,aged = weathered_floor(bpy.context.scene,directory)
         district = build_district(bpy.context.scene)
+        tank = weather_tank(bpy.context.scene,directory)
         lit = polish_storm_light(bpy.context.scene)
         if args.proof:
             gpu()
             still('lowWide',args.proof,960,10)
             return
-        if args.base or native_updated or polished or simple_gate or storm or grass or pavement or finish or aged or district or lit:
+        if args.base or native_updated or polished or simple_gate or storm or grass or pavement or finish or aged or district or tank or lit:
             bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE),compress=True)
         if args.stills:
             gpu()
             args.stills.mkdir(parents=True,exist_ok=True)
             for cam,rain in [('lowWide',0),('highWide',0),('toriiClose',0)]:
                 still(cam,args.stills/(cam+'.png'),1920,32,rain)
+        if args.tank_still:
+            gpu()
+            still('tankClose',args.tank_still,1920,32)
+        if args.city_still:
+            gpu()
+            still('lowWide',args.city_still,1600,26)
         if not args.native_only:
             export(directory,paving_height,paving_roughness)
 

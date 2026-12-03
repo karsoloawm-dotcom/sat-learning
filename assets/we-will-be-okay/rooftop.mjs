@@ -219,6 +219,7 @@ function canopyLighting(mat, atlas, clock, weather, surface, mirror) {
 }
 function districtLighting(material, clock, weather, stormAtlas) {
   const glazing = material.name.startsWith('District glazing');
+  const lamps = material.name.startsWith('District windows');
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { clock, weather });
     if (stormAtlas) shader.uniforms.districtAtlas = { value: stormAtlas };
@@ -230,6 +231,10 @@ function districtLighting(material, clock, weather, stormAtlas) {
       districtPoint = (modelMatrix * districtVertex).xyz;
       #include <project_vertex>`);
     shader.fragmentShader = `varying vec3 districtPoint; uniform float clock, weather;
+      float districtCloudHeight() {
+        return districtPoint.y + 5.*sin(districtPoint.x*.20 + districtPoint.z*.075 - clock*.076)
+          + 3.*sin(districtPoint.z*.28 + districtPoint.y*.16);
+      }
       ${stormAtlas ? `
       uniform sampler2D districtAtlas;
       vec3 districtCloud(vec3 ray) {
@@ -241,15 +246,18 @@ function districtLighting(material, clock, weather, stormAtlas) {
       + shader.fragmentShader.replace('#include <opaque_fragment>', `
         float cloud = .79 + .21*sin(districtPoint.x*.42 + districtPoint.z*.29 - clock*.21 + sin(districtPoint.z*.15));
         float distanceToRoof = length(cameraPosition - districtPoint);
-        float depth = 1. - exp(-max(0., distanceToRoof - 8.)*(.025 + .010*weather));
-        float shelf = 5.*sin(districtPoint.x*.20 + districtPoint.z*.075 - clock*.076)
-          + 3.*sin(districtPoint.z*.28 + districtPoint.y*.16);
-        float cloudTop = smoothstep(1., 26., districtPoint.y + shelf);
-        float veil = 1. - (1. - .80*depth)*(1. - .98*cloudTop);
-        vec3 lit = outgoingLight*cloud + diffuseColor.rgb*.16;
+        float depth = 1. - exp(-max(0., distanceToRoof - 7.)*(.029 + .012*weather));
+        float cloudTop = smoothstep(-1., 24., districtCloudHeight());
+        float veil = 1. - (1. - .83*depth)*(1. - .98*cloudTop);
+        vec3 direct = outgoingLight*cloud;
+        ${lamps ? '' : `
+        // Suppress the close rooftop's warm spot spill on distant plaster.
+        direct *= vec3(.71,.88,1.03)/(.96+1.32*dot(direct,vec3(.22,.65,.13)));
+        `}
+        vec3 lit = direct + diffuseColor.rgb*.14;
         vec3 toBreak = (districtPoint - vec3(4.10, 3., -24.4))*vec3(.13, .16, .12);
         float spill = exp(-dot(toBreak, toBreak));
-        lit += vec3(.13, .092, .058)*spill*(1. - weather)*cloud;
+        lit += vec3(.078, .057, .035)*spill*(1. - weather)*cloud;
         vec3 fog = mix(vec3(.107, .167, .208), vec3(.19, .25, .29), cloudTop);
         vec3 lineOfSight = normalize(districtPoint - cameraPosition);
         ${stormAtlas ? `
@@ -265,9 +273,18 @@ function districtLighting(material, clock, weather, stormAtlas) {
         float value = dot(lit,vec3(.22,.65,.13));
         lit = mix(lit,value*vec3(.73,.89,1.07),.22+.27*depth);
         outgoingLight = mix(lit, mix(fog, fog*vec3(.74,.88,1.07),depth), veil);
-        #include <opaque_fragment>`);
+        #include <opaque_fragment>`)
+      .replace('#include <colorspace_fragment>', `
+        #include <colorspace_fragment>
+        ${stormAtlas ? `
+        // Match the backdrop after tone mapping, where the upper facade meets the clouds.
+        vec3 backdropColor = districtCloud(normalize(districtPoint-cameraPosition))*mix(.91,.65,weather);
+        float dissolved = .98*smoothstep(8.,31.,districtCloudHeight());
+        gl_FragColor.rgb = mix(gl_FragColor.rgb,linearToOutputTexel(vec4(backdropColor,1.)).rgb,dissolved);
+        ` : ''}
+      `);
   };
-  material.customProgramCacheKey = () => `rooftop-district-${glazing}-${!!stormAtlas}`;
+  material.customProgramCacheKey = () => `rooftop-district-${glazing}-${lamps}-${!!stormAtlas}`;
 }
 
 function rainCurtain() {
@@ -540,6 +557,11 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
         mesh.renderOrder = 1;
       }
       if (mat.name.startsWith('Tank steel')) mat.emissive.setRGB(.019,.025,.028);
+      if (mat.name.startsWith('Storm-aged tank paint') && mat.map) {
+        mat.emissiveMap = mat.map;
+        mat.emissive.setRGB(.11,.13,.14);
+        mat.emissiveIntensity = .42;
+      }
       if (mat.name === 'Canopy lightmap') {
         ground = mat;
         groundMeshes.push(mesh);

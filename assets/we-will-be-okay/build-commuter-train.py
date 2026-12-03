@@ -66,14 +66,15 @@ def palette(directory):
         drip *= np.clip(1-d,0,1)*np.clip(d*18,0,1)
         streak += drip*rng.uniform(.15,.83)
     cloudy = .4*np.sin(54*x+4*y)+.23*np.sin(93*x-2*y) + .22*np.sin(18*x+24*y)
-    tone = 169 + 5*brushed + 8*cloudy - 31*streak + 1.5*rng.normal(0,1,x.shape)
+    skirt = np.clip((y-.73)*4.4,0.,1.)*(.62+.22*np.sin(x*83.)+.16*np.cos(x*51.+y*8.))
+    tone = 177 + 5*brushed + 8*cloudy - 33*streak - 27*skirt + 1.5*rng.normal(0,1,x.shape)
     dy,dx = np.gradient(.13*brushed + .22*cloudy - .55*streak)
     magnitude = np.sqrt(1.+1.7**2*(dx*dx+dy*dy))
     relief = 127.5 + 127.5*np.stack((-1.7*dx,1.7*dy,np.ones_like(dx)),axis=-1)/magnitude[:,:,None]
 
-    steel,shader = material('Brushed stainless with rain trails',(.43,.49,.50),.41,.53)
-    shader.inputs['Coat Weight'].default_value = .23
-    shader.inputs['Coat Roughness'].default_value = .29
+    steel,shader = material('Brushed stainless with rain trails',(.43,.49,.50),.30,1.)
+    shader.inputs['Coat Weight'].default_value = .27
+    shader.inputs['Coat Roughness'].default_value = .23
     tree = steel.node_tree
     pigment = tree.nodes.new('ShaderNodeTexImage')
     pigment.image = packed_image(directory,'Railcar stainless colour',np.stack((tone-3,tone+3,tone+6),axis=-1))
@@ -88,29 +89,31 @@ def palette(directory):
     specs = {
         'satin': ('Satin aluminium edging',(.34,.40,.42),.44,.40,0),
         'rubber': ('Plug seals and black cable',(.024,.030,.032),.74,.02,0),
-        'roof': ('Rain-darkened roof and equipment',(.149,.181,.19),.64,.26,0),
+        'roof': ('Rain-darkened roof and equipment',(.149,.181,.19),.38,.48,0),
         'band': ('Muted green fleet enamel',(.125,.275,.183),.39,.14,0),
         'band edge': ('Faded warm grey stripe',(.47,.51,.42),.52,.19,0),
-        'bogie': ('Graphite bogie castings',(.076,.087,.091),.69,.34,0),
+        'bogie': ('Graphite bogie castings',(.075,.072,.065),.74,.28,0),
         'tread': ('Polished wheel flanges',(.21,.24,.25),.40,.62,0),
         'front': ('Painted driver cab fascia',(.61,.63,.58),.44,.19,0),
         'windscreen': ('Cab windscreen',(.048,.092,.103),.22,.17,.13),
-        'trim inside': ('Warm carriage laminate',(.55,.41,.29),.67,0,.43),
+        'trim inside': ('Grey carriage laminate',(.53,.61,.66),.67,0,.46),
         'seat': ('Heather commuter upholstery',(.17,.22,.21),.83,0,.11),
-        'ceiling': ('Carriage ceiling strip',(.90,.72,.48),.47,0,1.45),
+        'ceiling': ('Cool-white fluorescent strip',(.78,.90,1.),.43,0,1.92),
         'lamp': ('Warm forward lamp',(.99,.86,.62),.25,0,2.2),
         'tail': ('Red tail lamp',(.72,.041,.014),.29,0,1.8),
     }
     mats = {key:material(*spec)[0] for key,spec in specs.items()}
     mats['steel'] = steel
 
-    pane,shader = material('Rain on carriage glass',(.18,.24,.26),.20,.14)
-    shader.inputs['Alpha'].default_value = .22
-    shader.inputs['Emission Color'].default_value = (.31,.129,.038,1.)
-    shader.inputs['Emission Strength'].default_value = .66
+    pane,shader = material('Rain on carriage glass',(.18,.24,.26),.135,.05)
+    shader.inputs['Alpha'].default_value = .25
+    shader.inputs['Emission Color'].default_value = (.135,.217,.28,1.)
+    shader.inputs['Emission Strength'].default_value = .25
+    shader.inputs['Coat Weight'].default_value = .40
+    shader.inputs['Coat Roughness'].default_value = .13
     pane.surface_render_method = 'BLENDED'
     mats['pane'] = pane
-    spill,shader = material('Carriage light spill',(.91,.57,.32),.76,0,.83)
+    spill,shader = material('Carriage light spill',(.72,.84,1.),.76,0,.83)
     color = spill.node_tree.nodes.new('ShaderNodeVertexColor')
     color.layer_name = 'Fade'
     spill.node_tree.links.new(color.outputs['Color'],shader.inputs['Base Color'])
@@ -163,7 +166,7 @@ class Part:
         if min(self.fade)<1.:
             colors = mesh.color_attributes.new(name='Fade',type='BYTE_COLOR',domain='CORNER')
             for loop,entry in zip(mesh.loops,colors.data):
-                entry.color = (.91,.57,.32,self.fade[loop.vertex_index])
+                entry.color = (.72,.84,1.,self.fade[loop.vertex_index])
         obj = bpy.data.objects.new(name,mesh)
         collection.objects.link(obj)
         obj.parent = parent
@@ -412,7 +415,7 @@ def stage(scene, cars, mats):
     for y in (10,-6,-24,-35):
         scene_box(stage_set,'Storm-side building',platform,(13,y,6.6),(11,13,13.2))
     for y in (6.4,2.0,-2.6,-7.1,-13.6,-18.0,-22.6,-27.1):
-        light(stage_set,'Cabin bounce on the wet track',(-1.16,y,2.45),(-2.28,y,.21),(1.,.74,.47),12.,.77)
+        light(stage_set,'Cabin bounce on the wet track',(-1.16,y,2.45),(-2.28,y,.21),(.76,.87,1.),13.,.77)
     light(stage_set,'Cold sky reflection',(-8,6,11),(0,0,1.3),(.58,.76,1.),1480.,12.)
     light(stage_set,'Platform shelter fill',(-3,-10,7),(0,-7,1.0),(.71,.80,.90),890.,9.5)
     light(stage_set,'Weak warm station practical',(5,7,5),(0,1,1.6),(1.,.66,.39),315.,5.)

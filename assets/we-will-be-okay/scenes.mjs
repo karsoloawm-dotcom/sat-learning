@@ -41,10 +41,10 @@ function drawFence(pen, time, cabinLight) {
   if (cabinLight) {
     const [left, right] = cabinLight;
     const glow = pen.createLinearGradient(left, 0, right, 0);
-    glow.addColorStop(0, 'rgba(240,176,100,0)');
-    glow.addColorStop(.28, 'rgba(240,176,100,.17)');
-    glow.addColorStop(.72, 'rgba(240,176,100,.18)');
-    glow.addColorStop(1, 'rgba(240,176,100,0)');
+    glow.addColorStop(0, 'rgba(191,222,245,0)');
+    glow.addColorStop(.28, 'rgba(191,222,245,.19)');
+    glow.addColorStop(.72, 'rgba(191,222,245,.20)');
+    glow.addColorStop(1, 'rgba(191,222,245,0)');
     pen.strokeStyle = glow;
     pen.lineWidth = 2.6;
     pen.stroke();
