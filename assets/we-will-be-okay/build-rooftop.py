@@ -1471,6 +1471,25 @@ def bake_canopy(directory):
     return bakes
 
 
+def replace_grass_mesh(grass, blades, colors):
+    original=grass.data
+    idx=np.arange(len(blades))*10
+    faces=[]
+    for j in (0,2,4):
+        faces.extend((idx[:,None]+[j,j+1,j+3,j+2]).tolist())
+    faces.extend((idx[:,None]+[6,7,8]).tolist())
+    mesh=bpy.data.meshes.new('Short tufted rooftop grass')
+    mesh.from_pydata(blades.reshape(-1,3).tolist(),[],faces)
+    for material in original.materials:
+        mesh.materials.append(material)
+    attr=mesh.color_attributes.new(name='tint',type='BYTE_COLOR',domain='POINT')
+    rgba=np.ones((len(blades)*10,4),np.float32)
+    rgba[:,:3]=colors.reshape(-1,3)
+    attr.data.foreach_set('color',rgba.ravel())
+    grass.data=mesh
+    bpy.data.meshes.remove(original)
+
+
 def thin_grass(scene):
     """Keep the old blade shapes but leave irregular patches of exposed rooftop."""
     if scene.get('short_rooftop_grass'):
@@ -1495,23 +1514,99 @@ def thin_grass(scene):
     origin=blades[:,:1,:2].copy()
     blades[:,:,0:2]=origin+(blades[:,:,0:2]-origin)*np.sqrt(scale[:,None,None])
 
-    idx=np.arange(len(blades))*10
-    faces=[]
-    for j in (0,2,4):
-        faces.extend((idx[:,None]+[j,j+1,j+3,j+2]).tolist())
-    faces.extend((idx[:,None]+[6,7,8]).tolist())
-    mesh=bpy.data.meshes.new('Short tufted rooftop grass')
-    mesh.from_pydata(blades.reshape(-1,3).tolist(),[],faces)
-    for material in original.materials:
-        mesh.materials.append(material)
-    tint_attr=mesh.color_attributes.new(name='tint',type='BYTE_COLOR',domain='POINT')
-    rgba=np.ones((len(blades)*10,4),np.float32)
-    rgba[:,:3]=colors.reshape(-1,3)
-    tint_attr.data.foreach_set('color',rgba.ravel())
-    grass.data=mesh
-    bpy.data.meshes.remove(original)
+    replace_grass_mesh(grass,blades,colors)
     scene['short_rooftop_grass']=True
     print(f'Kept {len(blades):,} grass blades, capped at 0.43 m',flush=True)
+    return True
+
+
+def edge_planting(scene):
+    edges=[vertices(scene.objects[f'Curb {side}'].data).reshape(-1,4,3)[:,1,:2]
+           for side in ('left','right','stair')]
+    rng=np.random.default_rng(402)
+
+    def edge_distance(points):
+        distance=np.full(len(points),np.inf)
+        for edge in edges:
+            for a,b in zip(edge[:-1],edge[1:]):
+                direction=b-a
+                length=direction@direction
+                if length<1e-6:
+                    continue
+                offset=points-a
+                along=np.clip((offset@direction)/length,0.,1.)
+                np.minimum(distance,np.linalg.norm(offset-along[:,None]*direction,axis=1),out=distance)
+        return distance
+
+    grass=scene.objects['Grass']
+    blades=vertices(grass.data).reshape(-1,10,3)
+    colors=pigment(grass.data).reshape(-1,10,3)
+    positions=blades[:,0,:2]
+    margin=.53+.14*np.sin(3.*positions[:,0]+1.7*positions[:,1])
+    distance=edge_distance(positions)
+    keep=(distance<margin)&(rng.random(len(blades))<.52)
+    replace_grass_mesh(grass,blades[keep],colors[keep])
+
+    for name,stride in (('Weeds',8),('Foreground leaves',8),('Yellow flowers stems',8),('White flowers stems',8)):
+        mesh=scene.objects[name].data
+        parts=vertices(mesh).reshape(-1,stride,3)
+        drop=edge_distance(parts[:,0,:2])>.91
+        parts[drop,:,2]-=2.
+        mesh.vertices.foreach_set('co',parts.ravel())
+        mesh.update()
+        if name.endswith(' stems'):
+            heads=scene.objects[name.removesuffix(' stems')+' heads'].data
+            petals=vertices(heads).reshape(-1,35,3)
+            petals[drop,:,2]-=2.
+            heads.vertices.foreach_set('co',petals.ravel())
+            heads.update()
+    curb=np.concatenate(edges)
+    for plant in scene.objects:
+        if not plant.name.startswith(('Buttercup','Lady fern')):
+            continue
+        xy=np.asarray(plant.location[:2])
+        closest=curb[np.argmin(np.linalg.norm(curb-xy,axis=1))]
+        if np.linalg.norm(closest-xy)>.85:
+            plant.location[:2]=closest+.28*(xy-closest)
+    print(f'Paved terrace retains {keep.sum():,} grass blades along the curbs',flush=True)
+
+
+def wet_pavement(scene):
+    if scene.get('paved_rooftop'):
+        return False
+    edge_planting(scene)
+    coll=collection('Rain-washed concrete')
+    joints=Mesh()
+    outline=vertices(scene.objects['Roof slab'].data)[:,:2]
+    sample_x=np.linspace(-3,6,180)
+    r=random.Random(241)
+    for i,y in enumerate((.65,1.92,3.24,4.55,5.83,7.2)):
+        crossings=[]
+        for a,b in zip(outline,np.roll(outline,-1,axis=0)):
+            if (a[1]>y)!=(b[1]>y):
+                crossings.append(a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]))
+        if len(crossings)<2:
+            continue
+        left,right=min(crossings)+.13,max(crossings)-.13
+        for x in sample_x[(sample_x>left)&(sample_x<right)]:
+            width=r.uniform(.008,.014)
+            joints.face(((x,y-width,.004),(x+.054,y-width,.004),(x+.054,y+width,.004),(x,y+width,.004)),
+                        tint(r.choice(('3f4543','505854','59605a'))))
+        for x in np.arange(-2.1+i%2*.43,5.2,1.43):
+            if left+.3<x<right-.3:
+                joints.face(((x-.010,y,.004),(x+.010,y,.004),(x+.008,y+.90,.004),(x-.008,y+.90,.004)),tint('4a524d'))
+    obj(coll,'Concrete expansion joints',joints.data('Damp screed seams',plain('Crevice',(.074,.085,.083),.92)))
+    water=Mesh()
+    for x,y,rx,ry in ((-.60,1.40,.65,.65),(2.68,2.25,.76,.65),(3.23,4.61,.87,.66),(.17,5.17,.45,.54)):
+        rim=[]
+        for i in range(64):
+            a=i*TAU/64
+            edge=1.+.14*m.sin(3*a+x)+.08*m.sin(7*a+y)+.045*m.sin(11*a)
+            rim.append((x+rx*edge*m.cos(a),y+ry*edge*m.sin(a),.017))
+        for i in range(len(rim)):
+            water.face(((x,y,.017),rim[i],rim[(i+1)%len(rim)]),tint('829599'))
+    obj(coll,'Rain puddles on the concrete',water.data('Shallow puddles',bpy.data.materials['Puddle']))
+    scene['paved_rooftop']=True
     return True
 
 
@@ -1765,11 +1860,12 @@ def main():
         simple_gate = simplify_torii(bpy.context.scene)
         storm = prepare_storm(bpy.context.scene, directory)
         grass = thin_grass(bpy.context.scene)
+        pavement = wet_pavement(bpy.context.scene)
         if args.proof:
             gpu()
             still('lowWide',args.proof,960,10)
             return
-        if args.base or native_updated or polished or simple_gate or storm or grass:
+        if args.base or native_updated or polished or simple_gate or storm or grass or pavement:
             bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE),compress=True)
         if args.stills:
             gpu()
