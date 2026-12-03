@@ -134,16 +134,17 @@ function leafSprig(source, rows) {
       delta.addScaledVector(axis,-delta.dot(axis));
       if (delta.lengthSq()>side.lengthSq()) side.copy(delta);
     }
+    const columns=rows>3 ? 5 : 3;
     const base=positions.length/3, width=side.length(), up=side.clone().cross(axis).normalize();
     if (up.y<0) up.negate();
     side.normalize();
-    for (let row=0;row<=rows;row++) for (let col=0;col<3;col++) {
-      const t=row/rows, u=col-1, bow=Math.sin(t*Math.PI);
+    for (let row=0;row<=rows;row++) for (let col=0;col<columns;col++) {
+      const t=row/rows, u=2*col/(columns-1)-1, bow=Math.sin(t*Math.PI);
       const p=root.clone().lerp(tip,t).addScaledVector(side,width*u)
         .addScaledVector(up,width*bow*(.42-.27*u*u));
-      positions.push(...p.toArray()); colors.push(color.r,color.g,color.b); uv.push(col/2,t);
-      const k=base+row*3+col;
-      if (row<rows && col<2) indices.push(k,k+3,k+1,k+1,k+3,k+4);
+      positions.push(...p.toArray()); colors.push(color.r,color.g,color.b); uv.push(col/(columns-1),t);
+      const k=base+row*columns+col;
+      if (row<rows && col<columns-1) indices.push(k,k+columns,k+1,k+1,k+columns,k+columns+1);
     }
   }
   const geo=new THREE.BufferGeometry();
@@ -156,13 +157,14 @@ function leafSprig(source, rows) {
 
 function wetPlant(source, uniforms) {
   const mat = source.clone();
+  mat.flatShading = false;
   mat.roughness = .54;
   mat.metalness = 0;
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.fragmentShader = 'varying float plantTone; varying vec3 leafPoint;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
       vec3 pigment=diffuseColor.rgb*mix(vec3(.52,.67,.55),vec3(.74,.73,.52),plantTone);
-      float wrap=.47+.36*abs(normal.y)+.13*normal.x;
+      float wrap=.40+.17*abs(normal.y)+.045*normal.x;
       outgoingLight=pigment*wrap + min(reflectedLight.directSpecular,vec3(.035))*.38;
       vec2 b=vec2(leafPoint.x+.54*leafPoint.y,leafPoint.z+.71*leafPoint.y)*51.;
       vec2 cell=floor(b);
@@ -238,47 +240,47 @@ export async function createRainRooftop(renderer, quality = 'auto') {
               float across=abs(2.*bladeUV.x-1.);
               if(across>width)discard;
               float vein=exp(-across*35.)+.20*pow(.5+.5*cos((bladeUV.y-across*.22)*70.),12.);
-              diffuseColor.rgb*=.90+.19*vein;`);
+              diffuseColor.rgb*=.73+.16*vein+.105*(1.-across*across);`);
           };
           wet.customProgramCacheKey=()=>'rain-leaf-card';
         }
       }
       else if (district) {
         wet=mat.clone();
-        if (mat.name.startsWith('District windows')) {
-          wet.emissive.setRGB(.62,.27,.09); wet.emissiveIntensity=.72;
-        } else wet.color.multiplyScalar(.64);
-        wet.onBeforeCompile=shader=>{
-          shader.uniforms.rainTime=uniforms.rainTime;
-          shader.fragmentShader='uniform float rainTime;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
-            float range=length(vViewPosition);
-            float curtain=smoothstep(14.,80.,range)*(.5+.5*sin(vViewPosition.x*.36+vViewPosition.z*.11+rainTime*.24));
-            outgoingLight=mix(outgoingLight,vec3(.17,.22,.25),curtain*.30);
+        wet.onBeforeCompile=(shader,renderer)=>{
+          mat.onBeforeCompile(shader,renderer);
+          shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+            float bank=.16+.28*smoothstep(8.,75.,distanceToRoof)+.09*cloudTop;
+            outgoingLight=mix(outgoingLight,vec3(.145,.19,.225),bank);
+            ${mat.name.startsWith('District windows') ? '' : 'outgoingLight+=vec3(.13,.067,.026)*pane*step(.89,room)*(1.-bank)*(1.-.65*far);'}
             #include <opaque_fragment>`);
         };
-        wet.customProgramCacheKey=()=>'rain-district';
+        wet.customProgramCacheKey=()=> 'rain-'+mat.customProgramCacheKey();
       }
       else {
         wet = mat.clone(); wet.color.multiplyScalar(.72); wet.roughness=.20;
         wet.metalness=.12;
         if (mat.name==='Torii vermilion') {
+          wet.roughness=.42; wet.metalness=.02; wet.color.copy(mat.color).multiplyScalar(.80);
           wet.onBeforeCompile=shader=>{
-            shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
+            shader.vertexShader='varying vec3 timber;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntimber=position;');
+            shader.fragmentShader='varying vec3 timber;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
               #include <color_fragment>
-              float wood=dot(diffuseColor.rgb,vec3(.34,.54,.12));
-              diffuseColor.rgb=vec3(.30,.043,.023)*(.36+2.3*sqrt(max(wood,0.)));
+              float streak=.5+.5*sin((timber.x+timber.z*.7)*108.+sin(timber.y*3.));
+              diffuseColor.rgb=diffuseColor.rgb*vec3(1.06,.86,.79)+vec3(.026,.002,.001);
+              diffuseColor.rgb*=.89+.11*streak;
             `);
           };
           wet.customProgramCacheKey=()=>'rain-vermilion';
         } else if (/steel|iron|zinc/i.test(mat.name)) {
-          wet.roughness=.41; wet.metalness=.16;
+          wet.roughness=.53; wet.metalness=.07;
           wet.onBeforeCompile=shader=>{
             shader.vertexShader='varying vec3 steelPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsteelPoint=(modelMatrix*vec4(position,1.)).xyz;');
             shader.fragmentShader='varying vec3 steelPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
               #include <color_fragment>
               vec2 st=vec2(dot(steelPoint.xz,vec2(1.,.79)),steelPoint.y);
               float streak=sin(st.x*32.+1.3*sin(st.x*13.+st.y*2.))*sin(st.x*11.-st.y*3.);
-              diffuseColor.rgb=mix(diffuseColor.rgb*.84,vec3(.105,.045,.025),smoothstep(.35,.93,streak)*.72);
+              diffuseColor.rgb=mix(diffuseColor.rgb*.64,vec3(.105,.045,.025),smoothstep(.35,.93,streak)*.72);
             `);
           };
           wet.customProgramCacheKey=()=>'rain-painted-steel';
@@ -303,7 +305,7 @@ export async function createRainRooftop(renderer, quality = 'auto') {
     for (const layer of layers) layer.visible = !on;
     dome.visible = drops.group.visible = fill.visible = rim.visible = on;
     scene.fog = on ? fog : originalFog;
-    renderer.shadowMap.enabled = !on;
+    
     scene.onBeforeRender = on ? beforeRoof : sunnyReflection;
     mirror.invalidate();
   }
@@ -314,6 +316,7 @@ export async function createRainRooftop(renderer, quality = 'auto') {
     inPuddle(x,z) { return rainy && (saturation.value*.22-.49>puddleLevel(x,z) || surface.isPuddle(x,z)); },
     footstep(x,z) { drops.footstep(x,z,time); },
     render(camera, dt, reduced) {
+      renderer.shadowMap.enabled = !rainy;
       elapsed += dt;
       if (!reduced) time += dt;
       roof.update(time, rainy ? 1 : 0);
