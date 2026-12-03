@@ -120,6 +120,24 @@ export function makeDrops(surface, ultra) {
   `, 'gl_FragColor=vec4(.68,.81,.86,opacity);');
   const group = new THREE.Group();
   group.add(streaks, splashes);
+  const veil = new THREE.Mesh(new THREE.CylinderGeometry(22,22,30,64,1,true),
+    new THREE.ShaderMaterial({
+      uniforms:{rainTime:uniforms.rainTime, density:{value:1}},
+      side:THREE.BackSide, transparent:true, depthWrite:false,
+      vertexShader:`varying vec3 point; void main(){point=position;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader:`varying vec3 point; uniform float density,rainTime;
+        void main(){
+          vec2 p=point.xz+vec2(.81,.31)*(point.y*.23-rainTime*.32);
+          float banks=smoothstep(-.4,.9,sin(p.x*.49+p.y*.22)+.65*sin(p.y*.79-p.x*.18));
+          float gauze=.5+.5*sin(dot(p,vec2(3.1,2.7))+sin(p.x*1.9));
+          gl_FragColor=vec4(.43,.54,.62,density*.19*banks*(.6+.4*gauze)*(1.-smoothstep(7.,15.,abs(point.y))));
+          #include <colorspace_fragment>
+        }`
+    }));
+  veil.position.set(1,2,-4);
+  veil.renderOrder=-1;
+  group.add(veil);
   const boot = new THREE.Mesh(crown, new THREE.ShaderMaterial({
     uniforms: { ...uniforms, stepTime: { value: -10 } }, transparent:true, depthWrite:false, side:THREE.DoubleSide,
     vertexShader:`uniform float rainTime,stepTime; varying float opacity;
@@ -149,6 +167,7 @@ export function makeDrops(surface, ultra) {
       boot.position.set(x,.025,z); boot.material.uniforms.stepTime.value=t;
     },
     density(amount) {
+      veil.material.uniforms.density.value=amount;
       active = Math.round(count*amount);
       streaks.geometry.instanceCount = splashes.geometry.instanceCount = active;
     },
@@ -169,6 +188,7 @@ export function makeDrops(surface, ultra) {
       previous = t;
     },
     dispose() {
+      veil.material.dispose(); veil.geometry.dispose();
       for (const mesh of [streaks,splashes]) { mesh.geometry.dispose(); mesh.material.dispose(); }
       boot.material.dispose(); crown.dispose(); plane.dispose(); texture.dispose(); plantTexture.dispose();
     },

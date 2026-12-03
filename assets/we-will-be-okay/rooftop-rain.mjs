@@ -87,7 +87,7 @@ function wetFloor(source, puddle, uniforms, mirror) {
       {
       vec2 p=wetPoint.xz;
       float relief=.36*sin(1.9*p.x+.73*p.y)+.27*sin(2.13*p.y-.4*p.x)+.15*sin(5.1*p.x+2.6*p.y);
-      float pool=${puddle ? '1.' : 'smoothstep(relief-.09,relief+.08,saturation*.24-.36)'};
+      float pool=${puddle ? '1.' : 'smoothstep(relief-.09,relief+.08,saturation*.22-.49)'};
       vec2 slope=rippleSlope(p);
       float grain=sin(p.x*119.+sin(p.y*71.))*sin(p.y*111.);
       vec3 eye=normalize(cameraPosition-wetPoint);
@@ -98,7 +98,7 @@ function wetFloor(source, puddle, uniforms, mirror) {
       vec3 image=texture2D(mirror,clamp(st,.002,.998),3.*(1.-pool)).rgb;
       float fresnel=pow(1.-max(0.,dot(n,eye)),2.1);
       float gloss=mix(.025+.07*fresnel,.34+.48*fresnel,pool);
-      vec3 paving=${puddle ? 'outgoingLight*.76' : 'mix(dry,wet,.38)*(.80+.10*grain+.21*dot(normal-nonPerturbedNormal,vec3(.4,.8,.2)))'};
+      vec3 paving=${puddle ? 'outgoingLight*.76' : 'mix(dry,wet,.72)*(.80+.10*grain+.21*dot(normal-nonPerturbedNormal,vec3(.4,.8,.2)))'};
       outgoingLight=mix(paving,image,gloss);
       outgoingLight+=vec3(.12,.16,.18)*length(slope)*pool;
       }
@@ -108,18 +108,70 @@ function wetFloor(source, puddle, uniforms, mirror) {
   return mat;
 }
 
+// The GLB packs three eight-point leaves per instanced sprig. Retain the
+// sampled span, orientation and pigment of each, then curve its midrib.
+function leafSprig(source, rows) {
+  const positions=[], colors=[], uv=[], indices=[];
+  const attr=source.attributes.position, pigment=source.attributes.color;
+  const count=source.index?.count ?? attr.count;
+  for (let start=0;start+18<=count;start+=18) {
+    const points=[], color=new THREE.Color(0,0,0);
+    for (let j=start;j<start+18;j++) {
+      const i=source.index ? source.index.getX(j) : j;
+      points.push(new THREE.Vector3().fromBufferAttribute(attr,i));
+      if (pigment) color.add(new THREE.Color().fromBufferAttribute(pigment,i));
+    }
+    if (pigment) color.multiplyScalar(1/18); else color.setRGB(.15,.26,.07);
+    let root=points[0], tip=root, span=0;
+    for (const a of points) for (const b of points) {
+      const length=a.distanceToSquared(b);
+      if (length>span) { span=length; root=a; tip=b; }
+    }
+    if (root.lengthSq()>tip.lengthSq()) [root,tip]=[tip,root];
+    const axis=tip.clone().sub(root).normalize(), side=new THREE.Vector3();
+    for (const p of points) {
+      const delta=p.clone().sub(root);
+      delta.addScaledVector(axis,-delta.dot(axis));
+      if (delta.lengthSq()>side.lengthSq()) side.copy(delta);
+    }
+    const base=positions.length/3, width=side.length(), up=side.clone().cross(axis).normalize();
+    if (up.y<0) up.negate();
+    side.normalize();
+    for (let row=0;row<=rows;row++) for (let col=0;col<3;col++) {
+      const t=row/rows, u=col-1, bow=Math.sin(t*Math.PI);
+      const p=root.clone().lerp(tip,t).addScaledVector(side,width*u)
+        .addScaledVector(up,width*bow*(.42-.27*u*u));
+      positions.push(...p.toArray()); colors.push(color.r,color.g,color.b); uv.push(col/2,t);
+      const k=base+row*3+col;
+      if (row<rows && col<2) indices.push(k,k+3,k+1,k+1,k+3,k+4);
+    }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geo.setIndex(indices); geo.computeVertexNormals();
+  return geo;
+}
+
 function wetPlant(source, uniforms) {
   const mat = source.clone();
   mat.roughness = .54;
   mat.metalness = 0;
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
-    shader.fragmentShader = 'varying float plantTone;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
+    shader.fragmentShader = 'varying float plantTone; varying vec3 leafPoint;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
       vec3 pigment=diffuseColor.rgb*mix(vec3(.52,.67,.55),vec3(.74,.73,.52),plantTone);
       float wrap=.47+.36*abs(normal.y)+.13*normal.x;
       outgoingLight=pigment*wrap + min(reflectedLight.directSpecular,vec3(.035))*.38;
+      vec2 b=vec2(leafPoint.x+.54*leafPoint.y,leafPoint.z+.71*leafPoint.y)*51.;
+      vec2 cell=floor(b);
+      float seed=fract(sin(dot(cell,vec2(21.3,75.6)))*4938.);
+      vec2 off=fract(b)-vec2(.25+.5*seed,.30+.4*fract(seed*16.1));
+      float bead=(1.-smoothstep(.06,.17,length(off)))*step(.89,seed);
+      outgoingLight+=bead*vec3(.07,.09,.085)*(1.-smoothstep(.10,.38,length(fwidth(b))));
       #include <opaque_fragment>`);
-    shader.vertexShader = impactGLSL + 'varying float plantTone; uniform float saturation;\n' +
+    shader.vertexShader = impactGLSL + 'varying float plantTone; varying vec3 leafPoint; uniform float saturation;\n' +
       shader.vertexShader.replace('#include <project_vertex>', `
         mat4 shoot=modelMatrix;
         #ifdef USE_INSTANCING
@@ -129,6 +181,7 @@ function wetPlant(source, uniforms) {
         plantTone=fract(sin(dot(shoot[3].xz,vec2(73.1,29.4)))*1247.3);
         float h=clamp(tip.y-max(0.,shoot[3].y),0.,1.);
         float angle=1.1*sin(dot(tip.xz,vec2(2.3,1.7)));
+        leafPoint=tip;
         float impulse=bendImpulse(tip.xz);
         float bend=h*(.12+.53*saturation+.40*impulse);
         tip.xz+=vec2(cos(angle),sin(angle))*h*(bend+.08*sin(rainTime*2.+tip.z*4.));
@@ -166,7 +219,7 @@ export async function createRainRooftop(renderer, quality = 'auto') {
     if (floor || puddle || (plant && !ultra)) omitted.push(mesh);
     const district=mat.name.startsWith('District ');
     const leafCard=/Foreground.leaves|Shrubs.and.ivy|Weeds/i.test(name) && mesh.isInstancedMesh;
-    if (leafCard) cards.push([mesh,mesh.geometry,leafSprig(mesh.geometry)]);
+    if (leafCard) cards.push([mesh,mesh.geometry,leafSprig(mesh.geometry,ultra ? 6 : 3)]);
     if (!(floor || puddle || plant || district || /torii|shrine|rail|tank|iron|zinc/i.test(mat.name+' '+name))) return;
     const key = mat.uuid + (floor ? 'floor' : leafCard ? 'card' : '');
     if (!made.has(key)) {
@@ -258,7 +311,7 @@ export async function createRainRooftop(renderer, quality = 'auto') {
   return {
     scene, presets: roof.presets, surface, setRain,
     setDensity(name) { amount = DENSITY[name]; drops.density(amount); },
-    inPuddle(x,z) { return rainy && (saturation.value*.24-.36>puddleLevel(x,z) || surface.isPuddle(x,z)); },
+    inPuddle(x,z) { return rainy && (saturation.value*.22-.49>puddleLevel(x,z) || surface.isPuddle(x,z)); },
     footstep(x,z) { drops.footstep(x,z,time); },
     render(camera, dt, reduced) {
       elapsed += dt;
