@@ -107,6 +107,7 @@ function showPlayer(onClose) {
         <div class="wwbo-clock" aria-hidden="true">0:00 / 0:00</div>
         <div class="wwbo-chapter" aria-hidden="true"></div>
         <button class="wwbo-swap" type="button" hidden title="Swap the rain and the sun (or move the pointer across the film)">⇄ Swap weather</button>
+        <button class="wwbo-swap wwbo-explore" type="button">Explore the rooftop</button>
         <select class="wwbo-quality" aria-label="Film rendering quality" title="Film rendering quality">
           <option value="auto">Auto</option>
           <option value="4k">4K Ultra</option>
@@ -334,6 +335,15 @@ function showPlayer(onClose) {
     onClose?.();
   }
 
+  get('.wwbo-explore').addEventListener('click', async () => {
+    try {
+      const {openRooftop} = await import('./rooftop-explore.mjs');
+      if (closed) return;
+      const tier = quality.value;
+      close();
+      openRooftop({quality: tier});
+    } catch { status.textContent = 'The rooftop could not load.'; }
+  });
   closeButton.addEventListener('click', close);
   toggleButton.addEventListener('click', toggle);
   muteButton.addEventListener('click', toggleMute);

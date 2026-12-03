@@ -1,0 +1,47 @@
+.roof-explore {
+  box-sizing: border-box; position: fixed; inset: 0; width: 100vw; height: 100dvh;
+  max-width: none; max-height: none; padding: 0; margin: 0; border: 0;
+  overflow: hidden; color: #edf2f4; background: #27343d; color-scheme: dark;
+  font: 500 14px/1.4 system-ui, sans-serif;
+}
+.roof-explore::backdrop { background: #202a30; }
+.roof-explore canvas { display:block; width:100%; height:100%; touch-action:none; outline:0; cursor:grab; }
+.roof-explore header, .roof-explore footer { position:absolute; left:0; right:0; display:flex; pointer-events:none; }
+.roof-explore header {
+  top:0; align-items:center; justify-content:space-between;
+  padding: max(16px,env(safe-area-inset-top)) clamp(16px,3vw,44px) 32px;
+  background:linear-gradient(#101b27a6,transparent);
+}
+.roof-explore h2 { margin:0; color:#fff; font:normal clamp(20px,2.6vw,34px)/1.15 Georgia,serif; }
+.roof-explore footer {
+  bottom:0; align-items:end; justify-content:space-between; gap:12px;
+  padding:32px clamp(12px,3vw,44px) max(14px,env(safe-area-inset-bottom));
+  background:linear-gradient(transparent,#0c1822a8);
+}
+.roof-explore button, .roof-settings, .roof-explore select { pointer-events:auto; }
+.roof-explore button,.roof-settings {
+  background:#172630e8; color:#eff5f7; border:1px solid #b9d1dc66; border-radius:8px;
+}
+.roof-explore button { min-height:38px; padding:4px 12px; font:inherit; cursor:pointer; }
+.roof-explore kbd { opacity:.7; margin-left:6px; font:inherit; font-size:.8em; }
+.roof-explore .roof-settings { display:flex; align-items:center; gap:10px; padding:7px 10px; }
+.roof-settings label { display:grid; gap:1px; color:#afc2cd; font-size:10px; letter-spacing:.04em; }
+.roof-settings select { border:0; border-radius:3px; background:#192a34; color:white; font:500 13px system-ui; }
+.roof-settings button { font-size:12px; min-height:32px; padding:3px 7px; }
+.roof-explore :focus-visible { outline:2px solid #bde9ff; outline-offset:2px; }
+.roof-explore .roof-help { margin:0; color:#fff; text-shadow:0 1px 4px #000; font-size:12px; }
+.roof-status { position:absolute; top:49%; left:50%; transform:translate(-50%,-50%); margin:0;
+  background:#172630ee; padding:10px 16px; border-radius:6px; text-align:center; }
+.roof-joystick { display:none; }
+@media (pointer:coarse) {
+  .roof-explore kbd { display:none; }
+  .roof-joystick { display:grid; position:absolute; left:max(22px,env(safe-area-inset-left));
+    bottom:115px; width:84px; height:84px; border:1px solid #edf2f480; border-radius:100%;
+    background:#14242d69; place-items:center; touch-action:none; }
+  .roof-joystick i { width:33px; height:33px; border-radius:100%; background:#dae4e899; }
+}
+@media (max-width:700px) {
+  .roof-explore footer { flex-direction:column; align-items:center; gap:8px; }
+  .roof-explore .roof-settings { gap:7px; max-width:100%; box-sizing:border-box; }
+}
+@media (max-height:440px) and (pointer:coarse) { .roof-joystick { bottom:25px; } .roof-explore footer { align-items:flex-end; } }
