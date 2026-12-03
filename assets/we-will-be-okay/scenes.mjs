@@ -14,6 +14,25 @@ const V = (x, y, height) => new THREE.Vector3(x, height, -y);
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
+function trainTravel(camera, train) {
+  // Measure the entire consist at zero track offset, including the tail of the last car.
+  const parked = train.position.z;
+  train.position.z = 0;
+  const bounds = new THREE.Box3().setFromObject(train, true);
+  train.position.z = parked;
+  camera.updateMatrixWorld();
+  const view = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  const { planes } = new THREE.Frustum().setFromProjectionMatrix(view);
+  const track = new THREE.Vector3().setFromMatrixColumn(train.parent.matrixWorld, 2);
+  const clearances = planes.slice(0, 2).map(plane => {
+    const { x, y, z } = plane.normal;
+    const corner = new THREE.Vector3(x > 0 ? bounds.max.x : bounds.min.x,
+      y > 0 ? bounds.max.y : bounds.min.y, z > 0 ? bounds.max.z : bounds.min.z);
+    return (plane.distanceToPoint(corner) + .65) / plane.normal.dot(track);
+  });
+  return { entry: Math.min(...clearances), exit: Math.max(...clearances) };
+}
+
 function canvas(width, height) {
   const c = document.createElement('canvas');
   c.width = width;
@@ -283,6 +302,7 @@ export function createScenes({ renderer, scene, camera }) {
   windows.forEach(() => patches.add(new THREE.Mesh(patchGeometry, patchMaterial)));
   group.add(patches);
   let paving = null; // ground height along the strip beside the tracks, sampled once
+  const trainPaths = new WeakMap();
 
   const shots = {
     tokyoHigh: {
@@ -321,12 +341,16 @@ export function createScenes({ renderer, scene, camera }) {
       after() {},
     },
     carriage: {
-      // Train offset along the track (metres toward +y): enters from the right at 3 s, last carriage clears by 11 s.
-      train: local => -46.3 + 50.6 * clamp((local - 2.6) / 8.6),
+      train(frame, model) {
+        if (!trainPaths.has(model.train)) trainPaths.set(model.train, trainTravel(camera, model.train));
+        const { entry, exit } = trainPaths.get(model.train);
+        // Ease over the full musical phrase. Both endpoints leave room outside the frustum.
+        return THREE.MathUtils.lerp(entry, exit, smooth(0, 1, frame.progress));
+      },
       before() {},
       after(pen, frame, model) {
-        const local = frame.local;
-        const offset = shots.carriage.train(local);
+        if (!model.train) return drawFence(pen, frame.time);
+        const offset = -model.train.position.z;
         // The umbrella rides in one window of the third carriage (window centres sit every 1.54 m).
         const seat = V(-9.0, 19.23 + offset, 2.25);
         const [x, y, z] = project(seat);
