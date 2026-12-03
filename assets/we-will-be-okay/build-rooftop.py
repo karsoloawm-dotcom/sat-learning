@@ -347,8 +347,7 @@ FLOWER_CAM = ((2.94,5.77,1.34),(3.64,7.08,1.11))
 CANOPY_MIN = (-5,-3)
 CANOPY_SIZE = 13
 PAVING_ROWS = (.65,1.92,3.24,4.55,5.83,7.2)
-SEAM = (.006,.014,.0025)  # groove half-width, depth and arris bevel (m)
-TEST_SLAB = (3,2)  # paving row and column beside the grated scupper
+SEAM = (.006,.007,.0025)  # groove half-width, depth and arris bevel (m)
 
 
 def vertices(mesh):
@@ -1748,8 +1747,8 @@ def paving_texture(slab):
         return result
 
     blotch=noise(.83,10,38)
+    mottle=noise(2.7,44,3)
     grit=noise(26.,21,69)
-    pitting=noise(72.,61,80)
     film=noise(3.8,90,12)
     horizontal=np.min([abs(v-row) for row in PAVING_ROWS],axis=0)
     row=np.searchsorted(PAVING_ROWS,v)
@@ -1757,13 +1756,26 @@ def paving_texture(slab):
     column=np.floor(across/1.43)
     vertical=abs((across+.715)%1.43-.715)
     joint=np.minimum(horizontal,vertical)
-    moss_wandering=joint+.050*(film-.47)
-    # The seams are real grooves with modelled wear (worn_arrises); the map only carries silt.
-    silt=smooth((SEAM[0]+.003-joint)*300.)
+    # Real grooves and worn arrises are modelled (worn_arrises); moss, grout and hairlines
+    # are drawn by paving_shader() from the distance fields returned here.
     arris=smooth((.026+.016*(noise(41.,7,51)-.5)-joint)*110.)
+    corner=smooth((.06-np.maximum(horizontal,vertical))*25.)
 
     border=deck_outline(slab).tolist()
     edge=distance([border+[border[0]]],.65)
+    rng=np.random.default_rng(5150)
+    hairlines=[]
+    for _ in range(14):
+        # Start on a joint and wander 12-35 cm into the slab.
+        r=int(rng.integers(1,len(PAVING_ROWS)-1))
+        y0=PAVING_ROWS[r]+rng.choice((-1,1))*SEAM[0]
+        x0=float(rng.uniform(-1.6,4.6))
+        heading=m.pi/2*(1 if y0>PAVING_ROWS[r] else -1)+rng.uniform(-.7,.7)
+        path=[(x0,y0)]
+        for _ in range(int(rng.integers(5,15))):
+            heading+=rng.uniform(-.45,.45)
+            path.append((path[-1][0]+.025*m.cos(heading),path[-1][1]+.025*m.sin(heading)))
+        hairlines.append(tuple(path))
     cracks=distance((
         ((.91,.65),(1.00,.79),(1.14,.88),(1.12,1.04),(1.29,1.17),(1.32,1.36)),
         ((1.12,1.04),(1.01,1.13),(.91,1.16),(.89,1.28)),
@@ -1772,8 +1784,8 @@ def paving_texture(slab):
         ((2.66,3.24),(2.60,3.45),(2.76,3.64),(2.72,3.78),(2.93,3.86)),
         ((3.27,4.55),(3.46,4.37),(3.63,4.29),(3.75,4.34)),
         ((-.65,5.83),(-.51,5.61),(-.45,5.46),(-.26,5.38)),
-    ),.22)
-    fissure=smooth((.014 + .008*(grit-.50)-cracks)*71.)
+        *hairlines,
+    ),.04)
     chip=np.zeros_like(u)
     for px,py in ((.75,.65),(2.62,3.24)):
         local=np.abs(u-px)*.76+np.abs(v-py)
@@ -1788,29 +1800,132 @@ def paving_texture(slab):
         radius=np.hypot((u-px)/(rx*1.65),(v-py)/(ry*1.65))
         scar=smooth((1.08-radius)*2.4)*smooth((radius-.29)*2.8)
         np.maximum(old_water,.68*scar*(.48+.52*film),out=old_water)
+    # Tide marks: a thin darker rim where each dried stain stopped spreading.
+    tide=np.exp(-((old_water-.42)*11.)**2)*smooth(old_water*6.)
     edge_grime=smooth((.46-edge)*2.5)*(.54+.46*film)
-    moss_seed=smooth((film + .42*blotch-.63)*5.)
-    moss=moss_seed*np.maximum.reduce((
-        smooth((.086-moss_wandering)*19.),
-        smooth((.25-edge+.09*(grit-.5))*6.),
-        .56*smooth((.05-cracks)*30.),
-    ))
-    tone=155.+8.*np.sin(row*3.07+column*2.20)+17.*(blotch-.5)+13.*(grit-.5)
-    # Pigment only: stains, silt and moss. No painted joint shadow, crack or chip occlusion.
-    tone-=28.*old_water+18.*streaks+36.*drains+32.*edge_grime+16.*silt+20.*fissure
+    # Pigment only, three scales: broad mottling (about +-10%), stains and tide marks, then
+    # aggregate in the shader. No painted joint shadow or crack occlusion.
+    tone=155.+8.*np.sin(row*3.07+column*2.20)+24.*(blotch-.5)+20.*(mottle-.5)+9.*(grit-.5)
+    tone-=28.*old_water+13.*tide+18.*streaks+36.*drains+32.*edge_grime+10.*corner
     concrete=np.stack((tone+3.,tone+4.5,tone+1.),axis=2)
-    green=np.stack((tone*.40+24.,tone*.49+30.,tone*.34+20.),axis=2)
-    color=np.clip((concrete*(1.-moss[:,:,None])+green*moss[:,:,None])*.85,10,240)
-    height=.00065*(pitting-.5)+.0016*(grit-.5)-.0035*fissure-.0065*chip+.0018*moss
-    roughness=np.clip(.264+.055*(film-.5)+.030*(grit-.5)+.022*(pitting-.5)+.020*arris
-                      -.080*old_water-.057*drains+.042*moss,.15,.33)
-    return color,height,roughness
+    color=np.clip(concrete*.85,10,240)
+    height=.0016*(grit-.5)+.0005*(mottle-.5)-.0065*chip
+    roughness=np.clip(.264+.055*(film-.5)+.030*(grit-.5)+.020*arris
+                      -.080*old_water-.057*drains,.15,.33)
+    fields=np.stack((np.minimum(joint,.10)/.10,edge/.65,cracks/.04),axis=2)
+    return color,height,roughness,fields
+
+
+def packed_fields(directory, name, data):
+    """16-bit linear PNG: distance fields stay exact under bilinear filtering."""
+    path=directory/(name+'.png')
+    height,width=data.shape[:2]
+    writer=oiio.ImageOutput.create(str(path))
+    writer.open(str(path),oiio.ImageSpec(width,height,3,oiio.UINT16))
+    writer.write_image(np.ascontiguousarray(np.clip(data,0,1)*65535.,dtype=np.uint16))
+    writer.close()
+    image=bpy.data.images.load(str(path))
+    image.colorspace_settings.name='Non-Color'
+    image.pack()
+    image.filepath='//'+path.name
+    return image
+
+
+def paving_shader(tree, pigment, fields, relief, gloss):
+    """Moss, grout, hairlines and aggregate at full Cycles resolution over the baked maps.
+    The fields image holds joint (R, /0.10 m), roof edge (G, /0.65 m) and crack (B, /0.04 m) distances."""
+    N,link=tree.nodes,tree.links.new
+    socket=bpy.types.NodeSocket
+
+    def feed(n,values):
+        for key,value in values.items():
+            if isinstance(value,socket):
+                link(value,n.inputs[key])
+            else:
+                n.inputs[key].default_value=value
+        return n
+
+    def op(kind,a,b=0.):
+        n=N.new('ShaderNodeMath')
+        n.operation=kind
+        return feed(n,{0:a,1:b}).outputs[0]
+
+    def ramp(value,lo,hi,to=(0.,1.),smooth=True):
+        n=N.new('ShaderNodeMapRange')
+        n.interpolation_type='SMOOTHSTEP' if smooth else 'LINEAR'
+        return feed(n,{'Value':value,'From Min':lo,'From Max':hi,'To Min':to[0],'To Max':to[1]}).outputs['Result']
+
+    def noise(scale,detail=2.,rough=.5):
+        return feed(N.new('ShaderNodeTexNoise'),{'Vector':where,'Scale':scale,'Detail':detail,'Roughness':rough}).outputs['Fac']
+
+    def mix(a,b,factor,blend='MIX'):
+        n=N.new('ShaderNodeMix')
+        n.data_type='RGBA'
+        n.blend_type=blend
+        a_in,b_in=[i for i in n.inputs if i.type=='RGBA']
+        for target,value in ((a_in,a),(b_in,b)):
+            if isinstance(value,socket):
+                link(value,target)
+            else:
+                target.default_value=value
+        feed(n,{'Factor':factor})
+        return next(o for o in n.outputs if o.type=='RGBA')
+
+    def image(img,interp='Cubic'):
+        n=N.new('ShaderNodeTexImage')
+        n.image=img
+        n.interpolation=interp
+        return n.outputs['Color']
+
+    surface=N.get('Principled BSDF')
+    where=N.new('ShaderNodeTexCoord').outputs['Object']
+    distances=feed(N.new('ShaderNodeSeparateColor'),{'Color':image(fields,'Linear')}).outputs
+    joint,edge,crack=op('MULTIPLY',distances[0],.10),op('MULTIPLY',distances[1],.65),op('MULTIPLY',distances[2],.04)
+    organic,fine,broad=noise(38.,8.,.62),noise(210.,3.),noise(2.6,3.)
+    # Moss creeps 2-5 cm from joints, further along the shaded parapet edge, and into cracks.
+    reach=ramp(organic,.3,.7,(.02,.05),False)
+    from_joint=ramp(joint,op('SUBTRACT',reach,.006),reach,(1.,0.))
+    from_edge=ramp(edge,.06,op('MULTIPLY',reach,4.),(1.,0.))
+    from_crack=op('MULTIPLY',ramp(crack,.002,op('MULTIPLY',reach,.5),(1.,0.)),.7)
+    reach_mask=op('MAXIMUM',op('MAXIMUM',from_joint,from_edge),from_crack)
+    seeded=op('MULTIPLY',reach_mask,ramp(broad,.36,.58,(.3,1.)))
+    moss=ramp(op('ADD',seeded,op('MULTIPLY',op('SUBTRACT',fine,.5),.6)),.38,.56)
+    moss_color=mix((.030,.048,.020,1),(.080,.105,.036,1),noise(95.,4.))
+    # Grout bed: anything below the arris is darker, gritty silt.
+    depth=feed(N.new('ShaderNodeSeparateXYZ'),{'Vector':where}).outputs['Z']
+    groove=ramp(depth,-.0028,-.0048)
+    grit=noise(520.,2.)
+    base=image(pigment)
+    grout=mix(base,ramp(grit,.3,.7,(.30,.62),False),1.,'MULTIPLY')
+    # Hairlines: 0.8-5 mm wide, wider where they open into the older cracks.
+    width=ramp(noise(7.,2.),.35,.75,(.0004,.0025))
+    hair=ramp(crack,op('MULTIPLY',width,.35),width,(1.,0.))
+    stones=N.new('ShaderNodeTexVoronoi')
+    feed(stones,{'Vector':where,'Scale':160.})
+    speckle=feed(N.new('ShaderNodeSeparateColor'),{'Color':stones.outputs['Color']}).outputs[0]
+    # Only some stones show through the laitance, more where the surface is worn.
+    exposed=ramp(op('ADD',speckle,op('MULTIPLY',op('SUBTRACT',noise(11.,3.),.5),.8)),.68,.82)
+    aggregate=op('MULTIPLY',ramp(stones.outputs['Distance'],0.,.45,(1.,0.)),exposed)
+    color=mix(base,ramp(speckle,0.,1.,(.94,1.06),False),1.,'MULTIPLY')
+    color=mix(color,grout,groove)
+    color=mix(color,(.11,.105,.095,1),op('MULTIPLY',hair,.7))
+    link(mix(color,moss_color,moss),surface.inputs['Base Color'])
+    roughness=op('MAXIMUM',op('MAXIMUM',image(gloss),op('MULTIPLY',moss,.66)),op('MULTIPLY',groove,.72))
+    link(roughness,surface.inputs['Roughness'])
+    link(op('MULTIPLY',op('MULTIPLY',op('SUBTRACT',1.,moss),op('SUBTRACT',1.,groove)),.27),surface.inputs['Coat Weight'])
+    broad_bump=feed(N.new('ShaderNodeBump'),{'Height':image(relief),'Distance':.020,'Strength':.76})
+    relief_fine=op('ADD',op('MULTIPLY',aggregate,.35),op('MULTIPLY',noise(900.,2.),.12))
+    relief_fine=op('ADD',relief_fine,op('MULTIPLY',moss,op('MULTIPLY',fine,.9)))
+    relief_fine=op('SUBTRACT',relief_fine,op('MULTIPLY',hair,1.4))
+    fine_bump=feed(N.new('ShaderNodeBump'),{'Height':relief_fine,'Distance':.0007,'Strength':.45,
+                                            'Normal':broad_bump.outputs['Normal']})
+    link(fine_bump.outputs['Normal'],surface.inputs['Normal'])
 
 
 def weathered_floor(scene,directory):
     slab=scene.objects['Roof slab']
-    color,height,roughness=paving_texture(slab)
-    if scene.get('weathered_paving_atlas')==3:
+    color,height,roughness,fields=paving_texture(slab)
+    if scene.get('weathered_paving_atlas')==4:
         return height,roughness,False
     seam=scene.objects.get('Concrete expansion joints')
     if seam:
@@ -1827,71 +1942,72 @@ def weathered_floor(scene,directory):
     uv.active_render=True
     mat=plain('Rain-polished roof paving',(.17,.19,.18),.26)
     slab.data.materials[0]=mat
-    tree=mat.node_tree
-    surface=tree.nodes.get('Principled BSDF')
-    color_tex=tree.nodes.new('ShaderNodeTexImage')
-    color_tex.label='Stains and seams in roof coordinates'
-    color_tex.image=packed_jpeg(directory,'Weathered paving pigment',color)
-    color_tex.interpolation='Cubic'
-    tree.links.new(color_tex.outputs['Color'],surface.inputs['Base Color'])
-    height_tex=tree.nodes.new('ShaderNodeTexImage')
-    height_tex.label='Cracks, chips and concrete grain'
-    height_rgb=np.repeat(((height+.014)/.020*255.)[:,:,None],3,axis=2)
-    height_tex.image=packed_jpeg(directory,'Weathered paving height',height_rgb,True)
-    height_tex.interpolation='Cubic'
-    bump=tree.nodes.new('ShaderNodeBump')
-    bump.inputs['Distance'].default_value=.020
-    bump.inputs['Strength'].default_value=.76
-    tree.links.new(height_tex.outputs['Color'],bump.inputs['Height'])
-    # Millimetre tooth below the 6 mm texel of the baked map, for close Cycles shots only.
-    tooth=tree.nodes.new('ShaderNodeTexNoise')
-    tooth.label='Fine concrete tooth'
-    tooth.inputs['Scale'].default_value=220.
-    tooth.inputs['Detail'].default_value=6.
-    tree.links.new(tree.nodes.new('ShaderNodeTexCoord').outputs['Object'],tooth.inputs['Vector'])
-    fine=tree.nodes.new('ShaderNodeBump')
-    fine.inputs['Distance'].default_value=.0008
-    fine.inputs['Strength'].default_value=.35
-    tree.links.new(tooth.outputs['Fac'],fine.inputs['Height'])
-    tree.links.new(bump.outputs['Normal'],fine.inputs['Normal'])
-    tree.links.new(fine.outputs['Normal'],surface.inputs['Normal'])
-    texture=tree.nodes.new('ShaderNodeTexImage')
-    texture.label='Drier ridges and slick water marks'
-    texture.image=packed_jpeg(directory,'Weathered paving roughness',np.repeat(roughness[:,:,None]*255.,3,axis=2),True)
-    tree.links.new(texture.outputs['Color'],surface.inputs['Roughness'])
-    surface.inputs['Coat Weight'].default_value=.27
-    surface.inputs['Coat Roughness'].default_value=.16
-    scene['weathered_paving_atlas']=3
+    mat.node_tree.nodes.get('Principled BSDF').inputs['Coat Roughness'].default_value=.16
+    paving_shader(mat.node_tree,
+                  packed_jpeg(directory,'Weathered paving pigment',color),
+                  packed_fields(directory,'Paving joint, edge and crack distances',fields),
+                  packed_jpeg(directory,'Weathered paving height',np.repeat(((height+.014)/.020*255.)[:,:,None],3,axis=2),True),
+                  packed_jpeg(directory,'Weathered paving roughness',np.repeat(roughness[:,:,None]*255.,3,axis=2),True))
+    scene['weathered_paving_atlas']=4
     return height,roughness,True
 
 
-def seam_cutter(cell=None):
-    """Boxes along the same joints paving_texture() paints; one cell's frame for the slab test."""
+def dark_scupper(scene):
+    """The grate was sharing the railings' orange enamel; make it dark, wet, rusted iron."""
+    if scene.get('dark_scupper'):
+        return False
+    grate=scene.objects['Grated scupper']
+    mat=bpy.data.materials.new('Scupper iron')
+    mat.use_nodes=True
+    nodes=mat.node_tree.nodes
+    surface=nodes.get('Principled BSDF')
+    rust=nodes.new('ShaderNodeTexNoise')
+    rust.inputs['Scale'].default_value=60.
+    rust.inputs['Detail'].default_value=6.
+    shade=nodes.new('ShaderNodeValToRGB')
+    shade.color_ramp.elements[0].color=(.016,.015,.014,1)
+    shade.color_ramp.elements[1].color=(.046,.029,.018,1)
+    mat.node_tree.links.new(rust.outputs['Fac'],shade.inputs['Fac'])
+    mat.node_tree.links.new(shade.outputs['Color'],surface.inputs['Base Color'])
+    surface.inputs['Metallic'].default_value=.25
+    surface.inputs['Roughness'].default_value=.62
+    surface.inputs['Coat Weight'].default_value=.45
+    surface.inputs['Coat Roughness'].default_value=.07
+    grate.data.materials[0]=mat
+    # The web tier multiplies this pigment over the oxide atlas cell.
+    pigment=grate.data.color_attributes['Pigment']
+    rgba=np.tile((.16,.12,.10,1.),(len(pigment.data),1)).astype(np.float32)
+    rgba[:,:3]*=np.random.default_rng(31).uniform(.8,1.15,(len(rgba),1))
+    pigment.data.foreach_set('color_srgb',rgba.ravel())
+    scene['dark_scupper']=True
+    return True
+
+
+def seam_cutter():
+    """Boxes along the same joints paving_texture() lays out."""
     g=Mesh()
     w,top=2*SEAM[0],.01
     h,z=top+SEAM[1],(top-SEAM[1])/2
     bands=(-4.5,)+PAVING_ROWS+(9.5,)
     for row,(lo,hi) in enumerate(zip(bands,bands[1:])):
         off=2.1-((row-1)%2)*.43
-        if cell and row!=cell[0]:
-            continue
-        xs=[1.43*k-off for k in (range(cell[1],cell[1]+2) if cell else range(-2,9))]
-        if cell:
-            for y in (lo,hi):
-                g.box((xs[0]+.715,y,z),(1.43+w,w,h),(128,128,128))
-        for x in xs:
-            g.box((x,(lo+hi)/2,z),(w,hi-lo+w,h),(128,128,128))
-    if not cell:
-        for y in PAVING_ROWS:
-            g.box((2.,y,z),(16.,w,h),(128,128,128))
+        for k in range(-2,9):
+            g.box((1.43*k-off,(lo+hi)/2,z),(w,hi-lo+w,h),(128,128,128))
+    for y in PAVING_ROWS:
+        g.box((2.,y,z),(16.,w,h),(128,128,128))
     return g
+
+
+def joint_gaps(x, y):
+    """Signed offsets from (x, y) to the nearest row joint and to the nearest cross joint of its row."""
+    dh=min(PAVING_ROWS,key=lambda r:abs(y-r))-y
+    off=2.1-((bisect_left(PAVING_ROWS,y)-1)%2)*.43
+    return dh,round((x+off)/1.43)*1.43-off-x
 
 
 def joint_offset(x, y):
     """Horizontal vector from (x, y) to the centre line of the nearest paving joint."""
-    dh=min(PAVING_ROWS,key=lambda r:abs(y-r))-y
-    off=2.1-((bisect_left(PAVING_ROWS,y)-1)%2)*.43
-    dv=round((x+off)/1.43)*1.43-off-x
+    dh,dv=joint_gaps(x,y)
     return (0.,dh) if abs(dh)<abs(dv) else (dv,0.)
 
 
@@ -1938,19 +2054,23 @@ def worn_arrises(bm, spacing=.03, eyes=()):
         side=1. if side>0 else -1.
         wear=.0010+.0030*ease(.5+.8*fbm.noise(V((s*23.,line*7.1+side*2.3,1.7))))
         chip=ease((fbm.noise(V((s*8.,line*5.3+side*3.1,4.2)))-.30)*4.)
+        # Most slab corners are knocked off too, each by its own amount.
+        gh,gv=joint_gaps(v.co.x,v.co.y)
+        knock=fbm.noise(V(((v.co.x+gv)*3.1+m.copysign(.7,-gv),(v.co.y+gh)*2.7+m.copysign(.7,-gh),9.)))
+        chip=max(chip,ease((.05-max(abs(gh),abs(gv)))/.035)*ease((knock+.35)*2.))
         if v.co.z>-1e-5:
             v.co+=inward*(.6*wear+.020*chip)
         elif abs(d-SEAM[0])<2e-4:
-            v.co.z-=.7*wear+.0065*chip
+            v.co.z-=min(.7*wear+.0065*chip,SEAM[1]-SEAM[2]-.001)
         else:
             v.co+=inward*(.8*wear+.011*chip)
-            v.co.z-=.35*wear+.0045*chip
+            v.co.z-=min(.35*wear+.0045*chip,SEAM[1]-SEAM[2]-.0015)
 
 
-def cut_deck(slab, cell=None, spacing=.03, eyes=()):
+def cut_deck(slab, spacing=.03, eyes=()):
     """Cut real joints into a flat deck object: grooves SEAM deep with a worn, bevelled arris."""
     scene=bpy.context.scene
-    data=seam_cutter(cell).data('Seam cutter',slab.active_material)
+    data=seam_cutter().data('Seam cutter',slab.active_material)
     bm=bmesh.new()
     bm.from_mesh(data)
     bmesh.ops.remove_doubles(bm,verts=bm.verts,dist=1e-5)
@@ -1986,26 +2106,34 @@ def cut_deck(slab, cell=None, spacing=.03, eyes=()):
     return mesh
 
 
-def recessed_seams(scene, cell=None):
-    if scene.get('recessed_seams')==1:
+def flat_deck(outline, material):
+    mesh=bpy.data.meshes.new('Roof deck')
+    mesh.from_pydata([(x,y,0.) for x,y in outline],[],[list(range(len(outline)))])
+    mesh.materials.append(material)
+    return mesh
+
+
+def recessed_seams(scene):
+    if scene.get('recessed_seams')==2:
         return False
     slab=scene.objects['Roof slab']
-    slab['deck_outline']=deck_outline(slab).ravel().tolist()
-    cut_deck(slab,cell)
-    if cell is None:
-        scene['recessed_seams']=1
+    if 'deck_outline' in slab:
+        # Recut an older pass from the flat terrace outline.
+        old=slab.data
+        slab.data=flat_deck(deck_outline(slab),old.materials[0])
+        bpy.data.meshes.remove(old)
+    else:
+        slab['deck_outline']=deck_outline(slab).ravel().tolist()
+    cut_deck(slab)
+    scene['recessed_seams']=2
     return True
 
 
 def web_deck(source, material, spacing, eyes=()):
     """A lighter recut of the deck for one web tier, from the outline kept on the Blender deck."""
-    outline=deck_outline(source)
-    mesh=bpy.data.meshes.new('Web roof deck')
-    mesh.from_pydata([(x,y,0.) for x,y in outline],[],[list(range(len(outline)))])
-    mesh.materials.append(material)
-    deck=bpy.data.objects.new('Web roof deck',mesh)
+    deck=bpy.data.objects.new('Web roof deck',flat_deck(deck_outline(source),material))
     bpy.context.scene.collection.objects.link(deck)
-    mesh=cut_deck(deck,None,spacing,eyes)
+    mesh=cut_deck(deck,spacing,eyes)
     bpy.data.objects.remove(deck,do_unlink=True)
     uv_mesh(mesh,'ground')
     return mesh
@@ -2683,8 +2811,8 @@ def runtime_scene(source):
             else:
                 mesh=o.data.copy()
             mat=o.active_material
-            if o.name=='Roof slab' or mat and mat.name in ('Rusted iron','Weathered concrete'):
-                kind='ground' if o.name=='Roof slab' else ('iron' if mat.name=='Rusted iron' else 'wall')
+            if o.name=='Roof slab' or mat and mat.name in ('Rusted iron','Scupper iron','Weathered concrete'):
+                kind='ground' if o.name=='Roof slab' else ('iron' if mat.name in ('Rusted iron','Scupper iron') else 'wall')
                 # Added scupper already has its own iron UVs and vertex pigment.
                 uv_mesh(mesh,kind)
                 mesh.materials.clear()
@@ -2757,8 +2885,9 @@ def main():
         grass = thin_grass(bpy.context.scene)
         pavement = wet_pavement(bpy.context.scene)
         finish = finish_wet_paving(bpy.context.scene)
-        seams = recessed_seams(bpy.context.scene, TEST_SLAB if args.slab_test else None)
+        seams = recessed_seams(bpy.context.scene)
         paving_height,paving_roughness,aged = weathered_floor(bpy.context.scene,directory)
+        grate = dark_scupper(bpy.context.scene)
         district = build_district(bpy.context.scene)
         tank = weather_tank(bpy.context.scene,directory)
         lit = polish_storm_light(bpy.context.scene)
@@ -2769,7 +2898,7 @@ def main():
             gpu()
             still('lowWide',args.proof,960,10)
             return
-        if args.base or native_updated or polished or simple_gate or storm or grass or pavement or finish or seams or aged or district or tank or lit:
+        if args.base or native_updated or polished or simple_gate or storm or grass or pavement or finish or seams or aged or grate or district or tank or lit:
             bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE),compress=True)
         if args.stills:
             gpu()
