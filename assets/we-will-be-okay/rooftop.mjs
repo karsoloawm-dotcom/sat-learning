@@ -231,6 +231,8 @@ function districtLighting(material, clock, weather, stormAtlas) {
       districtPoint = (modelMatrix * districtVertex).xyz;
       #include <project_vertex>`);
     shader.fragmentShader = `varying vec3 districtPoint; uniform float clock, weather;
+      // Mean tone of the slate storm atlas, linear.
+      const vec3 DISTRICT_HAZE = vec3(.10,.155,.20);
       float districtCloudHeight() {
         return districtPoint.y + 5.*sin(districtPoint.x*.20 + districtPoint.z*.075 - clock*.076)
           + 3.*sin(districtPoint.z*.28 + districtPoint.y*.16);
@@ -248,7 +250,8 @@ function districtLighting(material, clock, weather, stormAtlas) {
         float distanceToRoof = length(cameraPosition - districtPoint);
         float depth = 1. - exp(-max(0., distanceToRoof - 7.)*(.029 + .012*weather));
         float cloudTop = smoothstep(-1., 24., districtCloudHeight());
-        float veil = 1. - (1. - .83*depth)*(1. - .98*cloudTop);
+        // Haze dims the towers but never dissolves them: silhouettes stay solid.
+        float veil = min(.8, 1. - (1. - .83*depth)*(1. - .98*cloudTop));
         vec3 direct = outgoingLight*cloud;
         ${lamps ? '' : `
         // Suppress the close rooftop's warm spot spill on distant plaster.
@@ -261,7 +264,7 @@ function districtLighting(material, clock, weather, stormAtlas) {
         vec3 fog = mix(vec3(.107, .167, .208), vec3(.19, .25, .29), cloudTop);
         vec3 lineOfSight = normalize(districtPoint - cameraPosition);
         ${stormAtlas ? `
-        fog = mix(fog,districtCloud(lineOfSight)*mix(.69,.48,weather),smoothstep(.15,1.,cloudTop));
+        fog = mix(fog,DISTRICT_HAZE*mix(.95,.72,weather),smoothstep(.15,1.,cloudTop));
         ${glazing ? `
         vec3 panelNormal = inverseTransformDirection(normal, viewMatrix);
         vec3 reflected = districtCloud(reflect(lineOfSight,panelNormal));
@@ -277,9 +280,10 @@ function districtLighting(material, clock, weather, stormAtlas) {
       .replace('#include <colorspace_fragment>', `
         #include <colorspace_fragment>
         ${stormAtlas ? `
-        // Match the backdrop after tone mapping, where the upper facade meets the clouds.
-        vec3 backdropColor = districtCloud(normalize(districtPoint-cameraPosition))*mix(.91,.65,weather);
-        float dissolved = .98*smoothstep(8.,31.,districtCloudHeight());
+        // Sink the upper facade toward the overall cloud tone after tone mapping, without
+        // sampling the clouds behind it (that read as see-through towers).
+        vec3 backdropColor = DISTRICT_HAZE*mix(.91,.65,weather);
+        float dissolved = .55*smoothstep(8.,31.,districtCloudHeight());
         gl_FragColor.rgb = mix(gl_FragColor.rgb,linearToOutputTexel(vec4(backdropColor,1.)).rgb,dissolved);
         ` : ''}
       `);
@@ -488,8 +492,8 @@ function reflectSky(material, skyMap, clock, weather, openingVisible, gate, stor
  * floorMaterial and puddleMaterial are the live surface materials (or null).
  * vegetationMaterials is an array of live foliage materials with wind support.
  * sky is the complete backdrop group. hole is the painted opening and rim
- * inside sky. Hide either via .visible; supply an overcast background behind
- * the dome if hiding just hole. beams is an array of light-shaft meshes and rain
+ * inside sky. Hide either via .visible; with just hole hidden, update() closes the
+ * storm cover behind it. beams is an array of light-shaft meshes and rain
  * is the built-in streaks object. Far-away light patches follow update(t, rain).
  * Material and object handles are owned by this set and released by dispose().
  */
@@ -574,15 +578,43 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
       }
     }
   });
+  const clock = { value: 0 }, weather = { value: 0 };
   const skyNode = new THREE.Group(), hole = new THREE.Group();
   skyNode.name = 'Rooftop sky';
   hole.name = 'Cloud opening paint and rim';
   skyNode.add(hole);
   group.add(skyNode);
+  // Closed storm cover drawn first, shown whenever hole is hidden, so callers never see
+  // the empty background through the opening.
+  const overcast = cloudCover?.map ? new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), new THREE.ShaderMaterial({
+    uniforms: { atlas: { value: cloudCover.map }, clock, weather },
+    vertexShader: `varying vec3 overcastPoint;
+      void main() {
+        overcastPoint = (modelMatrix * vec4(position, 1.)).xyz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(overcastPoint, 1.);
+      }`,
+    fragmentShader: `uniform sampler2D atlas; uniform float clock, weather; varying vec3 overcastPoint;
+      void main() {
+        vec3 ray = normalize(overcastPoint - cameraPosition);
+        float az = atan(ray.x,-ray.z) - .01005*sin(clock*.39);
+        float el = asin(clamp(ray.y,-1.,1.)) + .0048*sin(clock*.30);
+        gl_FragColor = vec4(texture2D(atlas,vec2(.5+az/6.2831853,.5-el/3.14159265)).rgb*mix(.91,.65,weather),1.);
+        #include <colorspace_fragment>
+      }`,
+    side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false, toneMapped: false,
+  })) : null;
+  if (overcast) {
+    overcast.name = 'Closed storm cover';
+    overcast.renderOrder = -1000;
+    overcast.frustumCulled = false;
+    overcast.visible = false;
+    skyNode.add(overcast);
+    geometries.add(overcast.geometry);
+    materials.add(overcast.material);
+  }
   for (const mesh of backdrop) skyNode.attach(mesh);
   for (const mesh of aperture) hole.attach(mesh);
   const vegetationMaterials = [...new Set(foliage.map(mesh => mesh.material))];
-  const clock = { value: 0 }, weather = { value: 0 };
   for (const material of district) districtLighting(material, clock, weather, cloudCover?.map);
   if (sky) animateSky(sky, clock);
   if (ground?.map) {
@@ -659,6 +691,7 @@ export async function addRooftop(scene, { quality = 'auto', renderer } = {}) {
     clock.value = rain.material.uniforms.time.value = t;
     weather.value = amount;
     openingVisible.value = Number(skyNode.visible && hole.visible);
+    if (overcast) overcast.visible = !hole.visible;
     // The opening leaves the remainder of the roof in a light passing shower.
     rain.material.uniforms.amount.value = .32+.68*amount;
     sky?.color.copy(CLEAR).lerp(OVERCAST, amount * .79).multiplyScalar(.69);
