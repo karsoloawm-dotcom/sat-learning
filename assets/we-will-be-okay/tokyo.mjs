@@ -446,7 +446,7 @@ export function createTokyoRenderer(redraw) {
       model.water.time.value = frame.reduced ? 0 : frame.time;
       model.water.sun.value = shot.light;
       if (model.train) {
-        model.train.position.z = extra?.train ? -extra.train(frame.local) : 38 - 81*p;
+        model.train.position.z = extra?.train ? -extra.train(frame, model) : 38 - 81*p;
         model.train.visible = !extra?.hideTrain;
       }
       actor.visible = shot.set === 'rooftop' && shot.light < .5 && !shot.noActor;
