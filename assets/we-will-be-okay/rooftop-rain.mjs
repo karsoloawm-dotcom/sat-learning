@@ -100,6 +100,7 @@ function wetFloor(source, puddle, uniforms, mirror) {
       float gloss=mix(.025+.07*fresnel,.34+.48*fresnel,pool);
       vec3 paving=${puddle ? 'outgoingLight*.76' : 'mix(dry,wet,.72)*(.80+.10*grain+.21*dot(normal-nonPerturbedNormal,vec3(.4,.8,.2)))'};
       outgoingLight=mix(paving,image,gloss);
+      outgoingLight+=vec3(.009,.014,.019)*fresnel*(1.-pool)*exp(-.48*pow(p.x-1.15,2.));
       outgoingLight+=vec3(.12,.16,.18)*length(slope)*pool;
       }
       #include <opaque_fragment>`);
@@ -110,18 +111,19 @@ function wetFloor(source, puddle, uniforms, mirror) {
 
 // The GLB packs three eight-point leaves per instanced sprig. Retain the
 // sampled span, orientation and pigment of each, then curve its midrib.
-function leafSprig(source, rows) {
+function leafSprig(source, rows, grass) {
   const positions=[], colors=[], uv=[], indices=[];
   const attr=source.attributes.position, pigment=source.attributes.color;
   const count=source.index?.count ?? attr.count;
-  for (let start=0;start+18<=count;start+=18) {
+  const stride=grass ? 9 : 18; // Two ribbon segments per grass blade, six triangles per broad leaf.
+  for (let start=0;start+stride<=count;start+=stride) {
     const points=[], color=new THREE.Color(0,0,0);
-    for (let j=start;j<start+18;j++) {
+    for (let j=start;j<start+stride;j++) {
       const i=source.index ? source.index.getX(j) : j;
       points.push(new THREE.Vector3().fromBufferAttribute(attr,i));
       if (pigment) color.add(new THREE.Color().fromBufferAttribute(pigment,i));
     }
-    if (pigment) color.multiplyScalar(1/18); else color.setRGB(.15,.26,.07);
+    if (pigment) color.multiplyScalar(1/stride); else color.setRGB(.15,.26,.07);
     let root=points[0], tip=root, span=0;
     for (const a of points) for (const b of points) {
       const length=a.distanceToSquared(b);
@@ -134,7 +136,7 @@ function leafSprig(source, rows) {
       delta.addScaledVector(axis,-delta.dot(axis));
       if (delta.lengthSq()>side.lengthSq()) side.copy(delta);
     }
-    const columns=rows>3 ? 5 : 3;
+    const columns=grass ? 2 : rows>3 ? 5 : 3;
     const base=positions.length/3, width=side.length(), up=side.clone().cross(axis).normalize();
     if (up.y<0) up.negate();
     side.normalize();
@@ -164,8 +166,11 @@ function wetPlant(source, uniforms) {
     Object.assign(shader.uniforms, uniforms);
     shader.fragmentShader = 'varying float plantTone; varying vec3 leafPoint;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
       vec3 pigment=diffuseColor.rgb*mix(vec3(.52,.67,.55),vec3(.74,.73,.52),plantTone);
+      float green=smoothstep(.0,.07,pigment.g-pigment.r*.87);
+      float luma=dot(pigment,vec3(.2126,.7152,.0722));
+      pigment=mix(pigment,mix(pigment,vec3(luma),.25)*.5,green);
       float wrap=.40+.17*abs(normal.y)+.045*normal.x;
-      outgoingLight=pigment*wrap + min(reflectedLight.directSpecular,vec3(.035))*.38;
+      outgoingLight=pigment*wrap + min(reflectedLight.directSpecular,vec3(.045))*.46;
       vec2 b=vec2(leafPoint.x+.54*leafPoint.y,leafPoint.z+.71*leafPoint.y)*51.;
       vec2 cell=floor(b);
       float seed=fract(sin(dot(cell,vec2(21.3,75.6)))*4938.);
@@ -219,10 +224,10 @@ export async function createRainRooftop(renderer, quality = 'auto') {
     const puddle=mat===handles?.puddleMaterial || mat.name==='Puddle';
     const plant=handles?.vegetationMaterials.includes(mat) || isPlant(mesh);
     if (floor || puddle || (plant && !ultra)) omitted.push(mesh);
-    const district=mat.name.startsWith('District ');
-    const leafCard=/Foreground.leaves|Shrubs.and.ivy|Weeds/i.test(name) && mesh.isInstancedMesh;
-    if (leafCard) cards.push([mesh,mesh.geometry,leafSprig(mesh.geometry,ultra ? 6 : 3)]);
-    if (!(floor || puddle || plant || district || /torii|shrine|rail|tank|iron|zinc/i.test(mat.name+' '+name))) return;
+    const grass=/Bentgrass/i.test(name) && mesh.isInstancedMesh;
+    const leafCard=grass || /Foreground.leaves|Shrubs.and.ivy|Weeds/i.test(name) && mesh.isInstancedMesh;
+    if (leafCard) cards.push([mesh,mesh.geometry,leafSprig(mesh.geometry,grass ? 3 : ultra ? 6 : 3,grass)]);
+    if (!(floor || puddle || plant || /torii|shrine|rail|tank|iron|zinc/i.test(mat.name+' '+name))) return;
     const key = mat.uuid + (floor ? 'floor' : leafCard ? 'card' : '');
     if (!made.has(key)) {
       let wet;
@@ -244,18 +249,6 @@ export async function createRainRooftop(renderer, quality = 'auto') {
           };
           wet.customProgramCacheKey=()=>'rain-leaf-card';
         }
-      }
-      else if (district) {
-        wet=mat.clone();
-        wet.onBeforeCompile=(shader,renderer)=>{
-          mat.onBeforeCompile(shader,renderer);
-          shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-            float bank=.16+.28*smoothstep(8.,75.,distanceToRoof)+.09*cloudTop;
-            outgoingLight=mix(outgoingLight,vec3(.145,.19,.225),bank);
-            ${mat.name.startsWith('District windows') ? '' : 'outgoingLight+=vec3(.13,.067,.026)*pane*step(.89,room)*(1.-bank)*(1.-.65*far);'}
-            #include <opaque_fragment>`);
-        };
-        wet.customProgramCacheKey=()=> 'rain-'+mat.customProgramCacheKey();
       }
       else {
         wet = mat.clone(); wet.color.multiplyScalar(.72); wet.roughness=.20;
