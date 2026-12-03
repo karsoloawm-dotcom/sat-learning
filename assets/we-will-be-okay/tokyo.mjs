@@ -73,6 +73,11 @@ const SHOTS = {
     from: [270, -300, 6], to: [262, -300, 6], fov: 50, mist: .0012, light: .9,
     shadow: [120, -60, 10, 300], direction: [55, 90, 39],
   },
+  roofsSun: {
+    set: 'tokyo', start: [120, 320, 30], end: [132, 300, 31],
+    from: [180, -200, 8], to: [170, -200, 8], fov: 50, mist: .0012, light: .9,
+    shadow: [150, 80, 10, 300], direction: [55, 90, 39],
+  },
   // Tracks along the rail toward the gate and stops where the storm's bead shot picks up.
   fencePush: {
     set: 'rooftop', start: [-1.95, -4.6, 25.25], end: [-1.2, .6, 25.1], noActor: true,
@@ -332,6 +337,11 @@ export function createTokyoRenderer(redraw) {
           roof.dispose();
           return;
         }
+        const preset = roof.presets.lowWide;
+        model.camera = preset.clone();
+        model.start = preset.getWorldPosition(new THREE.Vector3());
+        model.forward = preset.getWorldDirection(new THREE.Vector3());
+        preset.getWorldQuaternion(model.camera.quaternion);
         model.roof = roof;
         redraw();
       }).catch(error => {
@@ -343,16 +353,18 @@ export function createTokyoRenderer(redraw) {
 
   function drawOvergrownRooftop(pen, frame) {
     const best = loadOvergrownRooftop(ultra);
-    const { scene: rooftopScene, roof } = best.roof || !ultra ? best : loadOvergrownRooftop(false);
+    const { scene: rooftopScene, roof, camera: openingCamera, start, forward } = best.roof || !ultra ? best : loadOvergrownRooftop(false);
     if (!roof) return false;
 
-    // The other side of the split may use a different shadow setup on the same renderer.
+    const travel = frame.reduced ? 0 : .72 * easing(frame.progress);
+    openingCamera.position.copy(start).addScaledVector(forward, travel);
+    // Preserve the shared renderer's shadow settings for the other locations.
     const shadows = renderer.shadowMap;
     const { enabled, needsUpdate } = shadows;
     try {
       shadows.enabled = true;
       roof.update(frame.reduced ? 0 : frame.local, 0);
-      renderer.render(rooftopScene, roof.presets.lowWide);
+      renderer.render(rooftopScene, openingCamera);
       pen.drawImage(renderer.domElement, 0, 0, W, H);
       return true;
     } finally {
@@ -364,8 +376,8 @@ export function createTokyoRenderer(redraw) {
   return {
     prepare() {
       return Promise.all([
-        ...['rooftop', 'tabata', 'tokyo'].map(set => load(set, ultra).ready),
         loadOvergrownRooftop(ultra).ready,
+        ...['rooftop', 'tabata', 'tokyo'].map(set => load(set, ultra).ready),
       ]);
     },
     setQuality(value) {

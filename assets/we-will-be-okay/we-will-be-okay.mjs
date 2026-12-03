@@ -1,4 +1,4 @@
-import { CHAPTERS, createFilm } from './film.mjs';
+import { CHAPTERS, createFilm, preloadOpening } from './film.mjs';
 
 // The soundtrack is copyrighted and never committed. It comes from the Sounds slot egg_weokay (Add songs, or sounds/
 // next to the page), else the gitignored local copy beside this file, else a silent track of the same length.
@@ -431,8 +431,7 @@ function showPlayer(onClose) {
     sources = list;
     useSource(0);
   });
-  // Start on the soundtrack alone: the 2D shots play while the 3D models load (each 3D shot draws its 2D version
-  // until its model arrives, then redraws).
+  // Start on the soundtrack alone. The rooftop still covers the opening load and later 3D shots have 2D versions.
   Promise.resolve(film.ready).then(() => { if (!closed) render(true); });
   sourcesReady.then(() => {
     if (closed) return;
@@ -450,6 +449,7 @@ function showPlayer(onClose) {
 export async function openWeWillBeOkay({ onClose, wanted } = {}) {
   if (activeDialog) return;
   if (!opening) {
+    preloadOpening();
     // wanted() rechecks the Search box once the stylesheet has loaded: the viewer may have typed on by then.
     opening = loadStyles().then(() => {
       if (wanted && !wanted()) return onClose?.();
