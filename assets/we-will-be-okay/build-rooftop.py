@@ -1075,58 +1075,40 @@ def stone_block(mesh, center, width, depth, height, color, rng):
 
 
 def torii_wood(mesh):
-    # Inward-leaning cedar posts, with toe rings darkened by decades of splashback.
-    bands = ((.12,.150),(.30,.145),(.64,.138),(1.05,.132),(1.42,.126),(1.74,.120),(1.97,.113))
+    """Four plain cedar poles, set straight into the old stone shoes."""
+    bands=((.13,.072),(.36,.070),(1.02,.066),(1.86,.061))
+    sides=14
     for side in (-1,1):
         mesh.tile=int(side==1)
-        n=24
-        rings = [[(side*(.80-.057*z)+r*m.cos(i*TAU/n),r*m.sin(i*TAU/n),z)
-                  for i in range(n)] for z,r in bands]
-        for j in range(len(rings)-1):
-            low,high=((bands[k][0]-.12)/1.85 for k in (j,j+1))
-            for i in range(n):
-                k=(i+1)%n
-                u,v=i/n,(i+1)/n
-                mesh.face((rings[j][i],rings[j][k],rings[j+1][k],rings[j+1][i]),(255,255,255),
-                          uv=[(u,low),(v,low),(v,high),(u,high)])
-        for foot in (.155,.245):
-            mesh.tube([(side*(.80-.057*foot),0,foot-.016),(side*(.80-.057*foot),0,foot+.016)],
-                      [.151,.151],tint('858777'),n)
-    mesh.tile=3
-    mesh.box((0,0,1.48),(2.04,.105,.128),(243,237,222))
-    mesh.box((0,-.008,1.48),(2.10,.121,.036),tint('b9b19b'))
-    for x in (-.90,.90):
-        mesh.box((x,-.065,1.43),(.043,.051,.078),tint('77402a'),angle=.15)
-    mesh.box((0,-.025,1.697),(.183,.126,.330),tint('843b2a'))
-    mesh.box((0,-.095,1.706),(.125,.023,.247),tint('4d3423'))
-    mesh.box((0,-.109,1.71),(.087,.003,.203),tint('664a2b'))
+        rings=[[(side*.76+r*m.cos(i*TAU/sides),r*m.sin(i*TAU/sides),height)
+                for i in range(sides)] for height,r in bands]
+        for row in range(len(rings)-1):
+            lo,hi=((bands[k][0]-.13)/1.73 for k in (row,row+1))
+            for i in range(sides):
+                k=(i+1)%sides
+                u,v=i/sides,(i+1)/sides
+                mesh.face((rings[row][i],rings[row][k],rings[row+1][k],rings[row+1][i]),
+                          (255,229,193),uv=[(u,lo),(v,lo),(v,hi),(u,hi)])
+    # The cylindrical lintel and tie beam have no plaque, joinery blocks or cap.
+    mesh.tile=2
+    mesh.tube([(-.93,0,1.86),(.93,0,1.86)],[.061,.058],(255,227,188),14)
+    mesh.tube([(-.79,0,1.25),(.79,0,1.25)],[.042,.041],(248,222,187),12)
 
 
-def curved_lintel(mesh, length, width, bottom, depth, color, cap=False, painted=False):
-    # A shallow saddle at the middle turns up into a swept cap at each end.
-    rings=[]
-    for j in range(25):
-        u=j/12-1.
-        lift=.19*abs(u)**3.1
-        rear=width*(1-.12*abs(u))
-        rings.append([(u*length,y,z+bottom+lift) for y,z in
-                      ((-rear,0),(rear,0),(rear,depth*.72),(rear*.82,depth),
-                       (-rear*.82,depth),(-rear,depth*.72))])
-    for j in range(24):
-        for i in range(6):
-            k=(i+1)%6
-            c=shade(color,(.69,.93,.75,1.11,.98,.87)[i] * (1. if j%3 else .94))
-            uv=[(j/24,.04),(j/24,.94),((j+1)/24,.94),((j+1)/24,.04)] if painted else None
-            mesh.face((rings[j][i],rings[j][k],rings[j+1][k],rings[j+1][i]),c,uv=uv)
-    for end in (rings[0][::-1],rings[-1]):
-        for j in range(1,5):
-            mesh.face((end[0],end[j],end[j+1]),shade(color,.72))
-    if cap:
-        # Thin seams over the swept top suggest overlapping copper cover plates.
-        for j in (3,6,9,12,15,18,21):
-            a,b = V(rings[j][3]),V(rings[j][4])
-            delta = V((.006,0,.003))
-            mesh.face((a,b,b+delta,a+delta),shade(color,1.37))
+def simplify_torii(scene):
+    gate=scene.objects.get('Torii swept lintel and posts')
+    if gate is None:
+        return False
+    coll=gate.users_collection[0]
+    simple=Mesh()
+    torii_wood(simple)
+    gate.data=simple.data('Four cedar poles',gate.active_material)
+    gate.name='Plain cedar torii'
+    bpy.data.objects.remove(scene.objects['Torii copper rain cap'],do_unlink=True)
+    old_moss=scene.objects['Torii moss at drip edges and footings']
+    bpy.data.objects.remove(old_moss,do_unlink=True)
+    gate_moss(coll,random.Random(1743))
+    return True
 
 
 def shrine_and_approach(coll, stone, wood, dark, rng):
@@ -1216,23 +1198,14 @@ def gate_moss(coll, rng):
         for i in range(8):
             mesh.face((heart,rim[i],rim[(i+1)%8]),color,colors=[color,shade(color,.73),shade(color,.84)])
 
-    # Moss favours the near drip edge of the kasagi and the sheltered stone collars.
-    def cap_height(x,y):
-        a=min(1.,abs(x)/1.23)
-        edge=.178*(1-.12*a)
-        bevel=smooth((abs(y)/edge-.82)/.18)
-        return 2.066+.19*a**3.1-.019*bevel
-
-    for x,y in ((-.95,-.108),(-.54,-.134),(-.41,-.114),(.29,.10),(.82,-.113)):
-        for _ in range(25):
-            patch((x+rng.uniform(-.105,.105),y+rng.uniform(-.020,.023)),.022,.017,cap_height)
+    # Moss is limited to the sheltered stone shoes.
     for site in (-.79,.79):
         for _ in range(45):
             x=site+rng.uniform(-.167,.159)
             y=rng.uniform(-.156,-.114)
             patch((x,y),.024,.019,lambda _x,_y:.166)
-    obj(coll,'Torii moss at drip edges and footings',mesh.data('Torii moss',weathered_craft('Torii moss',.94,41.)),
-        TORII_CENTER,TORII_ANGLE)
+    material=bpy.data.materials.get('Torii moss') or weathered_craft('Torii moss',.94,41.)
+    obj(coll,'Torii footing moss',mesh.data('Torii moss',material),TORII_CENTER,TORII_ANGLE)
 
 
 def worn_parapet(coll, stone, rng):
@@ -1297,14 +1270,9 @@ def polish_opening(scene, directory):
     cap=weathered_craft('Torii copper rain cap',.74,42.,.063)
     cap.node_tree.nodes.get('Principled BSDF').inputs['Specular IOR Level'].default_value=.22
     wood=weathered_craft('Shrine cedar',.63,30.,.17)
-    posts=Mesh(1)
+    posts=Mesh()
     torii_wood(posts)
-    posts.tile=2
-    curved_lintel(posts,1.16,.144,1.87,.15,(255,248,233),painted=True)
-    copper=Mesh(1)
-    curved_lintel(copper,1.23,.178,1.997,.069,tint('39392f'),True)
-    obj(coll,'Torii swept lintel and posts',posts.data('Torii vermilion joinery',red),TORII_CENTER,TORII_ANGLE)
-    obj(coll,'Torii copper rain cap',copper.data('Torii swept rain cap',cap),TORII_CENTER,TORII_ANGLE)
+    obj(coll,'Plain cedar torii',posts.data('Four cedar poles',red),TORII_CENTER,TORII_ANGLE)
     obj(coll,'ToriiReflection',None,TORII_CENTER,TORII_ANGLE)
     shrine_and_approach(coll,stone,wood,cap,rng)
     gate_greenery(coll,rng)
@@ -1794,13 +1762,14 @@ def main():
             raise ValueError('Expected the prepared native meadow; use --base for the original Blender scene')
         native_updated = add_native_motion()
         polished = polish_opening(bpy.context.scene, directory)
+        simple_gate = simplify_torii(bpy.context.scene)
         storm = prepare_storm(bpy.context.scene, directory)
         grass = thin_grass(bpy.context.scene)
         if args.proof:
             gpu()
             still('lowWide',args.proof,960,10)
             return
-        if args.base or native_updated or polished or storm or grass:
+        if args.base or native_updated or polished or simple_gate or storm or grass:
             bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE),compress=True)
         if args.stills:
             gpu()

@@ -261,14 +261,10 @@ function reflectSky(material, skyMap, clock, weather, gate, stormAtlas) {
         float distanceToGate=-p.z/min(-.0001,r.z);
         if (r.z>=-.0001 || distanceToGate<=0. || distanceToGate>22.) return sky;
         vec2 q=p.xy+r.xy*distanceToGate;
-        float post=boxSilhouette(vec2(abs(q.x)+.057*q.y,q.y),vec2(.80,1.05),vec2(.135,.91));
-        float bar=boxSilhouette(q,vec2(0.,1.48),vec2(1.03,.064));
-        float tag=boxSilhouette(q,vec2(0.,1.69),vec2(.09,.16));
-        float sweep=.19*pow(abs(q.x)/1.23,3.1);
-        float lintel=boxSilhouette(vec2(q.x,q.y-sweep),vec2(0.,1.96),vec2(1.16,.084));
-        float cap=boxSilhouette(vec2(q.x,q.y-sweep),vec2(0.,2.039),vec2(1.23,.045));
-        vec3 red=mix(vec3(.23,.051,.027),vec3(.095,.071,.045),cap*.72);
-        return mix(sky,red,max(max(post,bar),max(max(lintel,tag),cap))*.72);
+        float post=boxSilhouette(vec2(abs(q.x),q.y),vec2(.76,1.),vec2(.069,.86));
+        float bar=boxSilhouette(q,vec2(0.,1.25),vec2(.79,.043));
+        float lintel=boxSilhouette(q,vec2(0.,1.86),vec2(.93,.061));
+        return mix(sky,vec3(.27,.066,.029),max(post,max(bar,lintel))*.72);
       }
     ` : '') + shader.fragmentShader.replace('#include <opaque_fragment>', `
       vec2 p = rooftopPoint.xz;
