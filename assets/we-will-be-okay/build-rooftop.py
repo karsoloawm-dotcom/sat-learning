@@ -1099,12 +1099,15 @@ def stone_block(mesh, center, width, depth, height, color, rng):
 
 
 def torii_wood(mesh):
-    """Four plain cedar poles, set straight into the old stone shoes."""
+    """Two plain cedar posts leaning in about 5 degrees from the old stone shoes, a long
+    kasagi overhanging about 45% of the post spacing with thicker, lifted ends, and a nuki
+    27% below the top that passes through the posts."""
+    base,top,lean=.76,1.86,.0873   # footing half-span, kasagi height, inward run per metre
     bands=((.13,.072),(.36,.070),(1.02,.066),(1.86,.061))
     sides=14
     for side in (-1,1):
         mesh.tile=int(side==1)
-        rings=[[(side*.76+r*m.cos(i*TAU/sides),r*m.sin(i*TAU/sides),height)
+        rings=[[(side*(base-lean*(height-.13))+r*m.cos(i*TAU/sides),r*m.sin(i*TAU/sides),height)
                 for i in range(sides)] for height,r in bands]
         for row in range(len(rings)-1):
             lo,hi=((bands[k][0]-.13)/1.73 for k in (row,row+1))
@@ -1113,10 +1116,28 @@ def torii_wood(mesh):
                 u,v=i/sides,(i+1)/sides
                 mesh.face((rings[row][i],rings[row][k],rings[row+1][k],rings[row+1][i]),
                           (255,229,193),uv=[(u,lo),(v,lo),(v,hi),(u,hi)])
-    # The cylindrical lintel and tie beam have no plaque, joinery blocks or cap.
     mesh.tile=2
-    mesh.tube([(-.93,0,1.86),(.93,0,1.86)],[.061,.058],(255,227,188),14)
-    mesh.tube([(-.79,0,1.25),(.79,0,1.25)],[.042,.041],(248,222,187),12)
+    span=base-lean*(top-.13)
+    reach=span+.9*span
+    mesh.tube([(-reach,0,top+.045),(-span,0,top+.008),(0,0,top),(span,0,top+.008),(reach,0,top+.045)],
+              [.074,.064,.061,.064,.074],(255,227,188),14)
+    tie=1.40
+    stub=base-lean*(tie-.13)+.12
+    mesh.tube([(-stub,0,tie),(stub,0,tie)],[.042,.041],(248,222,187),12)
+
+
+def classic_torii(scene):
+    """Rebuild the gate in place with the classic leaning silhouette."""
+    if scene.get('classic_torii'):
+        return False
+    gate=scene.objects['Plain cedar torii']
+    old=gate.data
+    wood=Mesh()
+    torii_wood(wood)
+    gate.data=wood.data('Plain cedar torii',gate.active_material)
+    bpy.data.meshes.remove(old)
+    scene['classic_torii']=True
+    return True
 
 
 def simplify_torii(scene):
@@ -1962,7 +1983,7 @@ def paving_shader(tree, pigment, fields, crossings, relief, gloss):
                 op('SUBTRACT',1.,op('MULTIPLY',aggregate,.5)))
     wet_mask=op('MINIMUM',op('MULTIPLY',wet_mask,lows),1.)
     # About 35% darker in full rain than the sun state.
-    color=mix(color,(.55,.55,.55,1),wet_mask,'MULTIPLY')
+    color=mix(color,(.68,.68,.68,1),wet_mask,'MULTIPLY')
     link(mix(color,moss_color,moss),surface.inputs['Base Color'])
     gloss_map=image(gloss).outputs['Color']
     roughness=mix(op('ADD',gloss_map,.3),op('ADD',op('MULTIPLY',gloss_map,.25),.04),wet_mask)
@@ -1983,7 +2004,7 @@ def paving_shader(tree, pigment, fields, crossings, relief, gloss):
 def weathered_floor(scene,directory):
     slab=scene.objects['Roof slab']
     color,height,roughness,fields=paving_texture(slab)
-    if scene.get('weathered_paving_atlas')==6:
+    if scene.get('weathered_paving_atlas')==7:
         return height,roughness,False
     seam=scene.objects.get('Concrete expansion joints')
     if seam:
@@ -2006,15 +2027,85 @@ def weathered_floor(scene,directory):
                   packed_fields(directory,'Paving joint crossing distance',np.repeat(fields[:,:,3:],3,axis=2)),
                   packed_jpeg(directory,'Weathered paving height',np.repeat(((height+.014)/.020*255.)[:,:,None],3,axis=2),True),
                   packed_jpeg(directory,'Weathered paving roughness',np.repeat(roughness[:,:,None]*255.,3,axis=2),True))
-    scene['weathered_paving_atlas']=6
+    scene['weathered_paving_atlas']=7
     return height,roughness,True
+
+
+def closed_storm_cover(scene):
+    """Cycles counterpart of the realtime closed cover: the storm atlas on a sphere between the
+    cloud shells and the painted dome, transparent in sun and closed over the opening in rain."""
+    if scene.objects.get('Storm closed cover'):
+        return False
+    bm=bmesh.new()
+    bmesh.ops.create_uvsphere(bm,u_segments=64,v_segments=32,radius=250.)
+    mesh=bpy.data.meshes.new('Storm closed cover')
+    bm.to_mesh(mesh)
+    bm.free()
+    mat=bpy.data.materials.new('Storm closed cover')
+    mat.use_nodes=True
+    tree=mat.node_tree
+    nodes,link=tree.nodes,tree.links.new
+    nodes.remove(nodes.get('Principled BSDF'))
+    def math(kind,a,b=0.):
+        n=nodes.new('ShaderNodeMath')
+        n.operation=kind
+        for socket,value in zip(n.inputs,(a,b)):
+            if isinstance(value,bpy.types.NodeSocket):
+                link(value,socket)
+            else:
+                socket.default_value=value
+        return n.outputs[0]
+    ray=nodes.new('ShaderNodeVectorMath')
+    ray.operation='NORMALIZE'
+    link(nodes.new('ShaderNodeTexCoord').outputs['Object'],ray.inputs[0])
+    x,y,z=nodes.new('ShaderNodeSeparateXYZ').outputs
+    link(ray.outputs['Vector'],x.node.inputs[0])
+    # Same equirectangular layout the realtime shaders read: azimuth from +Y toward +X.
+    u=math('ADD',.5,math('DIVIDE',math('ARCTAN2',x,y),TAU))
+    v=math('ADD',.5,math('DIVIDE',math('ARCSINE',z),m.pi))
+    where=nodes.new('ShaderNodeCombineXYZ')
+    link(u,where.inputs[0])
+    link(v,where.inputs[1])
+    atlas=nodes.new('ShaderNodeTexImage')
+    atlas.image=next(n.image for n in bpy.data.materials['Storm cloud cover'].node_tree.nodes if n.type=='TEX_IMAGE')
+    link(where.outputs[0],atlas.inputs['Vector'])
+    glow=nodes.new('ShaderNodeEmission')
+    glow.name='Emission'
+    link(atlas.outputs['Color'],glow.inputs['Color'])
+    source=bpy.data.materials['Storm cloud cover'].node_tree.animation_data.drivers.find('nodes["Emission"].inputs[1].default_value')
+    tree.animation_data_create()
+    tree.animation_data.drivers.from_existing(src_driver=source)
+    cover=nodes.new('ShaderNodeMixShader')
+    drive(cover.inputs[0],'default_value',0.,1.)
+    link(nodes.new('ShaderNodeBsdfTransparent').outputs[0],cover.inputs[1])
+    link(glow.outputs[0],cover.inputs[2])
+    link(cover.outputs[0],nodes['Material Output'].inputs['Surface'])
+    mesh.materials.append(mat)
+    sky=bpy.data.objects.new('Storm closed cover',mesh)
+    scene.objects['Storm canopy'].users_collection[0].objects.link(sky)
+    sky.visible_shadow=False
+    return True
 
 
 def dark_scupper(scene):
     """The grate was sharing the railings' orange enamel; make it dark, wet, rusted iron."""
-    if scene.get('dark_scupper'):
+    if scene.get('dark_scupper')==2:
         return False
     grate=scene.objects['Grated scupper']
+    mat=bpy.data.materials.get('Scupper iron')
+    if mat is None:
+        mat=build_scupper_iron()
+    grate.data.materials[0]=mat
+    # The web tier multiplies this pigment over the oxide atlas cell: visible rust, not black.
+    pigment=grate.data.color_attributes['Pigment']
+    rgba=np.tile((.40,.27,.19,1.),(len(pigment.data),1)).astype(np.float32)
+    rgba[:,:3]*=np.random.default_rng(31).uniform(.8,1.15,(len(rgba),1))
+    pigment.data.foreach_set('color_srgb',rgba.ravel())
+    scene['dark_scupper']=2
+    return True
+
+
+def build_scupper_iron():
     mat=bpy.data.materials.new('Scupper iron')
     mat.use_nodes=True
     nodes=mat.node_tree.nodes
@@ -2031,14 +2122,7 @@ def dark_scupper(scene):
     surface.inputs['Roughness'].default_value=.62
     surface.inputs['Coat Weight'].default_value=.45
     surface.inputs['Coat Roughness'].default_value=.07
-    grate.data.materials[0]=mat
-    # The web tier multiplies this pigment over the oxide atlas cell.
-    pigment=grate.data.color_attributes['Pigment']
-    rgba=np.tile((.16,.12,.10,1.),(len(pigment.data),1)).astype(np.float32)
-    rgba[:,:3]*=np.random.default_rng(31).uniform(.8,1.15,(len(rgba),1))
-    pigment.data.foreach_set('color_srgb',rgba.ravel())
-    scene['dark_scupper']=True
-    return True
+    return mat
 
 
 def seam_cutter():
@@ -2303,9 +2387,21 @@ def district_material(name,roughness,metal,*,native):
     drift=math('MULTIPLY',8.,math('SINE',math('ADD',math('MULTIPLY',x,.19),math('MULTIPLY',y,.068))))
     height=math('ADD',z,drift)
     cloud=transition(height,-1.,26.)
-    depth=transition(distance,8.,84.)
-    fog=math('SUBTRACT',1.,math('MULTIPLY',math('SUBTRACT',.91,math('MULTIPLY',.87,depth)),
-                               math('SUBTRACT',1.,math('MULTIPLY',.98,cloud))))
+    # Same grading as the realtime district: about 20% haze on the nearest blocks, 70% on the
+    # skyline, thicker toward the street. Towers stay solid; nothing turns transparent.
+    far=transition(distance,12.,95.)
+    street=math('SUBTRACT',1.,transition(z,-22.,-2.))
+    fog=math('ADD',math('ADD',.2,math('MULTIPLY',.5,far)),math('ADD',math('MULTIPLY',.18,street),
+             math('MULTIPLY',.1,math('MULTIPLY',cloud,far))))
+    fog=math('MINIMUM',.82,fog)
+    if name=='District windows':
+        # Amber 3000K rooms that stay visible through the haze.
+        surface.inputs['Emission Color'].default_value=(1.,.50,.13,1.)
+        surface.inputs['Emission Strength'].default_value=5.
+        surface.inputs['Base Color'].default_value=(.05,.03,.02,1.)
+        for link in list(surface.inputs['Emission Color'].links)+list(surface.inputs['Base Color'].links):
+            links.remove(link)
+        fog=math('MULTIPLY',fog,.45)
     haze=nodes.new('ShaderNodeEmission')
     tint_node=nodes.new('ShaderNodeMixRGB')
     tint_node.inputs[1].default_value=(.070,.131,.187,1.)
@@ -2316,12 +2412,7 @@ def district_material(name,roughness,metal,*,native):
     links.new(fog,mix.inputs[0])
     links.new(surface.outputs[0],mix.inputs[1])
     links.new(haze.outputs[0],mix.inputs[2])
-    # At the wet cloud shelf, fade the silhouette into the real sky behind it.
-    veil=nodes.new('ShaderNodeMixShader')
-    links.new(math('MULTIPLY',.985,transition(height,10.,36.)),veil.inputs[0])
-    links.new(mix.outputs[0],veil.inputs[1])
-    links.new(nodes.new('ShaderNodeBsdfTransparent').outputs[0],veil.inputs[2])
-    links.new(veil.outputs[0],nodes['Material Output'].inputs[0])
+    links.new(mix.outputs[0],nodes['Material Output'].inputs[0])
     if name!='District windows':
         # The spill from the opening catches a single stack of facades.
         at=nodes.new('ShaderNodeVectorMath')
@@ -2331,8 +2422,10 @@ def district_material(name,roughness,metal,*,native):
         pool=math('MAXIMUM',0.,math('SUBTRACT',1.,math('MULTIPLY',at.outputs['Value'],.109)))
         stripe=math('SINE',math('ADD',math('MULTIPLY',x,.71),math('MULTIPLY',y,.35)))
         strength=math('MULTIPLY',pool,math('ADD',.104,math('MULTIPLY',stripe,.025)))
+        sunlit=nodes.new('ShaderNodeValue')
+        drive(sunlit.outputs[0],'default_value',1.,0.)   # no warm spill once it rains
         surface.inputs['Emission Color'].default_value=(1.,.67,.34,1.)
-        links.new(strength,surface.inputs['Emission Strength'])
+        links.new(math('MULTIPLY',strength,sunlit.outputs[0]),surface.inputs['Emission Strength'])
     return mat
 
 
@@ -2351,6 +2444,7 @@ def district_pane(mesh, edge, along, z, width, height, color, size=1.):
 
 def district_midrise(style,mats,rng):
     concrete,windows,lit=Mesh(),Mesh(),Mesh()
+    rooms=random.Random(4407+style)  # extra lit rooms, off the layout's random sequence
     skin=(('626e71','2c414d'),('686963','344954'),('485f65','2d4651'),('788080','475b65'))
     stone,glass=map(tint,skin[style])
     floors=5+style
@@ -2391,10 +2485,13 @@ def district_midrise(style,mats,rng):
             for bay in range(7):
                 x=-3.48+bay*1.16
                 width=(.68,.56,.78,.66)[(bay+style)%4]
-                district_pane(windows,edge,x,z,width,.81,shade(glass,rng.uniform(.63,1.19)),4.415)
+                # One consistent dark glass; the draw keeps the layout's random sequence.
+                district_pane(windows,edge,x,z,width,.81,shade(glass,.9+.18*(rng.uniform(.63,1.19)-.63)),4.415)
                 district_pane(concrete,edge,x,z-.43,width+.12,.045,shade(stone,1.22),4.44)
-                if rng.random()<.066:
-                    district_pane(lit,edge,x,z,width*.72,.59,tint(rng.choice(('bb9766','957b63','c6ad88'))),4.427)
+                warm=('bb9766','957b63','c6ad88')
+                pick=rng.choice(warm) if rng.random()<.066 else None
+                if pick or rooms.random()<.06:
+                    district_pane(lit,edge,x,z,width*.72,.59,tint(pick or rooms.choice(warm)),4.427)
             if style in (0,3) and edge in (1,3):
                 side=1 if edge==1 else -1
                 for x in (-2.32,2.32):
@@ -2407,6 +2504,7 @@ def district_midrise(style,mats,rng):
 
 def district_tower(coll,mats,rng):
     concrete,glass,lamps=Mesh(),Mesh(),Mesh()
+    rooms=random.Random(5521)
     height=73.
     concrete.box((0,0,height/2),(11.96,11.96,height),tint('182b36'))
     concrete.box((0,0,height+.32),(12.27,12.27,.65),tint('425661'))
@@ -2420,9 +2518,9 @@ def district_tower(coll,mats,rng):
             district_pane(concrete,edge,0,z-1.22,11.98,.082,tint('52616b'),6.03)
             for bay in range(10):
                 x=-5.38+bay*1.2
-                shade_color=shade(tint(('314752','2b404e','3a525f','3b5665')[edge]),rng.uniform(.80,1.15))
+                shade_color=shade(tint(('314752','2b404e','3a525f','3b5665')[edge]),.95+.15*(rng.uniform(.80,1.15)-.8))
                 district_pane(glass,edge,x,z,1.08,2.24,shade_color,6.016)
-                if rng.random()<.043:
+                if rng.random()<.043 or rooms.random()<.035:
                     district_pane(lamps,edge,x,z,.74,.72,tint('af956b'),6.027)
     for k,(mesh,mat) in enumerate(zip((concrete,glass,lamps),mats)):
         obj(coll,f'District Rain Glass tower {k}',mesh.data(f'Rain Glass tower {k}',mat),(22.5,34.5,-29),-.19)
@@ -2596,7 +2694,7 @@ def open_puddle_approach(scene):
 
 
 def build_district(scene):
-    if scene.get('tokyo_rooftop_district')==5:
+    if scene.get('tokyo_rooftop_district')==7:
         return False
     upgrading=bool(scene.get('tokyo_rooftop_district'))
     if upgrading:
@@ -2657,7 +2755,7 @@ def build_district(scene):
         terrace_tank(collection('Water tank and service ladder'))
     if not upgrading:
         open_puddle_approach(scene)
-    scene['tokyo_rooftop_district']=5
+    scene['tokyo_rooftop_district']=7
     scene.frame_set(1)
     return True
 
@@ -2817,7 +2915,8 @@ def runtime_scene(source):
         leaf_lod(source,n,coll,mats['grass'],rng,step)
     for n in ('Yellow flowers','White flowers'):
         flower_lod(source,n,coll,mats['grass'],rng)
-    plants={'Grass','Weeds','Foreground leaves','Shrubs and ivy','Cloud shadows','Rain streaks','Suspended moisture'}
+    plants={'Grass','Weeds','Foreground leaves','Shrubs and ivy','Cloud shadows','Rain streaks','Suspended moisture',
+            'Storm closed cover'}
     shared={}
     parent=obj(coll,'Linked hero plants',None)
     district_parent=obj(coll,'District instanced blocks',None)
@@ -2941,6 +3040,7 @@ def main():
         native_updated = add_native_motion()
         polished = polish_opening(bpy.context.scene, directory)
         simple_gate = simplify_torii(bpy.context.scene)
+        simple_gate = classic_torii(bpy.context.scene) or simple_gate
         storm = prepare_storm(bpy.context.scene, directory)
         grass = thin_grass(bpy.context.scene)
         pavement = wet_pavement(bpy.context.scene)
@@ -2951,6 +3051,7 @@ def main():
         district = build_district(bpy.context.scene)
         tank = weather_tank(bpy.context.scene,directory)
         lit = polish_storm_light(bpy.context.scene)
+        lit = closed_storm_cover(bpy.context.scene) or lit
         if args.slab_test:
             slab_preview(args.slab_test)
             return
