@@ -1627,7 +1627,7 @@ def wet_pavement(scene):
 
 
 def finish_wet_paving(scene):
-    if scene.get('feathered_wet_paving')==2:
+    if scene.get('feathered_wet_paving')==3:
         return False
     stones=scene.objects['Torii footings and approach']
     old=stones.data
@@ -1675,8 +1675,9 @@ def finish_wet_paving(scene):
                 r=float(puddle_radius(m.cos(a),m.sin(a)))*(.98+.09*m.sin(3*a+x)+.06*m.sin(9*a+y))
                 rim.append((rx*r*m.cos(a),ry*r*m.sin(a)))
             height=.008 if feather else .016
-            scales=(.89,1.01,1.24) if feather else (.76,.92,1.)
-            opacity=(.48,.38,0.) if feather else (.91,.70,0.)
+            # Water fades over the outer ~45% of its radius into a wider, darker wet margin.
+            scales=(.80,1.05,1.40) if feather else (.55,.82,1.)
+            opacity=(.64,.50,0.) if feather else (.91,.58,0.)
             color=tint('363f42' if feather else '39484d')
             rings=[[(x+s*dx,y+s*dy,height) for dx,dy in rim] for s in scales]
             for j in range(n):
@@ -1716,7 +1717,7 @@ def finish_wet_paving(scene):
         else:
             damp=obj(coll,damp_name,damp_data)
         damp.visible_shadow=False
-    scene['feathered_wet_paving']=2
+    scene['feathered_wet_paving']=3
     return True
 
 
