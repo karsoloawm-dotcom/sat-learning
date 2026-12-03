@@ -1,4 +1,6 @@
 import * as THREE from './vendor/three.module.min.mjs';
+import { mergeGeometries } from './vendor/BufferGeometryUtils.mjs';
+import { CAR_PITCH, TABATA_PASSENGER_Y, TABATA_WINDOW_STATIONS, createCommuterCars } from './commuter-train.mjs';
 
 // Extra pieces for the re-edit's 3D shots, layered on the Blender sets by tokyo.mjs:
 //   carriage (0:40)  the last carriage at Tabata, seen from behind the wet fence across the tracks
@@ -179,38 +181,46 @@ const ROUTE = { from: V(-112, 62, 0), dir: new THREE.Vector3(.93, 0, .37).normal
 function rulerTrain() {
   const group = new THREE.Group();
   const concrete = new THREE.MeshStandardMaterial({ color: '#4c5456', roughness: .95 });
-  const body = new THREE.MeshStandardMaterial({ color: '#2e3f3c', roughness: .6 });
-  const lit = new THREE.MeshStandardMaterial({ color: '#ffe2a8', emissive: '#ffcf86', emissiveIntensity: 2.6 });
+  const steel = new THREE.MeshStandardMaterial({ color: '#77898c', roughness: .46, metalness: .38 });
   const at = s => ROUTE.from.clone().addScaledVector(ROUTE.dir, s);
   const turn = Math.atan2(-ROUTE.dir.z, ROUTE.dir.x);
   const deck = new THREE.Mesh(new THREE.BoxGeometry(640, 1.4, 5), concrete);
   deck.position.copy(at(0)).setY(ROUTE.deck - .7);
   deck.rotation.y = turn;
   group.add(deck);
+  const trackParts = [
+    new THREE.BoxGeometry(390, .10, .075).translate(0, .18, -.65),
+    new THREE.BoxGeometry(390, .10, .075).translate(0, .18, .65),
+    new THREE.BoxGeometry(390, .04, .04).translate(0, 5.50, 0),
+  ];
+  for (let s = -192; s <= 192; s += 16) {
+    trackParts.push(new THREE.BoxGeometry(.14, 6.05, .14).translate(s, 3.03, -2.1));
+    trackParts.push(new THREE.BoxGeometry(.09, .10, 2.3).translate(s, 5.72, -1.04));
+  }
+  const track = new THREE.Mesh(mergeGeometries(trackParts), steel);
+  trackParts.forEach(part => part.dispose());
+  track.position.copy(deck.position).setY(ROUTE.deck);
+  track.rotation.y = turn;
+  group.add(track);
   for (const s of ROUTE.bridges) {
     const bridge = new THREE.Mesh(new THREE.BoxGeometry(14, 2, 60), concrete);
     bridge.position.copy(at(s)).setY(ROUTE.deck + 7);
     bridge.rotation.y = turn;
     group.add(bridge);
   }
-  const cars = Array.from({ length: 5 }, () => {
-    const car = new THREE.Group();
-    const shell = new THREE.Mesh(new THREE.BoxGeometry(19.4, 3.4, 3.1), body);
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(18.6, .3, 1.9), lit);
-    strip.position.y = 1.85;
-    car.add(shell, strip);
-    car.rotation.y = turn;
+  const cars = createCommuterCars(5);
+  for (const car of cars) {
+    car.rotation.y = turn - Math.PI / 2;
     group.add(car);
-    return car;
-  });
+  }
   return {
     group,
     cars,
     // front: distance of the train's nose along the route; cars under an overpass or beyond it are hidden.
     place(front) {
       cars.forEach((car, i) => {
-        const s = front - 10 - i * 20;
-        car.position.copy(at(s)).setY(ROUTE.deck + 1.7);
+        const s = front - (i + .5) * CAR_PITCH;
+        car.position.copy(at(s)).setY(ROUTE.deck);
         car.visible = s > ROUTE.bridges[0] + 6 && s + 9.7 < ROUTE.bridges[1] - 5;
       });
     },
@@ -278,9 +288,7 @@ export function createScenes({ renderer, scene, camera }) {
   const patchMaterial = new THREE.MeshBasicMaterial({ map: patchTexture, color: '#ffd9a0', transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
   const patchGeometry = new THREE.PlaneGeometry(2.2, 1.15);
   const patches = new THREE.Group();
-  const windows = [];
-  for (let car = 0; car < 3; car++) for (let k = 0; k < 6; k++) windows.push(-3.85 + 1.54 * k + 10 * car);
-  windows.forEach(() => patches.add(new THREE.Mesh(patchGeometry, patchMaterial)));
+  TABATA_WINDOW_STATIONS.forEach(() => patches.add(new THREE.Mesh(patchGeometry, patchMaterial)));
   group.add(patches);
   let paving = null; // ground height along the strip beside the tracks, sampled once
 
@@ -312,7 +320,7 @@ export function createScenes({ renderer, scene, camera }) {
         // On the wet path, which climbs 0.1176 m per metre from 0.3 m at y -12 (Floor . paint in the GLB).
         const offset = -36 + 96 * clamp((frame.local - 3) / 5.6);
         patches.children.forEach((patch, i) => {
-          const y = windows[i] + offset;
+          const y = TABATA_WINDOW_STATIONS[i] + offset;
           patch.visible = y > -12 && y < 39;
           patch.position.copy(V(-.35, y, .3 + (y + 12) * .1176 + .03));
           patch.rotation.set(-Math.PI / 2 + Math.atan(.1176), 0, 0);
@@ -327,12 +335,13 @@ export function createScenes({ renderer, scene, camera }) {
       after(pen, frame, model) {
         const local = frame.local;
         const offset = shots.carriage.train(local);
-        // The umbrella rides in one window of the third carriage (window centres sit every 1.54 m).
-        const seat = V(-9.0, 19.23 + offset, 2.25);
+        // Keep the projection locked to its physical window as the train moves.
+        const windowY = TABATA_PASSENGER_Y + offset;
+        const seat = V(-9.0, windowY, 2.25);
         const [x, y, z] = project(seat);
         if (z < 1 && x > -60 && x < W + 60) {
-          const [, y1] = project(V(-9.0, 19.23 + offset, 1.95));
-          const [left, top] = project(V(-9.29, 19.23 + offset + .56, 2.6)), [right, bottom] = project(V(-9.29, 19.23 + offset - .56, 1.8));
+          const [, y1] = project(V(-9.0, windowY, 1.95));
+          const [left, top] = project(V(-9.30, windowY + .53, 2.6)), [right, bottom] = project(V(-9.30, windowY - .53, 1.83));
           pen.save();
           pen.beginPath();
           pen.rect(left, top, right - left, bottom - top);
