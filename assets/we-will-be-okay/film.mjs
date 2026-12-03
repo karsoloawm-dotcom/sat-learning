@@ -11,7 +11,7 @@ const BEAT = .46875;
 const RETURN = 211.387;
 const TAU = Math.PI * 2;
 const RENDERERS = { canopy: drawCanopy, charm: drawCharm, city: drawCity, flight: drawFlight, glass: drawGlass, sky: drawSky, shelter: drawShelter, signal: drawSignal };
-const OPENING_LOCATION = "overgrownRooftopSun";
+const OPENING_LOCATION = "roofOpening";
 let openingStill;
 let rooftopPreload;
 

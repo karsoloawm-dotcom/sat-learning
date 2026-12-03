@@ -52,7 +52,7 @@ film.setQuality('4k'); await film.ready; window.film = film; window.render4k = a
   if (!supported.supported) throw new Error('4K encoder unsupported');
   if (canvas.width!==3840 || canvas.height!==2160) throw new Error('Unexpected canvas size');
   const models=performance.getEntriesByType('resource').filter(e=>e.transferSize>1000);
-  for (const name of ['rooftop','tabata','tokyo','overgrown-rooftop']) {
+  for (const name of ['tabata','tokyo','overgrown-rooftop']) {
     if (!models.some(entry=>entry.name.endsWith('/'+name+'-ultra.glb'))) throw new Error('Missing Ultra scene model: '+name);
   }
   let failure, frames=0, packets=[];

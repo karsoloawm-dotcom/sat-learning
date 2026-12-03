@@ -86,8 +86,6 @@ const files = [
   'assets/we-will-be-okay/vendor/GLTFLoader.mjs',
   'assets/we-will-be-okay/vendor/BufferGeometryUtils.mjs',
   'assets/we-will-be-okay/vendor/THREE-LICENSE.txt',
-  'assets/we-will-be-okay/3d/rooftop.glb',
-  'assets/we-will-be-okay/3d/rooftop-ultra.glb',
   'assets/we-will-be-okay/3d/overgrown-rooftop.glb',
   'assets/we-will-be-okay/3d/overgrown-rooftop-ultra.glb',
   'assets/we-will-be-okay/3d/tabata.glb',
