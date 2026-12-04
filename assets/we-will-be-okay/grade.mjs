@@ -61,6 +61,8 @@ export function createGrade(ctx) {
       // reaching half strength at .81. Two scales give a core and a warm halo.
       small.filter = 'brightness(.62) contrast(8)';
       small.drawImage(ctx.canvas, 0, 0, glow.width, glow.height);
+      // Blur leaves the buffer's edges partly transparent; clear so no previous frame shows through.
+      diffusion.clearRect(0, 0, halo.width, halo.height);
       diffusion.filter = 'blur(2px)';
       diffusion.drawImage(glow, 0, 0);
       diffusion.filter = 'blur(5px) sepia(.7)';

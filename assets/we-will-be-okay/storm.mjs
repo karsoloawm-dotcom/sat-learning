@@ -94,6 +94,7 @@ function puddleSurface(mirror) {
 export function createStorm(renderer) {
   const camera = new THREE.PerspectiveCamera(46, W / H, .03, 2400);
   const mirror = new THREE.WebGLRenderTarget(16, 16);
+  const scratch = new THREE.WebGLRenderTarget(1, 1);
   const mirrorCamera = new THREE.PerspectiveCamera();
   const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0));
   const bias = new THREE.Matrix4().set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1);
@@ -166,8 +167,11 @@ export function createStorm(renderer) {
     const target = renderer.getRenderTarget();
     const planes = renderer.clippingPlanes;
     const visible = puddle.visible;
-    const updateShadows = renderer.shadowMap.needsUpdate;
     const visiblePlants = plants.filter(mesh => mesh.visible);
+    // Refresh the shadow map with every caster present before the mirror hides the plants, so a
+    // seek never reflects the previous shot's shadows (the outer pass then reuses this map).
+    renderer.setRenderTarget(scratch);
+    renderer.render(scene, camera);
     try {
       clip.constant = -(height + .003);
       puddle.visible = false;
@@ -181,7 +185,6 @@ export function createStorm(renderer) {
       renderer.clippingPlanes = planes;
       puddle.visible = visible;
       for (const mesh of visiblePlants) mesh.visible = true;
-      renderer.shadowMap.needsUpdate = updateShadows;
     }
   }
 
@@ -287,6 +290,8 @@ export function createStorm(renderer) {
     lensPen.drawImage(source, (source.width - side) / 2, (source.height - side) / 2, side, side, 0, 0, 256, 256);
     look(lensPosition.add(new THREE.Vector3(-.14, .06, .30)), crest, 47);
     renderer.render(scene, camera);
+    // Blur fades the edges to transparent; a sharp pass underneath keeps the previous frame from showing.
+    softPen.drawImage(source, -12, -8, 664, 376);
     softPen.filter = 'blur(5px)';
     softPen.drawImage(source, -12, -8, 664, 376);
     softPen.filter = 'none';
@@ -406,6 +411,7 @@ export function createStorm(renderer) {
     dispose() {
       wet.dispose();
       mirror.dispose();
+      scratch.dispose();
     },
   };
 
