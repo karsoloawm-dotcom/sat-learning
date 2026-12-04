@@ -96,11 +96,12 @@ function wetFloor(source, puddle, uniforms, mirror) {
       vec2 st=.5+.5*projection.xy/projection.w;
       st+=slope*.003+(1.-pool)*(normal.xy*.009+grain*.003);
       vec3 image=texture2D(mirror,clamp(st,.002,.998),3.*(1.-pool)).rgb;
-      float fresnel=pow(1.-max(0.,dot(n,eye)),2.1);
+      float fresnel=pow(1.-clamp(dot(n,eye),0.,1.),2.1);
       float gloss=mix(.025+.07*fresnel,.34+.48*fresnel,pool);
       vec3 paving=${puddle ? 'outgoingLight*.76' : 'mix(dry,wet,.72)*(.80+.10*grain+.21*dot(normal-nonPerturbedNormal,vec3(.4,.8,.2)))'};
       outgoingLight=mix(paving,image,gloss);
-      outgoingLight+=vec3(.009,.014,.019)*fresnel*(1.-pool)*exp(-.48*pow(p.x-1.15,2.));
+      float d=p.x-1.15;
+      outgoingLight+=vec3(.009,.014,.019)*fresnel*(1.-pool)*exp(-.48*d*d);
       outgoingLight+=vec3(.12,.16,.18)*length(slope)*pool;
       }
       #include <opaque_fragment>`);
@@ -195,7 +196,7 @@ function wetPlant(source, uniforms) {
       float luma=dot(pigment,vec3(.2126,.7152,.0722));
       pigment=mix(pigment,mix(pigment,vec3(luma),.32)*.33,green);
       float wrap=.40+.17*abs(normal.y)+.045*normal.x;
-      float grazing=pow(1.-abs(dot(normal,normalize(vViewPosition))),4.);
+      float grazing=pow(1.-min(1.,abs(dot(normal,normalize(vViewPosition)))),4.);
       outgoingLight=pigment*wrap + min(reflectedLight.directSpecular,vec3(.045))*.46
         + green*grazing*vec3(.005,.009,.012);
       vec2 b=vec2(leafPoint.x+.54*leafPoint.y,leafPoint.z+.71*leafPoint.y)*51.;
