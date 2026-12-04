@@ -9,8 +9,16 @@ const at = (x, north, height) => new THREE.Vector3(x, height, -north);
 // their screen derivatives, so distant panes fade into the plate before they can alias.
 function lightWindows(root, uniforms) {
   const finishes = new Map();
+  // In daylight windows drop to 10-20%, turn office white and stay mostly on the shade faces;
+  // every window also fades into the haze with distance so far towers recede.
+  const daylight = `
+        float cityDistance = length(vViewPosition);
+        float cityFade = exp(-pow(cityDistance*cityMist*1.4, 2.));
+        float sunLit = clamp(dot(inverseTransformDirection(normal, viewMatrix), citySun), 0., 1.);
+        float dayScale = mix(1., .16*(1.-.8*smoothstep(.05,.4,sunLit)), cityDay) * cityFade;`;
   root.traverse(({ material }) => {
-    if (material?.name.split('.')[0] !== 'glass' || finishes.has(material)) return;
+    const kind = material?.name.split('.')[0];
+    if ((kind !== 'glass' && kind !== 'lamp') || finishes.has(material)) return;
     const compile = material.onBeforeCompile;
     const cacheKey = material.customProgramCacheKey;
     finishes.set(material, { compile, cacheKey });
@@ -18,8 +26,13 @@ function lightWindows(root, uniforms) {
     material.onBeforeCompile = function (shader, renderer) {
       compile.call(this, shader, renderer);
       Object.assign(shader.uniforms, uniforms);
-      shader.fragmentShader = 'uniform float cityTime, cityStrength;\n' + shader.fragmentShader.replace(
-        '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      shader.fragmentShader = 'uniform float cityTime, cityDay, cityMist; uniform vec3 citySun;\n' + shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>', kind === 'lamp' ? `#include <emissivemap_fragment>${daylight}
+        // The pale lamp panes catch the sun as peach stickers; by day they read as dark glass.
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.07,.10,.13), cityDay*.88);
+        float lampValue = dot(totalEmissiveRadiance, vec3(.3,.5,.2));
+        totalEmissiveRadiance = mix(totalEmissiveRadiance, lampValue*vec3(.82,.94,1.08), cityDay) * dayScale;
+        ` : `#include <emissivemap_fragment>${daylight}
         vec3 address = floor(vec3(bay, dot(districtPoint.xz, wallNormal.xz) * .15 + .5));
         vec3 h = fract(address * vec3(.1031,.1030,.0973));
         h += dot(h, h.yzx + 33.33);
@@ -29,8 +42,8 @@ function lightWindows(root, uniforms) {
         float occupied = smoothstep(.02,.035,clock) * (1.-smoothstep(.68,.70,clock));
         vec2 edge = min(cell - vec2(.11,.12), vec2(.87,.88) - cell);
         vec2 pane = smoothstep(-width*.5, width*.5, edge);
-        vec3 room = mix(vec3(1.75,.81,.30), vec3(.54,.92,1.13), step(.66,tenant));
-        totalEmissiveRadiance += room * (pane.x*pane.y*face*detail*cityStrength)
+        vec3 room = mix(mix(vec3(1.75,.81,.30), vec3(.54,.92,1.13), step(.66,tenant)), vec3(.86,.95,1.05), cityDay);
+        totalEmissiveRadiance += room * (pane.x*pane.y*face*detail*dayScale)
           * step(.865,key) * mix(occupied, .85, step(.53,fract(key*47.)));
         `);
     };
@@ -62,7 +75,8 @@ function glowMaterial(uniforms) {
     uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `
       attribute vec3 lightData;
-      uniform float cityTime, cityStrength, cityMist;
+      uniform float cityTime, cityMist;
+      uniform vec4 cityKinds; // strength of pools, bulbs, beacons and floods
       varying vec2 local;
       varying vec3 ink;
       varying float kind, strength;
@@ -74,7 +88,7 @@ function glowMaterial(uniforms) {
         if (kind == 1. || kind == 2.) {
           view = modelViewMatrix * instanceMatrix[3];
           // The corona has an optical footprint even when its physical emitter is subpixel.
-          float diameter = max(length(instanceMatrix[0].xyz), -view.z * .006);
+          float diameter = max(length(instanceMatrix[0].xyz), -view.z * .0025);
           view.xy += position.xy * diameter;
         }
         float blink = 1.;
@@ -83,7 +97,7 @@ function glowMaterial(uniforms) {
           blink = .025 + .975 * smoothstep(.06,.17,cycle) * (1.-smoothstep(.38,.56,cycle));
         }
         float depth = max(-view.z,0.) * cityMist;
-        strength = cityStrength * blink * exp(-depth*depth*.70);
+        strength = cityKinds[int(kind)] * blink * exp(-depth*depth*.70 - depth*1.2);
         gl_Position = projectionMatrix * view;
       }`,
     fragmentShader: `
@@ -110,7 +124,10 @@ function glowMaterial(uniforms) {
 }
 
 function attach(root, { ultra, scene }) {
-  const uniforms = { cityTime: { value: 0 }, cityStrength: { value: 1 }, cityMist: { value: .00038 } };
+  const uniforms = {
+    cityTime: { value: 0 }, cityMist: { value: .00038 }, cityDay: { value: 0 },
+    citySun: { value: new THREE.Vector3(85, 35, -68).normalize() }, cityKinds: { value: new THREE.Vector4() },
+  };
   const restoreGlass = lightWindows(root, uniforms);
   const group = new THREE.Group();
   group.name = 'City lighting';
@@ -129,26 +146,23 @@ function attach(root, { ultra, scene }) {
   function lamp(x, north, base, turn, cool) {
     lamps.push(matrix(at(x,north,base),turn,0,1,1));
     const reachX = Math.cos(turn), reachN = Math.sin(turn);
-    const color = cool ? '#c4e5ed' : '#ffc387';
+    const color = cool ? '#cfe6f2' : '#ff9a45';
     patch(BULB, at(x+1.62*reachX,north+1.62*reachN,base+6.12),0,0,4.3,4.3,color);
     patch(POOL, at(x+2.5*reachX,north+2.5*reachN,base+.045),turn,-Math.PI/2,9,14,color);
   }
-  // Broken runs of lamps along the grid streets. Leave the park, railway and canal clear.
-  const streets = [
-    [-337,-400,420], [-275,-290,335], [-27,-430,330], [35,-405,420],
-    [283,-290,390], [345,-240,315],
-  ];
-  if (ultra) streets.push([-461,-420,350],[-399,-360,420],[407,-315,315]);
-  for (const [x, start, end] of streets) {
-    for (let n = start, i = 0; n <= end; n += 32, i++) {
-      if (Math.abs(n+285-x*.47) < 13 || (x === -27 && n > -202 && n < 175)) continue;
-      lamp(x,n,-.42,Math.PI, i%11 === 3 || x === 283);
-    }
+  // Strings of lamps along every street between build-tokyo.py's 62 x 61 m parcels, 4.5 m in from
+  // the centre line, one in seven a cool LED. Leave the canal, the Shiba park and the railway clear.
+  const step = ultra ? 20 : 28;
+  const open = (x, north) => Math.abs(x - 154 - 48*Math.sin(north*.005)) < 54
+    || (x > -285 && x < -15 && north > -108 && north < 172) || Math.abs(north + 285 - x*.47) < 16;
+  let count = 0;
+  for (let ix = -11; ix <= 10; ix++) {
+    const x = 31 + 62*ix + 4.5;
+    for (let n = -600; n <= 600; n += step) if (!open(x, n)) lamp(x, n, -.42, Math.PI, ++count % 7 === 0);
   }
-  for (const [north, west, east] of [[-149,-445,45],[156,-429,-277],[339,-397,80]]) {
-    for (let x = west; x <= east; x += 36) {
-      lamp(x,north,-.42,-Math.PI/2,north === 339);
-    }
+  for (let iy = -10; iy <= 9; iy++) {
+    const north = 30.5 + 61*iy + 4.5;
+    for (let x = -650; x <= 650; x += step) if (!open(x, north)) lamp(x, north, -.42, -Math.PI/2, ++count % 7 === 0);
   }
   for (const north of [-360,-74,293]) {
     const center = 154 + 48*Math.sin(north*.005);
@@ -198,7 +212,9 @@ function attach(root, { ultra, scene }) {
   return {
     update(frame,shot) {
       uniforms.cityTime.value = frame.reduced ? 0 : frame.time;
-      uniforms.cityStrength.value = shot === 'tokyoHigh' ? 1 : shot === 'tokyoLow' ? .72 : .19;
+      // Pools, bulbs, beacons, floods. At 2:27 the strings are the pools; by day the lamps are off.
+      uniforms.cityKinds.value.fromArray(shot === 'tokyoHigh' ? [1.25, 0, 1, 1] : shot === 'tokyoLow' ? [.45, .3, 1, .4] : [0, 0, .5, 0]);
+      uniforms.cityDay.value = shot === 'tokyoHigh' ? 0 : shot === 'tokyoLow' ? .85 : 1;
       uniforms.cityMist.value = scene.fog?.density ?? 0;
     },
     dispose() {
