@@ -49,14 +49,20 @@ void main() {
   // Filmic S: deep blacks over a gently lifted toe. The S eases off above the mids so the
   // highlights keep their gradation, and it works mostly on luminance: a per-channel S alone
   // pushes the rain shots' blue cast even further.
+  vec3 pre = c;
   c = clamp((c - .03) / .97, 0., 1.);
   vec3 s = .014 + .986 * mix(c, c * c * (3. - 2. * c), mix(vec3(.74), vec3(.28), smoothstep(.4, .75, c)));
   float before = luma(c), after = luma(s);
   c = mix(s, clamp(c * after / max(before, 1e-4), 0., 1.), .6);
+  // The torii vermilion and the plants sit in the toe; keep their value and colour so they don't go muddy.
+  float chroma = max(pre.r, max(pre.g, pre.b)) - min(pre.r, min(pre.g, pre.b));
+  float keep = max(smoothstep(.03, .12, pre.r - max(pre.g, pre.b)), smoothstep(.02, .08, pre.g - max(pre.r, pre.b)))
+             * smoothstep(.05, .2, chroma);
+  c = mix(c, max(c, pre * 1.08), .75 * keep);
 
   // Teal into the shadows, warmth into the upper mids and highlights.
   l = luma(c);
-  c += (1. - smoothstep(.0, .5, l)) * vec3(-.022, .012, .006);
+  c += (1. - smoothstep(.0, .5, l)) * (1. - keep) * vec3(-.022, .012, .006);
   c += smoothstep(.32, .95, l) * vec3(.07, .022, -.05);
   l = luma(c);
   // Saturation lift in the mids, extra for warm hues so a lantern or umbrella is the one warm point in a blue frame.
