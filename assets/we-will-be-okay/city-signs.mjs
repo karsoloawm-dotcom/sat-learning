@@ -696,11 +696,9 @@ export default {
         uniforms.signTime.value = frame.reduced ? 0 : frame.time;
         uniforms.signMotion.value = frame.reduced ? 0 : 1;
         uniforms.signGain.value = signGain;
-        // Blue hour over tokyoLow (frame.dusk, tokyo.mjs): the signs come up to full glow and spill onto the walls.
-        const dusk = frame.dusk ?? 0;
-        uniforms.haloGain.value = haloGain + 1.4 * dusk;
-        uniforms.signDay.value = signDay * (1 - dusk);
-        halo.visible = uniforms.haloGain.value > 0;
+        uniforms.haloGain.value = haloGain;
+        uniforms.signDay.value = signDay;
+        halo.visible = haloGain > 0;
       },
       dispose() {
         for (const mesh of meshes) {
