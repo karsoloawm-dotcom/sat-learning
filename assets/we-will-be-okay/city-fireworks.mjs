@@ -14,7 +14,7 @@ const PEONY = 0, CHRYSANTHEMUM = 1, WILLOW = 2;
 const KINDS = [
   { life: 1.7, trail: .22, tiers: [[80, 1], [120, 2]] },
   { life: 2.6, trail: .5, tiers: [[100, 2], [150, 3]] },
-  { life: 3.8, trail: 1.5, tiers: [[60, 3], [90, 5]] },
+  { life: 3.8, trail: 1.1, tiers: [[60, 5], [90, 8]] }, // enough segments for the trail to follow its droop
 ];
 // [beat, shot, kind, map x, map y, height, radius m, colour, second colour]. Positions use tokyo.mjs's
 // V(x, y, height) and were solved from screen points with each shot's camera at its burst time.
@@ -74,11 +74,12 @@ const vertexShader = `
       color = vec3(1., .8, .55);
       return vec4(p, step(-${RISE.toFixed(2)}, tau) * step(tau, 0.) * (1. - along) * (.55 + .45 * hash(floor(uTime * 30.))));
     }
-    // Thrown out against air drag (k), then sagging; the willow's heavy stars hang longest.
-    float k = kind > 1.5 ? 1.25 : kind > .5 ? 1.9 : 2.6;
+    // Thrown out against air drag (k), then falling, carried a little downwind. The willow's heavy stars brake hard
+    // and fall from the start (terminal .5 radius/s); the drift is what bends its tails when seen from above.
+    float k = kind > 1.5 ? 2.2 : kind > .5 ? 1.9 : 2.6;
     float t = max(tau, 0.), e = exp(-k * t);
     vec3 p = o.xyz + aDir * radius * (1. - e);
-    p.y -= radius * (kind > 1.5 ? .55 : .3) * (t - (1. - e) / k) / life;
+    p += vec3(.6, -1., .3) * radius * (kind > 1.5 ? .5 : .3 / life) * (t - (1. - e) / k);
     float age = t / (life * (.8 + .2 * seed));
     float glow = step(0., tau) * (1. - smoothstep(.55, 1., age)) * (1. + 1.2 * exp(-t * 8.)) * pow(1. - along, 2.);
     if (kind > .5 && kind < 1.5 && age > .45) glow *= .25 + .75 * step(.5, hash(floor(uTime * 24.) + seed * 311.)); // crackle
