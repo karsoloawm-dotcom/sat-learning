@@ -1,79 +1,94 @@
 // City life: signs. See city-life.mjs for the layer contract.
 // Original shop signs, tategaki neon, lightboxes, LED screens and marquees on the street faces of the busier blocks.
-// One canvas atlas and two instanced draws (the sign faces and their haze halos). Every animation is a function of frame.time.
+// One canvas atlas and three instanced draws (sign faces, their box frames, and light spill on the walls).
+// Every animation is a function of frame.time.
 // All names and adverts are made up for the film: no real shops, brands or logos.
 import * as THREE from './vendor/three.module.min.mjs';
 
 const FONT = '"Yu Gothic", YuGothic, "Hiragino Sans", "Noto Sans JP", Meiryo, "MS Gothic", sans-serif';
 
-// Modes (signLook.x): 0 neon, 1 lightbox, 2 tategaki neon lighting top to bottom, 3 LED slideshow, 4 LED marquee.
-const NEON = 0, BOX = 1, REVEAL = 2, LED = 3, MARQUEE = 4;
+// Modes (signLook.x): 0 neon, 1 lightbox, 2 tategaki neon lighting top to bottom, 3 LED slideshow, 4 LED marquee,
+// 5 unlit steel lattice.
+const NEON = 0, BOX = 1, REVEAL = 2, LED = 3, MARQUEE = 4, STEEL = 5;
 // Emission per kind, in linear light before the ACES curve.
-const GAIN = { [NEON]: 2.6, [BOX]: 1.05, [REVEAL]: 2.6, [LED]: 1.9, [MARQUEE]: 2.3 };
-// Per shot: sign emission and halo strength. Neon reads strongest under the overcast, weakest in full sun.
-const SHOT_GAIN = { tokyoHigh: [1.15, 1.5], tokyoLow: [.92, 1.05], riverSun: [.62, .3], roofsSun: [.62, .3] };
+const GAIN = { [NEON]: 2.6, [BOX]: 1.05, [REVEAL]: 2.6, [LED]: 1.9, [MARQUEE]: 2.3, [STEEL]: 1 };
+// Per shot: [emission, wall spill, daylight]. Full glow only in the rain (tokyoHigh); in the hazy sun of tokyoLow and
+// the sunny splits the tubes go dark to coloured glass, screens drop to about a third and lightboxes read as print.
+const SHOT_GAIN = { tokyoHigh: [1.15, 1.4, 0], tokyoLow: [1, 0, 1], riverSun: [1, 0, 1], roofsSun: [1, 0, 1] };
 
 // [text, style, glow or lightbox colour, text colour]
+// Tenants' tategaki signs, stacked one per floor down the building corners.
 const BLADES = [
-  ['雨宿り', 'neon', '#ff5fa8'], ['喫茶夕凪', 'box', '#fff3d6', '#b0262b'], ['ほしぞら書店', 'box', '#e8f4ff', '#1d3f8a'],
-  ['焼鳥 灯', 'neon', '#ffb347'], ['カラオケ', 'neon', '#4fe3ff'], ['片割れ酒場', 'box', '#ffe14d', '#1a1a1a'],
-  ['らーめん晴', 'box', '#d8312c', '#ffffff'], ['銭湯ゆらぎ', 'neon', '#7dff9e'], ['夜明け食堂', 'box', '#ffffff', '#c2185b'],
-  ['ゲーム', 'neon', '#c07bff'], ['しずく', 'neon', '#ff4b4b'], ['整骨院', 'box', '#e6fff0', '#167a3a'],
-  ['ホテル雨音', 'neon', '#6fb7ff'], ['麻雀', 'box', '#1f7a3f', '#ffffff'], ['そば虹', 'box', '#f7efe0', '#222222'],
+  ['雨宿り', 'neon', '#ffb347'], ['喫茶夕凪', 'box', '#ffffff', '#c62828'], ['ほしぞら書店', 'box', '#ffffff', '#111111'],
+  ['焼鳥 灯', 'neon', '#ffb347'], ['カラオケ', 'box', '#ffe14d', '#111111'], ['片割れ酒場', 'box', '#ffffff', '#c62828'],
+  ['らーめん晴', 'box', '#d8312c', '#ffffff'], ['銭湯ゆらぎ', 'neon', '#7dff9e'], ['夜明け食堂', 'box', '#ffffff', '#111111'],
+  ['麻雀', 'box', '#1f7a3f', '#ffffff'], ['しずく', 'neon', '#ff4b4b'], ['整骨院', 'box', '#ffffff', '#167a3a'],
+  ['ホテル雨音', 'neon', '#6fb7ff'], ['スナック夜風', 'box', '#ffe14d', '#c62828'], ['そば虹', 'box', '#f7efe0', '#222222'],
   ['傘と珈琲', 'neon', '#ffd36b'],
+];
+// Paper lanterns hung in pairs at the shop fronts: [text, paper, ink]
+const LANTERNS = [
+  ['焼鳥', '#d32f2f', '#111111'], ['酒', '#d32f2f', '#111111'], ['おでん', '#d32f2f', '#111111'], ['', '#d32f2f'],
+  ['祭', '#c62828', '#111111'], ['居酒屋', '#d32f2f', '#111111'], ['らーめん', '#d32f2f', '#111111'], ['', '#e53935'],
+  ['そば', '#ffffff', '#c62828'], ['うどん', '#ffffff', '#111111'], ['串', '#d32f2f', '#111111'], ['', '#c62828'],
+  ['やきとり', '#d32f2f', '#111111'], ['酒', '#ffffff', '#c62828'], ['もつ', '#d32f2f', '#111111'], ['', '#d32f2f'],
 ];
 // [style, name, sub-line, colours]
 const PANELS = [
-  ['box', '夜明け食堂', '定食・おでん', '#fff6e0', '#b3261e'], ['neon', 'BAR しずく', '', '#ff5fa8'],
+  ['box', '夜明け食堂', '定食・おでん', '#fff6e0', '#b3261e'], ['neon', 'BAR しずく', '', '#ff8a3d'],
   ['ad', '雨のち晴れ', '新しい朝へ', '#1d4f91', '#ffb36b'], ['box', 'ほしぞら書店', '本・文具', '#1d3f8a', '#ffffff'],
-  ['neon', 'カラオケ 雲の上', '', '#4fe3ff'], ['ad', 'きっと大丈夫', '', '#c2185b', '#ffcf6b'],
+  ['neon', 'カラオケ 雲の上', '', '#4fe3ff'], ['box', 'きっと大丈夫', '雨のち晴れ', '#ffffff', '#c62828'],
   ['box', 'コインランドリー', '24時間', '#ffffff', '#0b6fb3'], ['neon', '焼鳥 灯', '', '#ffb347'],
   ['box', 'ドラッグ ひかり', 'くすり・日用品', '#ffe14d', '#c62828'], ['ad', '期間限定', '夕凪ソーダ', '#00a3a3', '#e9ff8a'],
   ['neon', 'HOTEL 雨音', '', '#6fb7ff'], ['box', 'らーめん 晴', '醤油・味噌', '#d8312c', '#ffffff'],
   ['ad', '新発売', 'ほうじ茶ラテ', '#5b3a29', '#f3d9a4'], ['box', '不動産 ひだまり', '賃貸・売買', '#e8f5e9', '#1b5e20'],
-  ['neon', 'GAME 星屑', '', '#c07bff'], ['box', '英会話 そら', '', '#ffffff', '#ef6c00'],
-  ['ad', '夏まつり', '花火大会', '#14123a', '#ff6f91'], ['box', '歯科クリニック', '', '#e3f2fd', '#0d47a1'],
+  ['neon', 'GAME 星屑', '', '#7dff9e'], ['box', '英会話 そら', '', '#ffffff', '#ef6c00'],
+  ['box', '夏まつり', '花火大会', '#ffe14d', '#111111'], ['box', '歯科クリニック', '', '#e3f2fd', '#0d47a1'],
   ['neon', '居酒屋 しずく', '', '#ff4b4b'], ['box', '喫茶 夕凪', '珈琲・ケーキ', '#3e2723', '#ffcc80'],
   ['ad', '流れ星', '観測会 今夜', '#0b1440', '#7fd6ff'], ['box', '整骨院', '', '#ffffff', '#2e7d32'],
-  ['neon', '麻雀', '', '#7dff9e'], ['box', '花屋 こもれび', '', '#fce4ec', '#ad1457'],
+  ['neon', '麻雀', '', '#7dff9e'], ['box', '花屋 こもれび', '', '#ffffff', '#2e7d32'],
   ['ad', '大売出し', '全品 半額', '#d50000', '#ffea00'], ['box', 'ホテル 雨宿り', '', '#263238', '#ffd54f'],
   ['neon', '傘と珈琲', '', '#ffd36b'], ['box', '銭湯 ゆらぎ', 'ゆ', '#0277bd', '#ffffff'],
-  ['ad', '片割れ時', '上映中', '#2b1b4f', '#ffb36b'], ['box', 'クリーニング', '', '#ffffff', '#6a1b9a'],
+  ['ad', '片割れ時', '上映中', '#1b3a2b', '#ffd36b'], ['box', 'クリーニング', '', '#ffffff', '#111111'],
   ['neon', 'SNACK 夜風', '', '#ff8a65'], ['box', '中華 青龍', '', '#b71c1c', '#ffd54f'],
 ];
 // Four screens of four frames each: [background top, background bottom, accent, motif, title, sub-line]
 const SCREENS = [
   [['#2f7fd1', '#ffd19a', '#fff1b8', 'sun', '雨のち晴れ', '明日 18°'], ['#0e2a4a', '#1f6aa5', '#9be7ff', 'rain', '降水確率 30%', '傘をお忘れなく'],
-   ['#c2185b', '#ff8f6b', '#ffe3a3', 'rings', 'きっと大丈夫', ''], ['#14123a', '#4b2a8a', '#ff6f91', 'bursts', '夏まつり', '花火大会']],
+   ['#ffffff', '#f2f2f2', '#d32f2f', 'rings', 'きっと大丈夫', ''], ['#0d1b2a', '#1b263b', '#ffb347', 'bursts', '夏まつり', '花火大会']],
   [['#00a3a3', '#073b4c', '#e9ff8a', 'can', '夕凪ソーダ', '新発売'], ['#ff6f3c', '#ffd23f', '#ffffff', 'wave', '新しい朝', ''],
    ['#0b1440', '#2b4c9a', '#7fd6ff', 'comet', '流れ星', '観測会 今夜'], ['#d50000', '#ff6d00', '#ffea00', 'stripes', '大売出し', '全品 半額']],
   [['#5b3a29', '#c58b5a', '#f3d9a4', 'cup', 'ほうじ茶ラテ', '期間限定'], ['#1b5e20', '#66bb6a', '#f1ffe0', 'blocks', 'こもれび公園', '朝市 日曜'],
-   ['#263238', '#546e7a', '#ffd54f', 'rain', '傘 お貸しします', '駅前案内所'], ['#ff5fa8', '#7b1fa2', '#ffffff', 'rings', 'WE WILL BE OKAY', '']],
-  [['#4fc3f7', '#e1f5fe', '#ffb300', 'sun', '本日 晴れ', '最高 21°'], ['#311b92', '#e040fb', '#fff59d', 'blocks', 'ライブ 今夜', '雲の上ホール'],
+   ['#263238', '#546e7a', '#ffd54f', 'rain', '傘 お貸しします', '駅前案内所'], ['#ffe14d', '#ffc107', '#111111', 'rings', 'WE WILL BE OKAY', '']],
+  [['#4fc3f7', '#e1f5fe', '#ffb300', 'sun', '本日 晴れ', '最高 21°'], ['#1b5e20', '#2e7d32', '#fff59d', 'blocks', 'ライブ 今夜', '雲の上ホール'],
    ['#004d40', '#26a69a', '#e0f2f1', 'wave', '雨音ホテル', '一泊 素泊まり'], ['#212121', '#ff3d00', '#ffd180', 'bursts', '新作 公開', '片割れ時']],
 ];
 // Shop fascias over the ground floor: [name, lightbox colour, text colour]
 const FASCIAS = [
   ['コインランドリー', '#ffffff', '#0b6fb3'], ['くすり ひかり', '#ffe14d', '#c62828'], ['ベーカリー 朝日', '#fff3e0', '#e65100'],
-  ['カフェ 夕凪', '#3e2723', '#ffcc80'], ['居酒屋 しずく', '#1a1a1a', '#ff8a80'], ['花屋 こもれび', '#fce4ec', '#ad1457'],
-  ['メガネの雨音', '#e3f2fd', '#0d47a1'], ['弁当 ひなた', '#fff8e1', '#bf360c'], ['クリーニング', '#ffffff', '#6a1b9a'],
+  ['カフェ 夕凪', '#3e2723', '#ffcc80'], ['居酒屋 しずく', '#1a1a1a', '#ff8a80'], ['花屋 こもれび', '#ffffff', '#2e7d32'],
+  ['メガネの雨音', '#e3f2fd', '#0d47a1'], ['弁当 ひなた', '#fff8e1', '#bf360c'], ['クリーニング', '#ffffff', '#c62828'],
   ['書店 ほしぞら', '#1d3f8a', '#ffffff'], ['中華 青龍', '#b71c1c', '#ffd54f'], ['そば 虹', '#f7efe0', '#222222'],
-  ['不動産 ひだまり', '#e8f5e9', '#1b5e20'], ['ゲーム 星屑', '#14123a', '#c07bff'], ['焼肉 炎', '#212121', '#ff7043'],
+  ['不動産 ひだまり', '#e8f5e9', '#1b5e20'], ['ゲーム 星屑', '#ffe14d', '#111111'], ['焼肉 炎', '#212121', '#ff7043'],
   ['美容室 そよ風', '#ffffff', '#00897b'],
 ];
 const MARQUEES = [
   ['本日も営業中 ・ 雨の日は傘をお貸しします ・ ', '#ffb347'],
   ['明日の天気 雨のち晴れ ・ 降水確率 30% ・ 最高気温 21℃ ・ ', '#7dff9e'],
-  ['新しい朝が来る ・ きっと大丈夫 ・ WE WILL BE OKAY ・ ', '#ff6f91'],
+  ['新しい朝が来る ・ きっと大丈夫 ・ WE WILL BE OKAY ・ ', '#ff4b4b'],
   ['夏まつり 花火大会 開催 ・ 流れ星観測会 今夜 ・ ', '#4fe3ff'],
 ];
 
 // Atlas layout in 2048 units: [x, y, width, height]
-const BLADE_CELL = i => [i * 128, 0, 128, 768];
+const BLADE_CELL = i => [i * 128, 0, 128, 640];
+const LANTERN_CELL = i => [i * 64, 640, 64, 128];
+const LATTICE_CELL = [1024, 640, 1024, 128];
 const PANEL_CELL = i => [(i % 8) * 256, 768 + (i >> 3) * 128, 256, 128];
 const SCREEN_CELL = s => [(s % 2) * 1024, 1280 + (s >> 1) * 144, 256, 144];
 const FASCIA_CELL = i => [(i % 4) * 512, 1568 + (i >> 2) * 64, 512, 64];
 const MARQUEE_CELL = i => [0, 1824 + i * 56, 2048, 56];
+
+const pale = hex => { const v = parseInt(hex.slice(1, 7), 16); return ((v >> 16) * .3 + ((v >> 8) & 255) * .59 + (v & 255) * .11) / 255 > .6; };
 
 function fit(pen, text, size, width, weight = 800) {
   pen.font = `${weight} ${size}px ${FONT}`;
@@ -129,7 +144,7 @@ function blade(pen, [text, style, colour, ink], [x, y, w, h]) {
 function advert(pen, x, y, w, h, top, accent, motif, index) {
   const sky = pen.createLinearGradient(x, y, x + w * .4, y + h);
   sky.addColorStop(0, top);
-  sky.addColorStop(1, '#0b0d14');
+  sky.addColorStop(1, pale(top) ? top : '#0b0d14');
   pen.fillStyle = sky;
   pen.fillRect(x + 2, y + 2, w - 4, h - 4);
   pen.save();
@@ -251,7 +266,7 @@ function panel(pen, [style, name, sub, colour, ink], [x, y, w, h], index) {
     }
   } else {
     advert(pen, x, y, w, h, colour, ink, ['sun', 'rings', 'wave', 'bursts', 'comet', 'stripes'][index % 6], index);
-    caption(pen, name, sub, x, y, w, h, '#ffffff', ink);
+    caption(pen, name, sub, x, y, w, h, pale(colour) ? '#b71c1c' : '#ffffff', ink);
   }
 }
 
@@ -267,7 +282,7 @@ function screen(pen, [top, bottom, accent, motif, title, sub], [x, y, w, h], ind
   pen.fillStyle = bottom;
   pen.fillRect(x + 2, y + h * .7, w - 4, h * .3 - 2);
   pen.globalAlpha = 1;
-  caption(pen, title, sub, x, y, w, h, '#ffffff', accent);
+  caption(pen, title, sub, x, y, w, h, pale(top) ? accent : '#ffffff', pale(top) ? '#00000000' : accent);
 }
 
 function fascia(pen, [name, colour, ink], [x, y, w, h]) {
@@ -302,6 +317,51 @@ function marquee(pen, [text, colour], [x, y, w, h]) {
   pen.restore();
 }
 
+function lantern(pen, [text, paper, ink], [x, y, w, h]) {
+  const cx = x + w / 2, cy = y + h / 2;
+  const body = pen.createRadialGradient(cx - w * .1, cy - h * .08, 2, cx, cy, h * .45);
+  body.addColorStop(0, '#ffffff');
+  body.addColorStop(.25, paper);
+  body.addColorStop(1, '#3a0d0a');
+  pen.fillStyle = body;
+  pen.beginPath();
+  pen.ellipse(cx, cy, w * .44, h * .4, 0, 0, Math.PI * 2);
+  pen.fill();
+  pen.strokeStyle = '#00000033';
+  pen.lineWidth = 1.5;
+  for (let k = -3; k <= 3; k++) {
+    pen.beginPath();
+    pen.ellipse(cx, cy + k * h * .1, w * .44 * Math.sqrt(1 - (k * .25) ** 2), h * .02, 0, 0, Math.PI);
+    pen.stroke();
+  }
+  pen.fillStyle = '#151515';
+  pen.fillRect(cx - w * .26, y + h * .06, w * .52, h * .07);
+  pen.fillRect(cx - w * .26, y + h * .87, w * .52, h * .07);
+  const glyphs = [...text];
+  if (!glyphs.length) return;
+  const size = Math.min(w * .58, h * .6 / glyphs.length);
+  pen.fillStyle = ink;
+  pen.textAlign = 'center';
+  pen.textBaseline = 'middle';
+  pen.font = `900 ${size}px ${FONT}`;
+  glyphs.forEach((glyph, i) => pen.fillText(glyph, cx, cy + (i - (glyphs.length - 1) / 2) * size));
+}
+
+function lattice(pen, [x, y, w, h]) {
+  pen.strokeStyle = '#6b757d';
+  pen.lineWidth = 7;
+  pen.strokeRect(x + 4, y + 4, w - 8, h - 8);
+  pen.lineWidth = 5;
+  pen.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const a = x + 4 + i * (w - 8) / 16, b = a + (w - 8) / 16;
+    pen.moveTo(a, y + 4); pen.lineTo(a, y + h - 4);
+    pen.moveTo(a, y + 4); pen.lineTo(b, y + h - 4);
+    pen.moveTo(b, y + 4); pen.lineTo(a, y + h - 4);
+  }
+  pen.stroke();
+}
+
 function paintAtlas(scale) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 2048 * scale;
@@ -309,7 +369,10 @@ function paintAtlas(scale) {
   pen.scale(scale, scale);
   pen.fillStyle = '#07080c';
   pen.fillRect(0, 0, 2048, 2048);
+  pen.clearRect(0, 640, 2048, 128); // the lanterns and the lattice are cut out (alpha-tested)
   BLADES.forEach((sign, i) => blade(pen, sign, BLADE_CELL(i)));
+  LANTERNS.forEach((sign, i) => lantern(pen, sign, LANTERN_CELL(i)));
+  lattice(pen, LATTICE_CELL);
   PANELS.forEach((sign, i) => panel(pen, sign, PANEL_CELL(i), i));
   SCREENS.forEach((frames, s) => frames.forEach((frame, f) => {
     const [x, y, w, h] = SCREEN_CELL(s);
@@ -377,61 +440,93 @@ function busy({ x, z }) {
 }
 
 function placeSigns(faces) {
-  const signs = [];
+  const signs = [], boxes = [], spills = [];
   const up = new THREE.Vector3(0, 1, 0);
-  // A sign of w x h metres, centred along the face, at a height, out from the wall. Blades stand perpendicular to it.
-  const add = (face, cell, mode, extra, glow, w, h, along, height, out, blade = false) => {
-    const t = new THREE.Vector3(face.nz, 0, -face.nx), n = new THREE.Vector3(face.nx, 0, face.nz);
-    const p = new THREE.Vector3(face.x, height, face.z).addScaledVector(t, along).addScaledVector(n, out);
-    const basis = blade ? new THREE.Matrix4().makeBasis(n, up, t.negate()) : new THREE.Matrix4().makeBasis(t, up, n);
-    signs.push({ basis, p, w, h, cell, mode, extra, glow, seed: rand(p.x, p.z, 99) });
-  };
+  const tint = (hex, k) => new THREE.Color(hex).multiplyScalar(k);
   for (const face of faces) {
     const { x, z, width: W, height: H } = face;
     const r = k => rand(x, z, k);
     if (r(0) > .16 + .6 * busy(face)) continue;
-    // Shop fascia over the ground floor.
+    const n = new THREE.Vector3(face.nx, 0, face.nz), t = new THREE.Vector3(face.nz, 0, -face.nx);
+    const flat = new THREE.Matrix4().makeBasis(t, up, n);
+    // Perpendicular to the wall, seen from either side along the street.
+    const side = new THREE.Matrix4().makeBasis(n, up, t.clone().negate());
+    const back = new THREE.Matrix4().makeBasis(n.clone().negate(), up, t);
+    const spot = (along, height, out) => new THREE.Vector3(face.x, height, face.z).addScaledVector(t, along).addScaledVector(n, out);
+    const sign = (basis, p, w, h, cell, mode, glow, extra = 1) => signs.push({ basis, p, w, h, cell, mode, extra, glow, seed: rand(p.x, p.z, 99) });
+    // Light spilling on the wall around a sign, in the rain.
+    const spill = (along, height, w, h, mode, glow, k) => spills.push({ basis: flat, p: spot(along, height, .13), w, h, mode, glow: tint(glow, k) });
+    // A flat sign in an 18 cm box frame stood off the wall.
+    const mounted = (along, height, w, h, cell, mode, glow, extra) => {
+      sign(flat, spot(along, height, .3), w, h, cell, mode, glow, extra);
+      boxes.push({ basis: flat, p: spot(along, height, .2), size: [w + .12, h + .12, .18] });
+      spill(along, height, w, h, mode, glow, mode === BOX ? .08 : .25);
+    };
+    // A blade sign: faces on both sides of a slim box whose neck reaches back to the wall.
+    const blade = (along, height, w, h, i, mode) => {
+      const out = .35 + w / 2, glow = BLADES[i][2];
+      sign(side, spot(along - .06, height, out), w, h, BLADE_CELL(i), mode, glow);
+      sign(back, spot(along + .06, height, out), w, h, BLADE_CELL(i), mode, glow);
+      boxes.push({ basis: side, p: spot(along, height, .2 + w / 2), size: [w + .3, h + .08, .11] });
+      spill(along, height, .6, h, mode, glow, mode === BOX ? .08 : .25);
+    };
+    // Shop fascia over the ground floor, sometimes with a pair of red lanterns.
     if (r(1) < .75) {
       const i = Math.floor(r(2) * FASCIAS.length);
-      const w = Math.min(W * .82, 6 + r(3) * 9);
-      add(face, FASCIA_CELL(i), BOX, 1, FASCIAS[i][1], w, w / 8, (r(4) - .5) * (W - w) * .8, 3.7, .32);
+      const w = Math.min(W * .82, 6 + r(3) * 9), along = (r(4) - .5) * (W - w) * .8;
+      mounted(along, 3.7, w, w / 8, FASCIA_CELL(i), BOX, FASCIAS[i][1]);
+      if (r(27) < .2 + .3 * busy(face)) for (const end of [-1, 1]) {
+        const l = Math.floor(r(28 + end) * LANTERNS.length), p = spot(along + end * (w / 2 + .45), 2.6, .55);
+        sign(flat, p, .5, 1, LANTERN_CELL(l), BOX, '#ff5a3c');
+        sign(side, p, .5, 1, LANTERN_CELL(l), BOX, '#ff5a3c');
+        spill(along + end * (w / 2 + .45), 2.6, .5, 1, BOX, '#ff5a3c', .3);
+      }
     }
-    // Tategaki blade signs project from the corners above the fascia.
-    if (H > 9) for (const side of [-1, 1]) {
-      if (r(5 + side) > .62) continue;
-      const i = Math.floor(r(8 + side) * BLADES.length);
-      const h = Math.min(H - 5, 6.5 + r(10 + side) * 4), w = h / 6;
-      const lit = BLADES[i][1] === 'neon' ? (r(12 + side) < .5 ? REVEAL : NEON) : BOX;
-      add(face, BLADE_CELL(i), lit, 1, BLADES[i][2], w, h, side * (W / 2 - 1.2), 5 + h / 2, .3 + w / 2, true);
+    // Tategaki tenant signs stacked one per floor down the corners: the strongest Tokyo cue.
+    if (H > 11) for (const end of [-1, 1]) {
+      if (r(5 + end) > .3 + .45 * busy(face)) continue;
+      const floors = Math.min(7, Math.floor((H - 5.5) / 3.5));
+      for (let k = 0; k < floors; k++) {
+        const i = Math.floor(r(40 + end * 10 + k) * BLADES.length);
+        const mode = BLADES[i][1] === 'neon' ? (r(60 + end * 10 + k) < .5 ? REVEAL : NEON) : BOX;
+        blade(end * (W / 2 - .6), 6.6 + k * 3.5, .85, 3.1, i, mode);
+      }
     }
     // A lightbox, neon board or poster ad on the upper floors.
     if (H > 13 && r(14) < .55) {
       const i = Math.floor(r(15) * PANELS.length);
       const w = Math.min(W * .7, 5 + r(16) * 7), h = w / 2;
       const low = 6.5 + h / 2, high = Math.max(low, H - 2.5 - h / 2);
-      add(face, PANEL_CELL(i), PANELS[i][0] === 'neon' ? NEON : BOX, 1, PANELS[i][3], w, h, (r(17) - .5) * (W - w) * .7, low + (high - low) * r(18), .36);
+      mounted((r(17) - .5) * (W - w) * .7, low + (high - low) * r(18), w, h, PANEL_CELL(i), PANELS[i][0] === 'neon' ? NEON : BOX, PANELS[i][3]);
     }
     // LED screens with a news marquee on the taller buildings of the busy wards.
     if (H > 26 && W > 13 && r(19) < .2 + .35 * busy(face)) {
       const s = Math.floor(r(20) * SCREENS.length);
       const w = Math.min(W * .8, 11 + r(21) * 9), h = w * 144 / 256;
-      const up = THREE.MathUtils.clamp(H * .6, 9 + h / 2, H - 2.5 - h / 2);
-      add(face, SCREEN_CELL(s), LED, 4, SCREENS[s][0][1], w, h, 0, up, .42);
+      const height = THREE.MathUtils.clamp(H * .6, 9 + h / 2, H - 2.5 - h / 2);
+      mounted(0, height, w, h, SCREEN_CELL(s), LED, SCREENS[s][0][1], 4);
       const m = Math.floor(r(22) * MARQUEES.length), mh = w * .07;
-      add(face, MARQUEE_CELL(m), MARQUEE, (w / mh) / (2048 / 56), MARQUEES[m][1], w, mh, 0, up - h / 2 - mh, .42);
+      mounted(0, height - h / 2 - mh, w, mh, MARQUEE_CELL(m), MARQUEE, MARQUEES[m][1], (w / mh) / (2048 / 56));
     }
-    // A billboard frame on the roof of the mid-rise blocks, facing the street.
-    if (H > 10 && H < 45 && r(23) < .12) {
+    // A billboard on a steel lattice on the roof of the mid-rise blocks, leaning back to face the street and the sky.
+    if (H > 8 && H < 45 && r(23) < .08 + .22 * busy(face)) {
       const i = Math.floor(r(24) * PANELS.length);
-      const w = Math.min(W * .7, 8 + r(25) * 7), h = w / 2;
-      add(face, PANEL_CELL(i), PANELS[i][0] === 'neon' ? NEON : BOX, 1, PANELS[i][3], w, h, (r(26) - .5) * (W - w) * .5, H + Math.min(2, H * .09) + .4 + h / 2, -1.6);
+      const w = Math.min(W * .85, 10 + r(25) * 8), h = w / 2, lift = 2.5 + r(26) * 1.5;
+      const along = (r(31) - .5) * (W - w) * .5, roof = H + Math.min(2, H * .09), c = Math.cos(.38), s = Math.sin(.38);
+      const facing = new THREE.Vector3().copy(n).multiplyScalar(c).addScaledVector(up, s);
+      const lean = new THREE.Matrix4().makeBasis(t, new THREE.Vector3().copy(up).multiplyScalar(c).addScaledVector(n, -s), facing);
+      const p = spot(along, roof + lift + h / 2 * c, -2 - h / 2 * s);
+      sign(lean, p, w, h, PANEL_CELL(i), PANELS[i][0] === 'neon' ? NEON : BOX, PANELS[i][3]);
+      boxes.push({ basis: lean, p: p.clone().addScaledVector(facing, -.1), size: [w + .2, h + .2, .18] });
+      sign(flat, spot(along, roof + lift / 2, -2), w, lift, LATTICE_CELL, STEEL, '#000000');
+      sign(flat, spot(along, roof + (lift + h * c) / 2, -2.15 - h * s), w, lift + h * c, LATTICE_CELL, STEEL, '#000000');
     }
   }
-  return signs;
+  return { signs, boxes, spills };
 }
 
 const SHARED = `
-uniform float signTime; uniform float signMotion; uniform float signGain; uniform float haloGain;
+uniform float signTime; uniform float signMotion; uniform float signGain; uniform float haloGain; uniform float signDay;
 varying vec2 vPlane; varying vec3 vWorld;
 float signHash(float n) { return fract(sin(n) * 43758.5453); }
 float signHum(float mode, float seed) {
@@ -475,8 +570,9 @@ function faceMaterial(uniforms) {
         vec2 uv = vPlane;
         if (!gl_FrontFacing) uv.x = 1. - uv.x; // blade signs read the right way round from both sides
         float mode = vLook.x, seed = vLook.y;
-        float marquee = step(3.5, mode);
-        float led = step(2.5, mode) * (1. - marquee);
+        float steel = step(4.5, mode);
+        float marquee = step(3.5, mode) * (1. - steel);
+        float led = step(2.5, mode) * (1. - step(3.5, mode));
         float reveal = step(1.5, mode) * (1. - step(2.5, mode));
         // LED slideshow: a new frame every 4.5 s, wiping in from the left.
         float slide = (signTime * signMotion + seed * 40.) / 4.5;
@@ -486,7 +582,9 @@ function faceMaterial(uniforms) {
         vec2 raw = vec2(uv.x * mix(1., vLook.z, marquee) + marquee * (signTime * signMotion * .035 + seed), uv.y);
         vec2 even = vCell.xy + raw * vCell.zw;
         vec2 at = vCell.xy + vec2(mix(raw.x, fract(raw.x), marquee) + led * shown, raw.y) * vCell.zw;
-        vec3 light = textureGrad(signAtlas, at, dFdx(even), dFdy(even)).rgb;
+        vec4 texel = textureGrad(signAtlas, at, dFdx(even), dFdy(even));
+        if (texel.a < .5) discard; // lantern and lattice cut-outs
+        vec3 light = texel.rgb;
         // LED pitch: visible dots up close, an even glow at a distance.
         vec2 grid = mix(vec2(raw.x * 440., uv.y * 12.), uv * vec2(160., 90.), led);
         vec2 cell = abs(fract(grid) - .5);
@@ -495,11 +593,16 @@ function faceMaterial(uniforms) {
         // Tategaki neon lights character by character from the top, holds, blinks twice, and repeats.
         float p = mix(3., mod(signTime + seed * 23., 7.), signMotion);
         float on = step(1. - uv.y, p / 1.6) * (1. - step(5.2, p) * step(p, 5.9) * step(.5, fract(p * 3.)));
-        light *= mix(1., mix(.12, 1., on), reveal);
-        diffuseColor.rgb = light * vLook.w * signGain * signHum(mode, seed);`)
+        light *= mix(1., mix(.12, 1., mix(on, 1., signDay)), reveal);
+        // Daylight: tubes go dark to coloured glass, screens drop to about a third and lose colour, lightboxes read as print.
+        float tube = step(mode, .5) + reveal;
+        float day = mix(1., mix(mix(.55, .35, led + marquee), .14, tube), signDay);
+        light = mix(light, vec3(dot(light, vec3(.3, .59, .11))), .45 * signDay * (led + marquee));
+        diffuseColor.rgb = steel > .5 ? light * mix(.3, .55, signDay) : light * vLook.w * signGain * day * signHum(mode, seed);`)
       .replace('#include <fog_fragment>', `
-        // Emitted light carries further through the haze than the lit walls do.
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, signVeil() * .78);`);
+        // The same haze as the walls: far signs dim and lose their colour.
+        float veil = signVeil();
+        gl_FragColor.rgb = mix(mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(.3, .59, .11))), veil * .6), fogColor, veil);`);
   };
   return material;
 }
@@ -519,10 +622,20 @@ function haloMaterial(uniforms) {
         vec2 q = max(abs(vPlane - .5) * 2. - vHalo.zw, 0.) / (1. - vHalo.zw);
         float d = dot(q, q);
         diffuseColor.rgb = vHaloColor * exp(-d * 4.) * (1. - smoothstep(.6, 1., d)) * haloGain * signHum(vHalo.x, vHalo.y);`)
-      .replace('#include <fog_fragment>', `
-        // Haze scatters the signs' light into a wider glow.
-        float veil = signVeil();
-        gl_FragColor.rgb *= (.35 + 1.5 * veil) * (1. - .55 * veil);`);
+      .replace('#include <fog_fragment>', 'gl_FragColor.rgb *= 1. - signVeil();');
+  };
+  return material;
+}
+
+function frameMaterial(uniforms) {
+  const material = new THREE.MeshStandardMaterial({ color: '#2b2f35', roughness: .55, metalness: .35 });
+  material.customProgramCacheKey = () => 'city-signs-frame';
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, uniforms);
+    vertex(shader, '');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', SHARED + 'void main() {')
+      .replace('#include <fog_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, signVeil());');
   };
   return material;
 }
@@ -530,58 +643,65 @@ function haloMaterial(uniforms) {
 export default {
   attach(root, { renderer, ultra }) {
     if (!renderer.capabilities.isWebGL2) return null; // the face shader needs textureGrad; without it only the halos would draw
-    const signs = placeSigns(streetFaces(root));
+    const { signs, boxes, spills } = placeSigns(streetFaces(root));
     if (!signs.length) return null;
     const atlas = new THREE.CanvasTexture(paintAtlas(ultra ? 2 : 1));
     atlas.colorSpace = THREE.SRGBColorSpace;
     atlas.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     const uniforms = {
-      signAtlas: { value: atlas }, signTime: { value: 0 }, signMotion: { value: 1 }, signGain: { value: 1 }, haloGain: { value: 1 },
+      signAtlas: { value: atlas }, signTime: { value: 0 }, signMotion: { value: 1 }, signGain: { value: 1 }, haloGain: { value: 1 }, signDay: { value: 0 },
     };
-    const count = signs.length;
+    const matrix = new THREE.Matrix4(), size = new THREE.Vector3();
+    const place = (mesh, i, basis, p, x, y, z = 1) => mesh.setMatrixAt(i, matrix.copy(basis).scale(size.set(x, y, z)).setPosition(p));
+
     const face = new THREE.PlaneGeometry(1, 1);
-    const cells = new Float32Array(count * 4), looks = new Float32Array(count * 4);
-    const glow = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
-    const haloLook = new Float32Array(count * 4);
-    const faces = new THREE.InstancedMesh(face, faceMaterial(uniforms), count);
-    const halo = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), haloMaterial(uniforms), count);
-    const matrix = new THREE.Matrix4(), size = new THREE.Vector3(), colour = new THREE.Color();
-    signs.forEach(({ basis, p, w, h, cell: [cx, cy, cw, ch], mode, extra, glow: tint, seed }, i) => {
+    const cells = new Float32Array(signs.length * 4), looks = new Float32Array(signs.length * 4);
+    const faces = new THREE.InstancedMesh(face, faceMaterial(uniforms), signs.length);
+    signs.forEach(({ basis, p, w, h, cell: [cx, cy, cw, ch], mode, extra, seed }, i) => {
       cells.set([cx / 2048, 1 - (cy + ch) / 2048, cw / 2048, ch / 2048], i * 4);
       looks.set([mode, seed, extra, GAIN[mode]], i * 4);
-      faces.setMatrixAt(i, matrix.copy(basis).scale(size.set(w, h, 1)).setPosition(p));
-      // The halo reaches a few metres past the sign, a little in front of it.
-      const reach = Math.max(1.1, .22 * Math.max(w, h));
-      const front = basis.elements;
-      halo.setMatrixAt(i, matrix.copy(basis).scale(size.set(w + 2 * reach, h + 2 * reach, 1))
-        .setPosition(p.x + front[8] * .15, p.y, p.z + front[10] * .15));
-      haloLook.set([mode, seed, w / (w + 2 * reach), h / (h + 2 * reach)], i * 4);
-      colour.set(tint).multiplyScalar(mode === BOX ? .07 : .22);
-      glow.setXYZ(i, colour.r, colour.g, colour.b);
+      place(faces, i, basis, p, w, h);
     });
     face.setAttribute('signCell', new THREE.InstancedBufferAttribute(cells, 4));
     face.setAttribute('signLook', new THREE.InstancedBufferAttribute(looks, 4));
+
+    const frames = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), frameMaterial(uniforms), boxes.length);
+    boxes.forEach(({ basis, p, size: [x, y, z] }, i) => place(frames, i, basis, p, x, y, z));
+
+    const halo = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), haloMaterial(uniforms), spills.length);
+    const glow = new Float32Array(spills.length * 3), haloLook = new Float32Array(spills.length * 4);
+    spills.forEach(({ basis, p, w, h, mode, glow: colour }, i) => {
+      // The spill reaches a metre or two past the sign across the wall.
+      const reach = Math.max(1.1, .22 * Math.max(w, h));
+      place(halo, i, basis, p, w + 2 * reach, h + 2 * reach);
+      haloLook.set([mode, rand(p.x, p.z, 99), w / (w + 2 * reach), h / (h + 2 * reach)], i * 4);
+      glow.set([colour.r, colour.g, colour.b], i * 3);
+    });
     halo.geometry.setAttribute('haloLook', new THREE.InstancedBufferAttribute(haloLook, 4));
-    halo.geometry.setAttribute('haloColor', glow);
-    for (const mesh of [faces, halo]) {
+    halo.geometry.setAttribute('haloColor', new THREE.InstancedBufferAttribute(glow, 3));
+    halo.renderOrder = 1; // after the opaque city, so the depth test hides spill behind buildings
+
+    const meshes = [faces, frames, halo];
+    for (const mesh of meshes) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
-      mesh.castShadow = mesh.receiveShadow = false;
+      mesh.castShadow = mesh.receiveShadow = mesh === frames;
       mesh.name = 'City signs';
       root.add(mesh);
     }
-    halo.renderOrder = 1; // after the opaque city, so the depth test hides halos behind buildings
 
     return {
       update(frame, shot) {
-        const [signGain, haloGain] = SHOT_GAIN[shot] ?? SHOT_GAIN.tokyoHigh;
+        const [signGain, haloGain, signDay] = SHOT_GAIN[shot] ?? SHOT_GAIN.tokyoHigh;
         uniforms.signTime.value = frame.reduced ? 0 : frame.time;
         uniforms.signMotion.value = frame.reduced ? 0 : 1;
         uniforms.signGain.value = signGain;
         uniforms.haloGain.value = haloGain;
+        uniforms.signDay.value = signDay;
+        halo.visible = haloGain > 0;
       },
       dispose() {
-        for (const mesh of [faces, halo]) {
+        for (const mesh of meshes) {
           mesh.removeFromParent();
           mesh.geometry.dispose();
           mesh.material.dispose();
