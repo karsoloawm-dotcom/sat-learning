@@ -111,25 +111,44 @@ function wetFloor(source, puddle, uniforms, mirror) {
 
 // The GLB packs three eight-point leaves per instanced sprig. Retain the
 // sampled span, orientation and pigment of each, then curve its midrib.
-function leafSprig(source, rows, grass) {
-  const positions=[], colors=[], uv=[], indices=[];
+function leafSprig(source, rows, grass, fern) {
+  const positions=[], colors=[], normals=[], uv=[], indices=[];
   const attr=source.attributes.position, pigment=source.attributes.color;
   const count=source.index?.count ?? attr.count;
-  const stride=grass ? 9 : 18; // Two ribbon segments per grass blade, six triangles per broad leaf.
-  for (let start=0;start+stride<=count;start+=stride) {
+  const vertex=j=>source.index ? source.index.getX(j) : j;
+  const stride=fern ? 12 : grass ? 9 : 18;
+  for (let start=0;start<count;) {
+    // Fern stems use the atlas corners. Each four-triangle leaflet starts
+    // at the center of the atlas tile's upper edge.
+    const tex=source.attributes.uv;
+    if (fern && !(Math.abs(tex.getX(vertex(start))-.25)<.001 && tex.getY(vertex(start))>.48)) {
+      for (let j=0;j<3;j++) {
+        const i=vertex(start++);
+        indices.push(positions.length/3);
+        positions.push(attr.getX(i),attr.getY(i),attr.getZ(i));
+        const n=source.attributes.normal;
+        normals.push(n.getX(i),n.getY(i),n.getZ(i));
+        colors.push(pigment.getX(i),pigment.getY(i),pigment.getZ(i));
+        uv.push(.5,.5);
+      }
+      continue;
+    }
+    if (start+stride>count) break;
     const points=[], color=new THREE.Color(0,0,0);
     for (let j=start;j<start+stride;j++) {
-      const i=source.index ? source.index.getX(j) : j;
+      const i=vertex(j);
       points.push(new THREE.Vector3().fromBufferAttribute(attr,i));
       if (pigment) color.add(new THREE.Color().fromBufferAttribute(pigment,i));
     }
     if (pigment) color.multiplyScalar(1/stride); else color.setRGB(.15,.26,.07);
+    start+=stride;
     let root=points[0], tip=root, span=0;
     for (const a of points) for (const b of points) {
       const length=a.distanceToSquared(b);
       if (length>span) { span=length; root=a; tip=b; }
     }
-    if (root.lengthSq()>tip.lengthSq()) [root,tip]=[tip,root];
+    if (fern) { root=points[0]; tip=points[8]; }
+    else if (root.lengthSq()>tip.lengthSq()) [root,tip]=[tip,root];
     const axis=tip.clone().sub(root).normalize(), side=new THREE.Vector3();
     for (const p of points) {
       const delta=p.clone().sub(root);
@@ -137,13 +156,18 @@ function leafSprig(source, rows, grass) {
       if (delta.lengthSq()>side.lengthSq()) side.copy(delta);
     }
     const columns=grass ? 2 : rows>3 ? 5 : 3;
-    const base=positions.length/3, width=side.length(), up=side.clone().cross(axis).normalize();
+    const base=positions.length/3, width=side.length()*(fern ? .72 : 1), up=side.clone().cross(axis).normalize();
+    const winding=up.y<0 ? 1 : -1;
     if (up.y<0) up.negate();
     side.normalize();
     for (let row=0;row<=rows;row++) for (let col=0;col<columns;col++) {
       const t=row/rows, u=2*col/(columns-1)-1, bow=Math.sin(t*Math.PI);
       const p=root.clone().lerp(tip,t).addScaledVector(side,width*u)
         .addScaledVector(up,width*bow*(.42-.27*u*u));
+      const normal=up.clone().addScaledVector(side,.54*u*bow)
+        .addScaledVector(axis,-width*Math.PI*Math.cos(t*Math.PI)*(.42-.27*u*u)/Math.max(.001,Math.sqrt(span))).normalize();
+      normal.multiplyScalar(winding);
+      normals.push(...normal.toArray());
       positions.push(...p.toArray()); colors.push(color.r,color.g,color.b); uv.push(col/(columns-1),t);
       const k=base+row*columns+col;
       if (row<rows && col<columns-1) indices.push(k,k+columns,k+1,k+1,k+columns,k+columns+1);
@@ -153,14 +177,15 @@ function leafSprig(source, rows, grass) {
   geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-  geo.setIndex(indices); geo.computeVertexNormals();
+  geo.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+  geo.setIndex(indices);
   return geo;
 }
 
 function wetPlant(source, uniforms) {
   const mat = source.clone();
   mat.flatShading = false;
-  mat.roughness = .54;
+  mat.roughness = .36;
   mat.metalness = 0;
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
@@ -168,9 +193,11 @@ function wetPlant(source, uniforms) {
       vec3 pigment=diffuseColor.rgb*mix(vec3(.52,.67,.55),vec3(.74,.73,.52),plantTone);
       float green=smoothstep(.0,.07,pigment.g-pigment.r*.87);
       float luma=dot(pigment,vec3(.2126,.7152,.0722));
-      pigment=mix(pigment,mix(pigment,vec3(luma),.25)*.5,green);
+      pigment=mix(pigment,mix(pigment,vec3(luma),.32)*.33,green);
       float wrap=.40+.17*abs(normal.y)+.045*normal.x;
-      outgoingLight=pigment*wrap + min(reflectedLight.directSpecular,vec3(.045))*.46;
+      float grazing=pow(1.-abs(dot(normal,normalize(vViewPosition))),4.);
+      outgoingLight=pigment*wrap + min(reflectedLight.directSpecular,vec3(.045))*.46
+        + green*grazing*vec3(.005,.009,.012);
       vec2 b=vec2(leafPoint.x+.54*leafPoint.y,leafPoint.z+.71*leafPoint.y)*51.;
       vec2 cell=floor(b);
       float seed=fract(sin(dot(cell,vec2(21.3,75.6)))*4938.);
@@ -225,8 +252,9 @@ export async function createRainRooftop(renderer, quality = 'auto') {
     const plant=handles?.vegetationMaterials.includes(mat) || isPlant(mesh);
     if (floor || puddle || (plant && !ultra)) omitted.push(mesh);
     const grass=/Bentgrass/i.test(name) && mesh.isInstancedMesh;
-    const leafCard=grass || /Foreground.leaves|Shrubs.and.ivy|Weeds/i.test(name) && mesh.isInstancedMesh;
-    if (leafCard) cards.push([mesh,mesh.geometry,leafSprig(mesh.geometry,grass ? 3 : ultra ? 6 : 3,grass)]);
+    const fern=name==='Linked hero plants1' && mat.name==='Flower bank';
+    const leafCard=grass || fern || /Foreground.leaves|Shrubs.and.ivy|Weeds/i.test(name) && mesh.isInstancedMesh;
+    if (leafCard) cards.push([mesh,mesh.geometry,leafSprig(mesh.geometry,grass || fern ? 3 : ultra ? 6 : 3,grass,fern)]);
     if (!(floor || puddle || plant || /torii|shrine|rail|tank|iron|zinc/i.test(mat.name+' '+name))) return;
     const key = mat.uuid + (floor ? 'floor' : leafCard ? 'card' : '');
     if (!made.has(key)) {
@@ -241,7 +269,7 @@ export async function createRainRooftop(renderer, quality = 'auto') {
             shader.vertexShader='varying vec2 bladeUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbladeUV=uv;');
             shader.fragmentShader='varying vec2 bladeUV;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
               #include <color_fragment>
-              float width=pow(max(.001,sin(bladeUV.y*3.14159)),.74);
+              float width=pow(max(.001,sin(bladeUV.y*3.14159)),.66);
               float across=abs(2.*bladeUV.x-1.);
               if(across>width)discard;
               float vein=exp(-across*35.)+.20*pow(.5+.5*cos((bladeUV.y-across*.22)*70.),12.);

@@ -90,13 +90,15 @@ export function makeDrops(surface, ultra) {
   const streaks = batch(plane, landing, cycle, uniforms, `
     float fall=age/cycle.x, drip=step(cycle.w,0.);
     float h=cycle.z*(1.-mix(fall,fall*fall,drip));
+    vec3 path=vec3(-${WIND[0]}*(1.-drip),1.,-${WIND[1]}*(1.-drip));
+    p+=path*h;
+    float depth=-(modelViewMatrix*vec4(p,1.)).z;
     float len=min(cycle.z-h,.048+.108*cycle.y+.024*abs(cycle.w));
-    h+=(position.y+.5)*len;
-    p += vec3(-${WIND[0]}*h*(1.-drip),h,-${WIND[1]}*h*(1.-drip));
+    p+=path*(position.y+.5)*min(len,max(0.,depth)*.023/projectionMatrix[1][1]);
     vec4 view=modelViewMatrix*vec4(p,1.);
     view.x+=position.x*(.004+.0025*abs(cycle.w));
     gl_Position=projectionMatrix*view;
-    opacity=min(.30,.17+.095*abs(cycle.w))*smoothstep(0.,.07,fall);
+    opacity=min(.28,.17+.095*abs(cycle.w))*smoothstep(0.,.07,fall)*smoothstep(.13,.85,depth);
   `, `float edge=1.-pow(abs(vUv.x*2.-1.),2.);
     gl_FragColor=vec4(.61,.75,.84,edge*opacity*(1.-.72*vUv.y));`);
   // One small crown per strike. The droplets arc outward and fall under gravity.
@@ -112,11 +114,11 @@ export function makeDrops(surface, ultra) {
     float life=clamp(age/(.115+.035*abs(cycle.w)),0.,1.);
     float angle=position.x+cycle.y*6.28;
     vec2 direction=vec2(cos(angle),sin(angle));
-    float size=.38+.25*cycle.y;
+    float size=(.32+.22*cycle.y)*(.70+.30*fract(sin(angle*13.7)*4375.));
     p.xz+=size*(direction*(.004+.07*life+position.z*.012)
       +vec2(direction.y,-direction.x)*position.y*.005*(1.-life));
     p.y+=.003+size*(.058*sin(life*3.14159)+position.z*.017*(1.-life));
-    opacity=(1.-life)*(.22+.17*cycle.y)*step(-.05,landing.y);
+    opacity=(1.-life)*(.16+.13*cycle.y)*step(-.05,landing.y);
     gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
   `, 'gl_FragColor=vec4(.68,.81,.86,opacity);');
   const group = new THREE.Group();
