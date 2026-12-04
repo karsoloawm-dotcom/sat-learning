@@ -305,7 +305,9 @@ function districtLighting(material, clock, weather, stormAtlas) {
         vec3 reflected = districtCloud(reflect(lineOfSight,wall));
         float reflection = .07 + .2*pow(1. - clamp(abs(dot(wall,lineOfSight)),0.,1.),2.);
         lit += reflected*reflection*(.42 + .58*cloud);
-        float towerRim = exp(-pow((districtPoint.x-17.8)*.39,2.)-pow((districtPoint.y-9.)*.102,2.));
+        // Squared via dot(): GLSL pow() is undefined for the negative offsets left of and below the rim.
+        vec2 rimOffset = vec2((districtPoint.x-17.8)*.39, (districtPoint.y-9.)*.102);
+        float towerRim = exp(-dot(rimOffset, rimOffset));
         lit += vec3(.30,.19,.10)*towerRim*max(0.,-wall.x)*(1. - weather);` : ''}
         ` : ''}
         float value = dot(lit,vec3(.22,.65,.13));
