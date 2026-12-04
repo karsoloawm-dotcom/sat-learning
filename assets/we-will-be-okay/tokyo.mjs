@@ -27,13 +27,6 @@ async function splitModel(file) {
 }
 const LIGHT = new THREE.Color('#ffdab1');
 const AERIAL_HAZE = new THREE.Color('#a8bdcc');
-// From the drop-out at 4:10.8 the 4:05 aerial eases into blue hour so its fireworks glow.
-const DUSK_START = 250.8, DUSK_LENGTH = 3.7;
-const DUSK_FOG = new THREE.Color('#3d4066'), DUSK_SUN = new THREE.Color('#ff8a4a');
-// Sky behind the haze, top to horizon: flat haze by day, violet over a low warm sun at dusk.
-// The background fills the screen; this camera's horizon sits about a quarter of the way down.
-const DUSK_SKY = [[0, '#232650'], [.1, '#3a376a'], [.19, '#a0607a'], [.26, '#e0845a'], [1, '#e0845a']]
-  .map(([at, color]) => [at, new THREE.Color(color)]);
 const V = (x, y, height) => new THREE.Vector3(x, height, -y);
 const mix = (a, b, p) => a + (b - a) * p;
 const easing = p => p * p * (3 - 2 * p);
@@ -226,9 +219,7 @@ function weather(pen, frame, mode) {
     wash.addColorStop(.42, daylight ? '#ffddaa0c' : '#bed4df0a');
     wash.addColorStop(1, '#c5d5e500');
     pen.fillStyle = wash;
-    pen.globalAlpha = 1 - (frame.dusk ?? 0);
     pen.fillRect(0, 0, W, H);
-    pen.globalAlpha = 1;
   }
   if (aerial) {
     // Atmospheric depth: the near blocks sit under cloud shade, the haze glows behind them.
@@ -280,22 +271,7 @@ export function createTokyoRenderer(redraw) {
   // A gap in the cloud deck lights one block. Its footprint is evaluated in the
   // district materials, and its visible air volume uses the rooftop shaft model.
   const beamFoot = { value: new THREE.Vector2() };
-  const aerialCanvas = Object.assign(document.createElement('canvas'), { width: 1, height: 128 });
-  const aerialSky = new THREE.CanvasTexture(aerialCanvas);
-  aerialSky.colorSpace = THREE.SRGBColorSpace;
-  let aerialDusk = -1;
-  function paintAerialSky(dusk) {
-    if (dusk === aerialDusk) return aerialSky;
-    aerialDusk = dusk;
-    const pen = aerialCanvas.getContext('2d'), ramp = pen.createLinearGradient(0, 0, 0, 128), tone = new THREE.Color();
-    for (const [at, color] of DUSK_SKY) ramp.addColorStop(at, '#' + tone.copy(AERIAL_HAZE).lerp(color, dusk).getHexString());
-    pen.fillStyle = ramp;
-    pen.fillRect(0, 0, 1, 128);
-    aerialSky.needsUpdate = true;
-    return aerialSky;
-  }
-  const sunbreakFade = { value: 0 };
-  const sunbreak = shaft([0,0,0], [170,70,-136], 35, .0035, sunbreakFade);
+  const sunbreak = shaft([0,0,0], [170,70,-136], 35, .0035, { value: 0 });
   const beamGroup = new THREE.Group();
   beamGroup.add(sunbreak.mesh);
   scene.add(beamGroup);
@@ -463,8 +439,6 @@ export function createTokyoRenderer(redraw) {
       const shot = SHOTS[frame.mode];
       const model = attach(shot.set);
       if (!model) return false;
-      const dusk = shot === SHOTS.tokyoLow ? easing(Math.min(1, Math.max(0, (frame.time - DUSK_START) / DUSK_LENGTH))) : 0;
-      frame = { ...frame, dusk };
       const p = easing(frame.progress) * (frame.reduced ? .26 : 1);
       camera.position.copy(V(...shot.start)).lerp(V(...shot.end), p);
       const focus = V(...shot.from).lerp(V(...shot.to), p);
@@ -475,8 +449,8 @@ export function createTokyoRenderer(redraw) {
       camera.updateProjectionMatrix();
       camera.lookAt(focus);
       scene.fog.density = shot.mist;
-      scene.fog.color.set(shot === SHOTS.tabataMorning ? '#cfb19d' : shot.light > .7 ? '#b8bbc5' : '#6889a2').lerp(DUSK_FOG, dusk);
-      scene.background = shot === SHOTS.tokyoLow ? paintAerialSky(dusk) : sky[shot.light > .7 ? 1 : 0];
+      scene.fog.color.set(shot === SHOTS.tabataMorning ? '#cfb19d' : shot.light > .7 ? '#b8bbc5' : '#6889a2');
+      scene.background = shot === SHOTS.tokyoLow ? AERIAL_HAZE : sky[shot.light > .7 ? 1 : 0];
       if (previousShot !== shot) {
         previousShot = shot;
         const warm = shot.light > .7;
@@ -512,14 +486,9 @@ export function createTokyoRenderer(redraw) {
           sun.target.position.copy(focus);
         }
       }
-      sun.intensity = mix(.66, 3.65, shot.light) * (1 + frame.pulse*.06) * (1 - .75*dusk);
-      if (shot === SHOTS.tokyoLow) {
-        sun.color.set('#ffcb92').lerp(DUSK_SUN, dusk);
-        overcast.intensity = mix(1, .38, dusk);
-      }
-      sunbreakFade.value = dusk;
+      sun.intensity = mix(.66, 3.65, shot.light) * (1 + frame.pulse*.06);
       if (beamGroup.visible) sunbreak.update(frame.reduced ? 0 : frame.time, 0);
-      if (model.district) model.district.breakLight.value = Number(beamGroup.visible) * (1 - dusk);
+      if (model.district) model.district.breakLight.value = Number(beamGroup.visible);
       model.water.time.value = frame.reduced ? 0 : frame.time;
       model.water.sun.value = shot.light;
       if (model.train) {
@@ -551,7 +520,6 @@ export function createTokyoRenderer(redraw) {
       sunbreak.mesh.geometry.dispose();
       sunbreak.mesh.material.dispose();
       sky.forEach(texture => texture.dispose());
-      aerialSky.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },
