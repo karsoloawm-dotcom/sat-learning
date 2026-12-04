@@ -75,6 +75,8 @@ export function finishDistrict(root, set, beamFoot, pavingUniforms) {
       material.roughness = .22;
       material.metalness = .06;
     }
+    // Windows and glass are decals in the facade's plane; pull them forward so they never z-fight it.
+    if (kind === 'lamp' || kind === 'glass') Object.assign(material, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
     if (kind === 'lamp') {
       material.emissive.set('#ffc18a');
       material.emissiveIntensity = .88;

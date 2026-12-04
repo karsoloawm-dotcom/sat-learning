@@ -43,12 +43,12 @@ const ROOFTOP_SHOTS = {
 const SHOTS = {
   tokyoHigh: {
     set: 'tokyo', start: [107, -89, 920], end: [-99, -279, 676],
-    from: [-67, 49, 2], to: [-126, 39, 28], fov: 47, mist: .00038, light: .5,
+    from: [-67, 49, 2], to: [-126, 39, 28], fov: 47, mist: .00038, light: .5, near: 50,
     shadow: [-120, 10, 20, 476], direction: [60, 80, 59],
   },
   tokyoLow: {
     set: 'tokyo', start: [53, -345, 286], end: [68, -134, 124],
-    from: [-141, 43, 77], to: [-148, 31, 58], fov: 44, mist: .0016, light: .88,
+    from: [-141, 43, 77], to: [-148, 31, 58], fov: 44, mist: .0016, light: .88, near: 20,
     shadow: [-130, 36, 40, 362], direction: [85, 68, 35], sunBlock: [-155,-32],
   },
   tabataRain: {
@@ -67,12 +67,12 @@ const SHOTS = {
   // The sunrise over the river and bridge, with Tokyo Tower out of frame.
   riverSun: {
     set: 'tokyo', start: [200, 150, 45], end: [188, 128, 43],
-    from: [270, -300, 6], to: [262, -300, 6], fov: 50, mist: .0012, light: .9,
+    from: [270, -300, 6], to: [262, -300, 6], fov: 50, mist: .0012, light: .9, near: 2,
     shadow: [120, -60, 10, 300], direction: [85, 68, 35], sunBlock: [237,24],
   },
   roofsSun: {
     set: 'tokyo', start: [120, 320, 30], end: [132, 300, 31],
-    from: [180, -200, 8], to: [170, -200, 8], fov: 50, mist: .0012, light: .9,
+    from: [180, -200, 8], to: [170, -200, 8], fov: 50, mist: .0012, light: .9, near: 2,
     shadow: [150, 80, 10, 300], direction: [85, 68, 35], sunBlock: [149,-94],
   },
   // Locked: the dawn train shows only as light travelling over the wet paving (scenes.mjs).
@@ -442,6 +442,8 @@ export function createTokyoRenderer(redraw) {
       const focus = V(...shot.from).lerp(V(...shot.to), p);
       camera.up.set(0, 1, 0);
       camera.fov = shot.fov;
+      // High cameras need a far-out near plane, or distant roofs and ground layers z-fight.
+      camera.near = shot.near ?? .06;
       camera.updateProjectionMatrix();
       camera.lookAt(focus);
       scene.fog.density = shot.mist;
