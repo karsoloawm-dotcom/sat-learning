@@ -213,10 +213,8 @@ function attach(root, { ultra, scene }) {
     update(frame,shot) {
       uniforms.cityTime.value = frame.reduced ? 0 : frame.time;
       // Pools, bulbs, beacons, floods. At 2:27 the strings are the pools; by day the lamps are off.
-      const dusk = frame.dusk ?? 0;
-      uniforms.cityKinds.value.fromArray(shot === 'tokyoHigh' ? [1.25, 0, 1, 1]
-        : shot === 'tokyoLow' ? [.45 + .7*dusk, .3 + .2*dusk, 1, .4 + .6*dusk] : [0, 0, .5, 0]);
-      uniforms.cityDay.value = shot === 'tokyoHigh' ? 0 : shot === 'tokyoLow' ? .85 * (1 - dusk) : 1;
+      uniforms.cityKinds.value.fromArray(shot === 'tokyoHigh' ? [1.25, 0, 1, 1] : shot === 'tokyoLow' ? [.45, .3, 1, .4] : [0, 0, .5, 0]);
+      uniforms.cityDay.value = shot === 'tokyoHigh' ? 0 : shot === 'tokyoLow' ? .85 : 1;
       uniforms.cityMist.value = scene.fog?.density ?? 0;
     },
     dispose() {

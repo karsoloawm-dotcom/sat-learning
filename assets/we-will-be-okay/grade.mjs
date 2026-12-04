@@ -13,7 +13,7 @@ const LOOKS = {
 const CUES = [
   [0, 'rain'], [83.42, 'split'], [91.402, 'rain'], [102.65, 'split'],
   [114.239, 'rain'], [121.372, 'sun'], [139.18, 'rain'], [211.387, 'sun'],
-  [226.387, 'rain'], [237.637, 'sun'], [251.6, 'dawn'], [256.387, 'rain'], [263.887, 'dawn'],
+  [226.387, 'rain'], [237.637, 'sun'], [256.387, 'rain'], [263.887, 'dawn'],
 ];
 
 export function createGrade(ctx) {
