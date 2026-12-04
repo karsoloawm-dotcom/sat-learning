@@ -529,6 +529,7 @@ function haloMaterial(uniforms) {
 
 export default {
   attach(root, { renderer, ultra }) {
+    if (!renderer.capabilities.isWebGL2) return null; // the face shader needs textureGrad; without it only the halos would draw
     const signs = placeSigns(streetFaces(root));
     if (!signs.length) return null;
     const atlas = new THREE.CanvasTexture(paintAtlas(ultra ? 2 : 1));
