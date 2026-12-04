@@ -238,12 +238,20 @@ function rulerTrain() {
     bridge.rotation.y = turn;
     group.add(bridge);
   }
+  // Lightweight stand-ins run until the shared Blender stock arrives, and stay if it never does.
+  const standInBody = new THREE.BoxGeometry(2.9, 3.1, CAR_PITCH - .7).translate(0, 2.35, 0);
+  const standInSkin = new THREE.MeshStandardMaterial({ name: 'Commuter stand-in', color: '#b6c0c3', roughness: .4, metalness: .5 });
+  const standIns = Array.from({ length: 5 }, () => new THREE.Mesh(standInBody, standInSkin));
   const cars = [];
-  return {
+  const ruler = {
     group,
     cars,
     setCars(stock) {
       cars.forEach(car => car.removeFromParent());
+      if (cars[0] === standIns[0] && stock !== standIns) {
+        standInBody.dispose();
+        standInSkin.dispose();
+      }
       cars.splice(0, cars.length, ...stock);
       for (const car of cars) {
         car.rotation.y = turn - Math.PI / 2;
@@ -260,6 +268,8 @@ function rulerTrain() {
       });
     },
   };
+  ruler.setCars(standIns);
+  return ruler;
 }
 
 export function createScenes({ renderer, scene, camera }) {

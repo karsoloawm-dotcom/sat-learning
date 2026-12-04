@@ -417,14 +417,16 @@ function puddleReflection(scene, group, surfaces, floor, rain, variants, clock, 
     // without re-entering from water or changing the outer film pass's settings.
     const activeTarget = renderer.getRenderTarget();
     const cubeFace = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
-    const previousClipping = renderer.clippingPlanes, shadowUpdate = renderer.shadowMap.needsUpdate;
-    const autoShadows = renderer.shadowMap.autoUpdate;
+    const previousClipping = renderer.clippingPlanes, autoShadows = renderer.shadowMap.autoUpdate;
     const hidden = [...receivers, rain].filter(mesh => mesh.visible);
     reflecting = true;
     for (const mesh of hidden) mesh.visible = false;
     try {
       renderer.clippingPlanes = [...previousClipping, clip];
-      renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
+      // Consume any pending shadow update here instead of reflecting last frame's foliage pose.
+      // The meshes hidden for this pass cast no shadows, so the outer pass reuses the same map
+      // and a seek to the same frame always reflects the same shadows.
+      renderer.shadowMap.autoUpdate = false;
       renderer.setRenderTarget(target);
       renderer.clear();
       renderer.render(world, camera);
@@ -439,7 +441,6 @@ function puddleReflection(scene, group, surfaces, floor, rain, variants, clock, 
       renderer.setRenderTarget(activeTarget, cubeFace, mip);
       renderer.clippingPlanes = previousClipping;
       renderer.shadowMap.autoUpdate = autoShadows;
-      renderer.shadowMap.needsUpdate = shadowUpdate;
       for (const mesh of hidden) mesh.visible = true;
       reflecting = false;
     }
