@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.min.mjs';
 import { GLTFLoader } from './vendor/GLTFLoader.mjs';
 import { addRooftop, shaft } from './rooftop.mjs';
+import { attachCityLife } from './city-life.mjs';
 import { finishDistrict } from './district-grade.mjs';
 import { createStorm } from './storm.mjs';
 import { createScenes } from './scenes.mjs';
@@ -319,6 +320,7 @@ export function createTokyoRenderer(redraw) {
           if (obj.material.map) obj.material.map.anisotropy = anisotropy;
         });
         if (set !== 'rooftop') model.district = finishDistrict(root, set, beamFoot, scenes.pavingUniforms);
+        if (set === 'tokyo') model.life = attachCityLife(root, { renderer, scene, ultra: high });
         model.train = train;
         if (train && stock) {
           // Keep the motion pivot from either GLB. The original meshes share the location atlas.
@@ -495,15 +497,18 @@ export function createTokyoRenderer(redraw) {
       }
       extra?.before(frame, model);
       scenes.reflectPaving(frame.mode, ultra);
+      model.life?.update(frame, frame.mode, camera);
       renderer.render(scene, camera);
       pen.drawImage(renderer.domElement, 0, 0, W, H);
       weather(pen, frame, shot);
+      model.life?.overlay(pen, frame, frame.mode, camera);
       extra?.after(pen, frame, model);
       return true;
     },
     dispose() {
       disposed = true;
-      for (const { root, commuterCars } of models.values()) {
+      for (const { root, commuterCars, life } of models.values()) {
+        life?.dispose();
         commuterCars?.forEach(car => car.removeFromParent());
         if (root) releaseScene(root);
       }
