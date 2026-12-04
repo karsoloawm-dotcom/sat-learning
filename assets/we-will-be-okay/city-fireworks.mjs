@@ -4,23 +4,27 @@ import * as THREE from './vendor/three.module.min.mjs';
 // Bursts land on film.mjs's beat grid (128 BPM, counted from RETURN). The beats are the strongest onsets
 // in the soundtrack inside each shot: tokyoHigh's accents at 2:20.1, 2:25.8, 2:27.2, 2:30.5, 2:32.3 and 2:34.2,
 // and tokyoLow's single shell, then the run after the drop-out at 4:10.8 up to the peak at 4:15.0.
-// Both shots are graded to dusk for the fireworks (tokyoLow's grade is sat-learning-35's), so all shells are light shells.
+// tokyoHigh is dusk: light shells. tokyoLow is a bright, hazy day, where light shells wash out, so it gets
+// daytime colour-smoke shells (hiruhanabi) instead.
 const BEAT = .46875;
 const RETURN = 211.387;
 const W = 1280;
 const H = 720;
 const RISE = 1.6; // seconds from the launch to the break
-const PEONY = 0, CHRYSANTHEMUM = 1, WILLOW = 2;
+const PEONY = 0, CHRYSANTHEMUM = 1, WILLOW = 2, SMOKE = 3;
 // Per kind: life and trail length in seconds, [Auto, Ultra] stars and trail segments per star.
+// A smoke star burns for SMOKE_BURN seconds; its trail is the smoke it left, which lingers for the whole life.
+const SMOKE_BURN = 1.4;
 const KINDS = [
   { life: 1.9, trail: .22, tiers: [[80, 1], [120, 2]] },
   { life: 2.6, trail: .5, tiers: [[100, 2], [150, 3]] },
   { life: 3.8, trail: 1.1, tiers: [[60, 5], [90, 8]] }, // enough segments for the trail to follow its droop
+  { life: 4.5, trail: 4.5, tiers: [[36, 8], [54, 12]] },
 ];
 // [beat, shot, kind, map x, map y, height, radius m, colour, second colour]. Positions use tokyo.mjs's
 // V(x, y, height) and were solved from screen points with each shot's camera at its break time. tokyoHigh's
-// shells break 220-290 m above the tower top (182 m); tokyoLow's sit in the sky band over the skyline.
-// Stars go white-hot, then colour, then the second colour, then embers.
+// shells break 220-290 m above the tower top (182 m). Light shells go white-hot, then colour, then the second
+// colour, then embers; a smoke shell's stars alternate its two colours.
 const SHELLS = [
   [-152, 'tokyoHigh', PEONY, -181, -116, 420, 80, '#ffb43a', '#ff3a2e'],
   [-140, 'tokyoHigh', CHRYSANTHEMUM, 114, 56, 440, 90, '#c8f6ff', '#22c8e0'],
@@ -29,12 +33,12 @@ const SHELLS = [
   [-126, 'tokyoHigh', PEONY, 2, -195, 400, 70, '#bff7ff', '#20d0c0'],
   [-126, 'tokyoHigh', PEONY, 65, -29, 430, 75, '#ff4f7a', '#ffcf4a'],
   [-122, 'tokyoHigh', WILLOW, -90, -143, 450, 100, '#ffc35a', '#ff7a22'],
-  [78, 'tokyoLow', PEONY, -647, 209, 155, 110, '#ff4f7a', '#ffcf4a'],
-  [86, 'tokyoLow', CHRYSANTHEMUM, -252, 552, 167, 130, '#fff1d6', '#ff9a2a'],
-  [88, 'tokyoLow', PEONY, -773, 276, 196, 130, '#c27bff', '#2fd0ff'],
-  [90, 'tokyoLow', CHRYSANTHEMUM, -396, 436, 162, 120, '#c8f6ff', '#22c8e0'],
-  [91, 'tokyoLow', PEONY, -198, 500, 147, 90, '#ff3a5c', '#ffd24a'],
-  [93, 'tokyoLow', WILLOW, -657, 386, 224, 190, '#ffc35a', '#ff7a22'],
+  [78, 'tokyoLow', SMOKE, -647, 209, 155, 110, '#d6246e', '#7a3fd6'],
+  [86, 'tokyoLow', SMOKE, -252, 552, 167, 130, '#f2701d', '#d8283c'],
+  [88, 'tokyoLow', SMOKE, -773, 276, 196, 130, '#6a3fd6', '#159fb8'],
+  [90, 'tokyoLow', SMOKE, -396, 436, 162, 120, '#d8283c', '#f2701d'],
+  [91, 'tokyoLow', SMOKE, -198, 500, 147, 90, '#159fb8', '#2bb673'],
+  [93, 'tokyoLow', SMOKE, -657, 386, 224, 190, '#e0306e', '#f08a1a'],
 ].map(([beat, shot, kind, x, y, height, radius, color, after]) => ({
   t0: RETURN + beat * BEAT, shot, kind, radius, life: KINDS[kind].life,
   origin: new THREE.Vector3(x, height, -y),
@@ -42,14 +46,16 @@ const SHELLS = [
   color, after,
 }));
 const SHOTS = new Set(SHELLS.map(shell => shell.shot));
-const SMOKE_COLOR = { tokyoHigh: '#4d5768', tokyoLow: '#5d5a66' }; // the puff's own colour in each shot's dusk air
+const SMOKE_COLOR = { tokyoHigh: '#4d5768', tokyoLow: '#e2ddd8' }; // the puff's own colour in each shot's air
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 // How brightly a shell burns at a time: the break flash, then the slow fade of its stars (as in the shader).
+// A smoke shell only flashes; its smoke gives no light.
 function burning(shell, time) {
   const tau = time - shell.t0;
   if (tau < 0 || tau > shell.life) return [0, 0];
   const flash = 2.2 * Math.exp(-tau * 8);
+  if (shell.kind === SMOKE) return [flash * .5, flash * .5];
   return [(1 + flash) * (1 - smooth(.5 * shell.life, shell.life, tau)), flash];
 }
 
@@ -71,7 +77,7 @@ const vertexShader = shared + `
   attribute vec4 aSpark; // shell, head lag in seconds, seed (<0 for the rising shell), head position along the trail
   attribute vec2 aTail;  // tail lag, tail position along the trail
   varying vec3 vColor;
-  varying float vGlow, vSide;
+  varying float vGlow, vSide, vSmoke;
   // Where a star is a time tau after its shell's break, its brightness (w), and its colour.
   vec4 star(int i, float tau, float along, out vec3 color) {
     vec4 o = uOrigin[i];
@@ -83,12 +89,19 @@ const vertexShader = shared + `
       color = vec3(1., .82, .58);
       return vec4(p, step(-${RISE.toFixed(2)}, tau) * step(tau, 0.) * (1. - along) * (.75 + .5 * hash(floor(uTime * 30.))));
     }
+    // A smoke star's trail is smoke left behind: tau is when that puff was left, along * life is its age.
+    float smoke = step(2.5, kind), aged = along * life;
     // Thrown out against air drag (k), then falling, carried a little downwind. The willow's heavy stars brake hard
     // and fall from the start (terminal .5 radius/s); the drift is what bends the tails when seen from above.
-    float k = kind > 1.5 ? 2.2 : kind > .5 ? 1.9 : 2.6;
-    float fall = kind > 1.5 ? .5 : .3 / life;
+    float k = smoke > .5 ? 2.4 : kind > 1.5 ? 2.2 : kind > .5 ? 1.9 : 2.6;
+    float fall = smoke > .5 ? .08 : kind > 1.5 ? .5 : .3 / life;
     float t = max(tau, 0.), e = exp(-k * t);
     vec3 p = o.xyz + aDir * radius * (1. - e) + vec3(.6, -1., .3) * radius * fall * (t - (1. - e) / k);
+    if (smoke > .5) {
+      p += vec3(.6, -.4, .3) * radius * .05 * aged; // the smoke drifts and sinks as it ages
+      color = mix(seed < .5 ? uColor[i] : uAfter[i], vec3(1., .95, .85), (1. - smoothstep(0., .03, along)) * .7);
+      return vec4(p, step(0., tau) * step(tau, ${SMOKE_BURN.toFixed(1)}) * .7 * (1. - smoothstep(.3 * life, life, aged)));
+    }
     float age = t / (life * (.8 + .2 * seed));
     // A bright head leading a thin trail that fades fast; the overlay carries the break's flash.
     float glow = step(0., tau) * (1. - smoothstep(.55, 1., age)) * (1. + .6 * exp(-t * 8.)) * pow(1. - along, 3.)
@@ -113,7 +126,8 @@ const vertexShader = shared + `
     vec4 near = modelViewMatrix * vec4(head.xyz, 1.), far = modelViewMatrix * vec4(tail.xyz, 1.);
     vec4 view = end < .5 ? near : far;
     float glow = mix(head.w, tail.w, end) * haze(-view.z);
-    float width = (kind > 1.5 ? .008 : .011) * (1. - .75 * end); // tapering to the tail
+    // Light streaks taper to the tail; smoke spreads as it ages.
+    float width = kind > 2.5 ? .035 * (1. + 3. * mix(aSpark.w, aTail.y, end)) : (kind > 1.5 ? .008 : .011) * (1. - .75 * end);
     float px = uShape[i].y * width * uFocal / -view.z;
     glow *= min(1., px / uMinPx); // hairline stars dim rather than shimmer
     px = max(px, uMinPx);
@@ -121,21 +135,23 @@ const vertexShader = shared + `
     vec2 line = (a.xy / a.w - b.xy / b.w) * uRes;
     vec2 along = length(line) > 1e-3 ? normalize(line) : vec2(1., 0.);
     vec4 clip = end < .5 ? a : b;
-    clip.xy += (vec2(-along.y, along.x) * position.y + along * (.5 - end)) * px / uRes * clip.w;
+    // Light streaks get round-ish caps; smoke segments butt together, as overlapping caps would band it.
+    clip.xy += (vec2(-along.y, along.x) * position.y + along * (.5 - end) * step(kind, 2.5)) * px / uRes * clip.w;
     gl_Position = head.w + tail.w < .004 ? vec4(2., 2., 2., 1.) : clip;
     vColor = mix(headColor, tailColor, end);
     vGlow = glow;
     vSide = position.y;
+    vSmoke = step(2.5, kind);
   }`;
 // Premultiplied 'over': near-additive light on the dark blue city; in thicker haze (uCover) the stars cover more
-// of the pale air behind them so their colour still reads.
+// of the pale air behind them so their colour still reads. Smoke has a soft edge and no hot core.
 const fragmentShader = `
   uniform float uCover;
   varying vec3 vColor;
-  varying float vGlow, vSide;
+  varying float vGlow, vSide, vSmoke;
   void main() {
     float s = vSide * vSide;
-    float a = vGlow * (.7 * exp(-s * 2.5) + .6 * exp(-s * 12.));
+    float a = vGlow * (vSmoke > .5 ? exp(-s * 1.6) : .7 * exp(-s * 2.5) + .6 * exp(-s * 12.));
     gl_FragColor = vec4(vColor * a, min(1., a) * uCover);
   }`;
 
@@ -149,11 +165,11 @@ const puffVertex = shared + `
   void main() {
     int i = int(aShell);
     vec4 o = uOrigin[i];
-    float radius = uShape[i].y, life = uShape[i].z, tau = uTime - o.w, t = max(tau, 0.);
+    float kind = uShape[i].x, radius = uShape[i].y, life = uShape[i].z, tau = uTime - o.w, t = max(tau, 0.);
     vec4 view = modelViewMatrix * vec4(o.xyz + vec3(.6, -.3, .3) * radius * .06 * t, 1.);
-    view.xy += position.xy * radius * (.3 + .55 * (1. - exp(-t * 1.2)));
-    float lit = 2.4 * exp(-t * 6.) + .5 * exp(-t * 1.2) * (1. - smoothstep(.5 * life, life, t));
-    vAlpha = step(0., tau) * smoothstep(0., .25, t) * (1. - smoothstep(2., 7., t)) * .5 * haze(-view.z);
+    view.xy += position.xy * radius * ((kind > 2.5 ? .45 : .3) + .55 * (1. - exp(-t * 1.2)));
+    float lit = kind > 2.5 ? 0. : 2.4 * exp(-t * 6.) + .5 * exp(-t * 1.2) * (1. - smoothstep(.5 * life, life, t));
+    vAlpha = step(0., tau) * smoothstep(0., .25, t) * (1. - smoothstep(2., 7., t)) * (kind > 2.5 ? .8 : .5) * haze(-view.z);
     vColor = uSmoke + uColor[i] * lit * .6;
     vUv = position.xy;
     vSeed = aShell * 7.31;
