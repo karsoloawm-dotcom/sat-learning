@@ -483,8 +483,8 @@ function reflectSky(material, skyMap, clock, weather, openingVisible, gate, stor
         vec2 q=p.xy+r.xy*distanceToGate;
         // Classic gate: posts lean in 5 degrees, nuki 27% down, kasagi overhanging 45%.
         float post=boxSilhouette(vec2(abs(q.x)+.0873*(q.y-.13),q.y),vec2(.76,1.),vec2(.067,.86));
-        float bar=boxSilhouette(q,vec2(0.,1.40),vec2(.77,.042));
-        float lintel=boxSilhouette(vec2(q.x,q.y-.03*q.x*q.x),vec2(0.,1.86),vec2(1.17,.066));
+        float bar=boxSilhouette(q,vec2(0.,1.40),vec2(.82,.042));
+        float lintel=boxSilhouette(vec2(q.x,q.y-.03*q.x*q.x),vec2(0.,1.82),vec2(1.17,.11));
         return mix(sky,vec3(.27,.066,.029),max(post,max(bar,lintel))*.72);
       }
     ` : '') + shader.fragmentShader.replace('#include <opaque_fragment>', `

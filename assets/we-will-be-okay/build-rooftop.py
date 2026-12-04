@@ -1121,14 +1121,23 @@ def torii_wood(mesh):
     reach=span+.9*span
     mesh.tube([(-reach,0,top+.045),(-span,0,top+.008),(0,0,top),(span,0,top+.008),(reach,0,top+.045)],
               [.074,.064,.061,.064,.074],(255,227,188),14)
+    # Shimaki: a darker band right under the kasagi, its tips swept up a little less.
+    band=reach*.94
+    mesh.tube([(-band,0,top-.108+.032),(-span,0,top-.103),(0,0,top-.102),(span,0,top-.103),(band,0,top-.108+.032)],
+              [.050,.047,.046,.047,.050],(168,118,96),14)
     tie=1.40
-    stub=base-lean*(tie-.13)+.12
+    stub=base-lean*(tie-.13)+.175   # the nuki runs through and out about 17 cm
     mesh.tube([(-stub,0,tie),(stub,0,tie)],[.042,.041],(248,222,187),12)
+    # Nemaki: dark collars where the posts meet the stone shoes.
+    for side in (-1,1):
+        mesh.tile=int(side==1)
+        foot=side*base
+        mesh.tube([(foot,0,.115),(foot+side*lean*-.19,0,.305)],[.084,.081],(92,70,60),14)
 
 
 def classic_torii(scene):
     """Rebuild the gate in place with the classic leaning silhouette."""
-    if scene.get('classic_torii'):
+    if scene.get('classic_torii')==2:
         return False
     gate=scene.objects['Plain cedar torii']
     old=gate.data
@@ -1136,7 +1145,7 @@ def classic_torii(scene):
     torii_wood(wood)
     gate.data=wood.data('Plain cedar torii',gate.active_material)
     bpy.data.meshes.remove(old)
-    scene['classic_torii']=True
+    scene['classic_torii']=2
     return True
 
 
@@ -1507,6 +1516,10 @@ def bake_canopy(directory):
              (o.active_material and o.active_material.name in {'Puddle','Wet paving fringe'})]
     for o in exclude:
         o.hide_render=True
+    exposure=scene.animation_data.drivers.find('view_settings.exposure') if scene.animation_data else None
+    if exposure:
+        exposure.mute=True   # the realtime lightmaps keep their approved exposure
+        scene.view_settings.exposure=0.
     bakes=[]
     for state in (0,1):
         scene['Rain']=float(state)
@@ -1520,6 +1533,8 @@ def bake_canopy(directory):
         inp.close()
     for o in exclude:
         o.hide_render=False
+    if exposure:
+        exposure.mute=False
     scene.camera=previous
     bpy.data.objects.remove(cam,do_unlink=True)
     scene['Rain']=0.
@@ -2029,6 +2044,14 @@ def weathered_floor(scene,directory):
                   packed_jpeg(directory,'Weathered paving roughness',np.repeat(roughness[:,:,None]*255.,3,axis=2),True))
     scene['weathered_paving_atlas']=7
     return height,roughness,True
+
+
+def rain_exposure(scene):
+    """Half a stop more exposure in full rain so the torii red and the plants survive the grade."""
+    if scene.animation_data and scene.animation_data.drivers.find('view_settings.exposure'):
+        return False
+    drive(scene,'view_settings.exposure',0.,.5)
+    return True
 
 
 def closed_storm_cover(scene):
@@ -3052,6 +3075,7 @@ def main():
         tank = weather_tank(bpy.context.scene,directory)
         lit = polish_storm_light(bpy.context.scene)
         lit = closed_storm_cover(bpy.context.scene) or lit
+        lit = rain_exposure(bpy.context.scene) or lit
         if args.slab_test:
             slab_preview(args.slab_test)
             return
