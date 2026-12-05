@@ -63,14 +63,7 @@ function finish(mat, kind) {
              + texture2D(wearMap, finishP.xy*vec2(.24,-.24)).rgb*w.z;
       float chips = smoothstep(.35,.71,h.r + .16*(h.b-.5));
       float damp = (1.-smoothstep(.16,1.04,finishP.y+.26*h.r)) * (.55+.45*h.b);
-      ` + (kind==='glass' ? `
-        vec3 viewDir=normalize(cameraPosition-finishP);
-        vec3 reflectedRay=reflect(-viewDir,normalize(finishN));
-        float skyLight=smoothstep(-.08,.41,reflectedRay.y+.035*(h.b-.5));
-        float dirt=smoothstep(.68,.96,h.r)*.42+.17*smoothstep(.65,.94,h.b);
-        diffuseColor.rgb=mix(diffuseColor.rgb*.64,diffuseColor.rgb*1.24+vec3(.035,.061,.072),skyLight);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.29,.28,.20),dirt);
-      ` : kind==='iron' ? `
+      ` + (kind==='iron' ? `
         float oxide=smoothstep(.12,.68,h.r*.84+.53*h.b);
         vec3 paint=diffuseColor.rgb*vec3(.67,.74,.74);
         vec3 rust=mix(vec3(.083,.032,.014),vec3(.36,.122,.031),h.g*.78+h.r*.22);
@@ -164,6 +157,78 @@ function finishFacade(mat, runoff = 'none') {
   return mat;
 }
 
+const windowSky = new T.WebGLCubeRenderTarget(128, {
+  depthBuffer: false,
+  generateMipmaps: true,
+  minFilter: T.LinearMipmapLinearFilter,
+});
+const windowReflection = {value: .28};
+
+function updateWindowSky({sky: skyMesh, mode}) {
+  // Capture only the sky, once at startup and once per lighting change.
+  const captureScene = new T.Scene();
+  const shell = skyMesh.clone(false);
+  shell.position.set(0, 0, 0);
+  captureScene.add(shell);
+  const capture = new T.CubeCamera(.1, camera.far, windowSky);
+  capture.update(renderer, captureScene);
+  windowReflection.value = mode === 'midnight' ? .45 : .28;
+}
+
+window.addEventListener('courtyard-lighting', event => updateWindowSky(event.detail));
+
+function finishWindow(mat) {
+  const compile = mat.onBeforeCompile.bind(mat);
+  const key = mat.customProgramCacheKey();
+  mat.onBeforeCompile = shader => {
+    compile(shader);
+    shader.uniforms.windowWear = {value: wearMap};
+    shader.uniforms.windowSky = {value: windowSky.texture};
+    shader.uniforms.windowReflection = windowReflection;
+    shader.vertexShader = 'varying vec3 panePoint, paneNormal;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>', `
+      vec4 panePosition = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        panePosition = instanceMatrix * panePosition;
+      #endif
+      panePoint = (modelMatrix * panePosition).xyz;
+      paneNormal = transpose(mat3(viewMatrix)) * transformedNormal;
+      #include <project_vertex>
+    `);
+    shader.fragmentShader = `
+      varying vec3 panePoint, paneNormal;
+      uniform sampler2D windowWear;
+      uniform samplerCube windowSky;
+      uniform float windowReflection;
+    ` + shader.fragmentShader.replace('#include <color_fragment>', `
+      #include <color_fragment>
+      vec3 glassNormal = normalize(paneNormal);
+      float acrossPane = dot(panePoint.xz, vec2(glassNormal.z, -glassNormal.x));
+      vec3 film = texture2D(windowWear, vec2(acrossPane, panePoint.y) * vec2(.81, .38)).rgb;
+      float mineralFilm = smoothstep(.36, .82, .65 * film.r + .35 * film.g);
+      float dust = clamp(.19 + .66 * mineralFilm + .15 * film.b, 0., 1.);
+      diffuseColor.rgb *= mix(vec3(.35, .40, .43), vec3(.63, .57, .46), dust);
+    `).replace('#include <emissivemap_fragment>', `
+      #include <emissivemap_fragment>
+      vec3 viewToPane = normalize(panePoint - cameraPosition);
+      vec3 skyRay = reflect(viewToPane, glassNormal);
+      float facing = max(0., dot(-viewToPane, glassNormal));
+      float fresnel = pow(1. - facing, 3.);
+      float aboveHorizon = smoothstep(-.22, .13, skyRay.y);
+      vec3 reflectedSky = textureCube(windowSky, skyRay, .8 + 2.2 * dust).rgb;
+      // Mineral film softens the reflected shape and obscures its brighter parts.
+      totalEmissiveRadiance += reflectedSky * vec3(.76, .90, 1.) *
+        mix(.29, 1., aboveHorizon) *
+        (windowReflection + .28 * fresnel) * (1. - .62 * dust);
+    `).replace('#include <roughnessmap_fragment>', `
+      #include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor, .76, dust * .65);
+    `);
+  };
+  mat.customProgramCacheKey = () => key + '/sky-glazing';
+  return mat;
+}
+
 
 const materials=new Map();
 function material(meta){
@@ -196,7 +261,7 @@ function material(meta){
   m.customProgramCacheKey=()=>[plant?'foliage':glass?'glass':'ruin',wing].join('/');
   if(stone)finishFacade(m,wall?'wing':'none');
   else if(meta.material.includes('limestone'))finish(m,'plaster');
-  else if(glass)finish(m,'glass');
+  else if(glass)finishWindow(m);
   else if(/^(Steel|Sash)/.test(meta.material))finish(m,'iron');
   materials.set(materialKey,m);
   return m;
@@ -245,7 +310,7 @@ function buildRing(){
   const dark=surface(0x263d3e,.89), frame=surface(0x535b4f,.64,.16);
   const glass=[surface(0x43616b,.27,.12),surface(0x546d75,.32,.12),surface(0x344e53,.38,.10)];
   const rust=surface(0x98724d,.66,.17);
-  for(const m of glass)finish(m,'glass');
+  for(const m of glass)finishWindow(m);
   for(const m of [frame,rust])finish(m,'iron');
   const pools=new Map();
   const proxy=new T.Object3D();
@@ -511,7 +576,7 @@ function growBanks() {
 function restoreServiceBay() {
   const random=gardenRandom(78940);
   const plaster=finishFacade(surface(0xb7bb9e)),iron=finish(surface(0x746951,.79,.14),'iron');
-  const zinc=finish(surface(0x89968b,.68,.21),'iron'), glass=surface(0x688684,.4,.08);
+  const zinc=finish(surface(0x89968b,.68,.21),'iron'), glass=finishWindow(surface(0x688684,.4,.08));
   const dark=surface(0x344441), stone=finish(surface(0x959886),'plaster');
   const groups=new Map(), tracer=new T.Object3D(), up=v(0,1,0);
   const fragment=new T.DodecahedronGeometry(.62,0);
@@ -1119,6 +1184,7 @@ function frame(ms){
   renderer.shadowMap.autoUpdate=false;
 }
 
+if (!window.courtyardLighting) updateWindowSky({sky, mode: 'day'});
 entry.disabled=false;entry.textContent='Enter the courtyard';
 requestAnimationFrame(frame);
 
