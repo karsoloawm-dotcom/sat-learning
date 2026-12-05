@@ -20,14 +20,14 @@ def piece(name):
     if os.environ.get('COURTYARD_LAYOUT_PREVIEW')!='1':raise FileNotFoundError(path)
     return {'meadow':'function buildMeadow(){}\n','collapse':'function buildCollapse(){}\n'}[name]
 
-span('const COURT=','function annulus(',piece('layout'))
+span('const COURT=','function annulus(',piece('layout')+piece('shoreline'))
 edit('const steps=96, p=[],f=[];', 'const steps=384, p=[],f=[];')
 span('function addCourtyardGround(){','function buildRing(){','''function addCourtyardGround(){
   const bank=surface(dryTint),edge=surface(0x898b64);
   for(const m of [bank,edge]){m.side=T.DoubleSide;finish(m,'plaster');}
   const bed=box('Flood bed and outer earth',0,-.90,COURT.cz,357,.46,302,bank);
   bed.castShadow=false;
-  annulus('Soft waterline',COURT.waterX,COURT.waterZ,1,1.017,-.013,.164,edge);
+  buildShoreline();
   annulus('Earth under meadow',COURT.waterX,COURT.waterZ,1.017,2.08,.164,.164,bank);
 }
 
@@ -70,7 +70,9 @@ edit("    if(!passage && (i===9 || i===10 || i===13 || i===14 || i===22)){","   
 edit("const r=15.8;","const r=15.8;")
 edit("return [expandX(x+k*(r*Math.sin(x/r)-x)),expandZ(-y+k*r*(1-Math.cos(x/r)))];","return onNorthWing(expandX(x+k*(r*Math.sin(x/r)-x)),expandZ(-y+k*r*(1-Math.cos(x/r))));")
 edit("if(Math.hypot(x/31.8,(z+7)/32.8)>1)return true;","if(basinRadius(x,z)>1.72)return true;")
-edit("(basinRadius(x,z)-1)/.073","(basinRadius(x,z)-1)/.017")
+edit("basinRadius(x,z)<1","shoreDistance(x,z)<0")
+edit("return T.MathUtils.clamp((basinRadius(x,z)-1)/.073,0,1)*.164;",
+     "return Math.max(0, bankHeight(shoreDistance(x,z)));")
 span('function growBanks() {','function restoreServiceBay() {',piece('meadow')+piece('collapse'))
 edit('growBanks();','buildMeadow();')
 edit('r=33+row*10+random()*4;', 'r=1.50+row*.16+random()*.08;')
