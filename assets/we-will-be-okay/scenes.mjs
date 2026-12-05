@@ -16,6 +16,25 @@ const V = (x, y, height) => new THREE.Vector3(x, height, -y);
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
+function trainTravel(camera, train) {
+  // Measure the entire consist at zero track offset, including the tail of the last car.
+  const parked = train.position.z;
+  train.position.z = 0;
+  const bounds = new THREE.Box3().setFromObject(train, true);
+  train.position.z = parked;
+  camera.updateMatrixWorld();
+  const view = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  const { planes } = new THREE.Frustum().setFromProjectionMatrix(view);
+  const track = new THREE.Vector3().setFromMatrixColumn(train.parent.matrixWorld, 2);
+  const clearances = planes.slice(0, 2).map(plane => {
+    const { x, y, z } = plane.normal;
+    const corner = new THREE.Vector3(x > 0 ? bounds.max.x : bounds.min.x,
+      y > 0 ? bounds.max.y : bounds.min.y, z > 0 ? bounds.max.z : bounds.min.z);
+    return (plane.distanceToPoint(corner) + .65) / plane.normal.dot(track);
+  });
+  return { entry: Math.min(...clearances), exit: Math.max(...clearances) };
+}
+
 function canvas(width, height) {
   const c = document.createElement('canvas');
   c.width = width;
@@ -50,18 +69,18 @@ function drawFence(pen, time, cabinLight) {
     pen.stroke();
   }
   pen.filter = 'none';
-  for (let i = 0; i < 26; i++) {
-    const a = (i * 137) % 23, b = (i * 59) % 12;
-    const x = a * step / 2 + (b % 2) * step / 2 - 20, y = b * step / 2 + 8;
-    const slide = (i % 5 === 0) ? ((time * (8 + i)) % 90) : 0;
-    const r = 3 + (i % 3);
-    pen.fillStyle = 'rgba(170,205,220,.5)';
-    pen.beginPath();
-    pen.ellipse(x, y + slide, r * .8, r, 0, 0, TAU);
-    pen.fill();
-    pen.fillStyle = 'rgba(255,255,255,.75)';
-    pen.fillRect(x - 1, y + slide - r * .5, 1.6, 1.6);
+  // Water catches along the wire, then runs to its next intersection.
+  pen.beginPath();
+  for (let i = 0; i < 20; i++) {
+    const run = (i * 13.6 + time * (1.2 + i % 4)) % (step / 2);
+    const y = (i * 137 % H) + run;
+    const x = (i * 113 % 19 - 4) * step + y;
+    pen.moveTo(x, y);
+    pen.lineTo(x + 2 + i % 5, y + 2 + i % 5);
   }
+  pen.lineWidth = 1.35;
+  pen.strokeStyle = 'rgba(202,227,240,.52)';
+  pen.stroke();
   // A post at the left edge, out of focus.
   pen.fillStyle = 'rgba(14,20,28,.82)';
   pen.filter = 'blur(5px)';
@@ -267,6 +286,8 @@ export function createScenes({ renderer, scene, camera }) {
   const machine = vendingMachine();
   const mirror = new THREE.WebGLRenderTarget(16, 16);
   const mirrorCamera = new THREE.PerspectiveCamera();
+  const mirrorPlane = new THREE.Plane();
+  const reflectedLook = new THREE.Vector3();
   const bias = new THREE.Matrix4().set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1);
   const flood = floodWater(mirror);
   const water = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), flood.material);
@@ -285,24 +306,43 @@ export function createScenes({ renderer, scene, camera }) {
     return hit ? hit.point.y : 0;
   }
 
-  function reflect(height) {
-    const width = Math.max(2, renderer.domElement.width >> 1), tall = Math.max(2, renderer.domElement.height >> 1);
+  const pavingUniforms = {
+    pavingMatrix: flood.uniforms.mirrorMatrix,
+    pavingPlane: { value: new THREE.Vector4(0, 0, 0, 1000) },
+    pavingMirror: { value: null },
+    pavingRough: { value: 0 },
+  };
+
+  function reflect(slope, height, maxWidth) {
+    const width = Math.min(maxWidth, Math.max(2, renderer.domElement.width >> 1));
+    const tall = Math.max(2, Math.round(width * renderer.domElement.height / renderer.domElement.width));
     if (mirror.width !== width || mirror.height !== tall) mirror.setSize(width, tall);
+    mirrorPlane.normal.set(0, 1, slope).normalize();
+    mirrorPlane.constant = -height * mirrorPlane.normal.y;
     mirrorCamera.copy(camera);
-    mirrorCamera.position.y = 2 * height - camera.position.y;
-    const forward = camera.getWorldDirection(new THREE.Vector3());
-    forward.y = -forward.y;
-    mirrorCamera.up.set(0, -1, 0);
-    mirrorCamera.lookAt(mirrorCamera.position.clone().add(forward));
+    mirrorCamera.position.addScaledVector(mirrorPlane.normal, -2 * mirrorPlane.distanceToPoint(camera.position));
+    camera.getWorldDirection(reflectedLook).reflect(mirrorPlane.normal);
+    mirrorCamera.up.setFromMatrixColumn(camera.matrixWorld, 1).reflect(mirrorPlane.normal);
+    mirrorCamera.lookAt(reflectedLook.add(mirrorCamera.position));
     mirrorCamera.updateMatrixWorld();
     flood.uniforms.mirrorMatrix.value.copy(bias).multiply(mirrorCamera.projectionMatrix).multiply(mirrorCamera.matrixWorldInverse);
-    water.visible = false;
-    renderer.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, 1, 0), -(height + .002))];
-    renderer.setRenderTarget(mirror);
-    renderer.render(scene, mirrorCamera);
-    renderer.setRenderTarget(null);
-    renderer.clippingPlanes = [];
-    water.visible = true;
+    pavingUniforms.pavingMirror.value = null;
+    const { x, y, z } = mirrorPlane.normal;
+    pavingUniforms.pavingPlane.value.set(x,y,z,mirrorPlane.constant);
+    mirrorPlane.constant -= .018;
+    const visible = water.visible, target = renderer.getRenderTarget(), clips = renderer.clippingPlanes;
+    const shadows = renderer.shadowMap.needsUpdate;
+    try {
+      water.visible = false;
+      renderer.clippingPlanes = [mirrorPlane];
+      renderer.setRenderTarget(mirror);
+      renderer.render(scene, mirrorCamera);
+    } finally {
+      renderer.setRenderTarget(target);
+      renderer.clippingPlanes = clips;
+      renderer.shadowMap.needsUpdate = shadows;
+      water.visible = visible;
+    }
   }
 
   // ---- Tokyo overhead: the train as a ruler ----
@@ -317,6 +357,7 @@ export function createScenes({ renderer, scene, camera }) {
   TABATA_WINDOW_STATIONS.forEach(() => patches.add(new THREE.Mesh(patchGeometry, patchMaterial)));
   group.add(patches);
   let paving = null; // ground height along the strip beside the tracks, sampled once
+  const trainPaths = new WeakMap();
 
   const shots = {
     tokyoHigh: {
@@ -355,12 +396,16 @@ export function createScenes({ renderer, scene, camera }) {
       after() {},
     },
     carriage: {
-      // Train offset along the track (metres toward +y): enters from the right at 3 s, last carriage clears by 11 s.
-      train: local => -46.3 + 50.6 * clamp((local - 2.6) / 8.6),
+      train(frame, model) {
+        if (!trainPaths.has(model.train)) trainPaths.set(model.train, trainTravel(camera, model.train));
+        const { entry, exit } = trainPaths.get(model.train);
+        // Ease over the full musical phrase. Both endpoints leave room outside the frustum.
+        return THREE.MathUtils.lerp(entry, exit, smooth(0, 1, frame.progress));
+      },
       before() {},
       after(pen, frame, model) {
-        const local = frame.local;
-        const offset = shots.carriage.train(local);
+        if (!model.train) return drawFence(pen, frame.time);
+        const offset = -model.train.position.z;
         // Keep the projection locked to its physical window as the train moves.
         const windowY = TABATA_PASSENGER_Y + offset;
         const seat = V(-9.0, windowY, 2.25);
@@ -379,7 +424,7 @@ export function createScenes({ renderer, scene, camera }) {
         const [last] = project(V(-9.28, -3.9 + offset, 2.2));
         const leftFence = Math.max(-80, Math.min(first, last));
         const rightFence = Math.min(W + 80, Math.max(first, last));
-        drawFence(pen, frame.time, rightFence > leftFence + 20 ? [leftFence, rightFence] : null);
+        drawFence(pen, frame.reduced ? 0 : frame.time, rightFence > leftFence + 20 ? [leftFence, rightFence] : null);
       },
     },
     vending: {
@@ -394,7 +439,7 @@ export function createScenes({ renderer, scene, camera }) {
         flood.uniforms.wake.value = 3.2 + 4.2 * smooth(.3, 3.5, frame.local);
         camera.position.set(SPOT.x + .95, level + .32, SPOT.z + 2.55);
         camera.lookAt(SPOT.x + .12, level + .42, SPOT.z);
-        reflect(level);
+        reflect(0, level, renderer.domElement.width >> 1);
       },
       after() {},
     },
@@ -402,6 +447,14 @@ export function createScenes({ renderer, scene, camera }) {
 
   return {
     shots,
+    pavingUniforms,
+    reflectPaving(mode, ultra) {
+      if (!['tabataRain', 'tabataMorning', 'carriage'].includes(mode)) return;
+      const slope = mode === 'carriage' ? 0 : .117;
+      reflect(slope, slope ? 1.7 : -.2, ultra ? 640 : 384);
+      pavingUniforms.pavingMirror.value = mirror.texture;
+      pavingUniforms.pavingRough.value = Number(mode === 'tabataMorning');
+    },
     use(name) {
       const shot = shots[name];
       group.visible = !!shot;
