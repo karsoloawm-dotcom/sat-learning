@@ -198,20 +198,104 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
   rigid(steel,iron,'Bent reinforcing steel',0,0,0);
   const round=new T.CylinderGeometry(1,1,1,8);
 
-  // The lip, open inner wall and end flanges are modeled. The tube is visibly hollow from either end.
-  const tubeProfile=[
-    [.72,-.50],[1.06,-.50],[1.06,-.45],[.9,-.45],[.9,.44],
-    [1.06,.44],[1.06,.50],[.72,.50],[.72,-.50]
-  ].map(([r,y])=>new T.Vector2(r,y));
-  const tube = new T.LatheGeometry(tubeProfile,24);
-  const pipeA=[-.99,.24,-5.10], pipeB=[.76,.28,-3.72];
-  rod(pipeA,pipeB,.183,tube,iron,'Hollow fallen storm drain');
-  const flange=new T.CylinderGeometry(1,1,1,18,1,true);
-  rod([-.80,.245,-4.94],[-.66,.247,-4.83],.189,flange,sash,'Storm drain clamp');
-  rod([.61,.281,-3.87],[.73,.276,-3.75],.184,flange,sash,'Storm drain coupling');
-  rod([1.59,.128,-4.50],[1.97,.195,-5.37],.057,tube,iron,'Broken service pipe');
-  rod([1.62,.152,-4.50],[2.03,.165,-4.21],.051,tube,iron,'Separated pipe elbow leg');
-  rod([-.98,.1,-3.51],[-1.91,.27,-2.61],.028,round,sash,'Bent glazing bar on the grass');
+  // Rolled steel is thin at the opening. Dent both skins together and tear
+  // the lip back along part of its circumference, leaving a dark hollow bore.
+  const tubeProfile=[[.85,-.50],[1.03,-.50],[1.04,-.477],[.96,-.465],
+    [.96,.47],[1.025,.479],[1.02,.50],[.85,.50],[.85,-.50]];
+  const tube=new T.LatheGeometry(tubeProfile.map(([r,y])=>new T.Vector2(r,y)),32);
+  const tubePos=tube.attributes.position;
+  for(let i=0;i<tubePos.count;i++){
+    const x=tubePos.getX(i), y=tubePos.getY(i), z=tubePos.getZ(i);
+    const a=Math.atan2(z,x);
+    const dent=1-.11*Math.pow(Math.max(0,Math.cos(a-.7)),8)+.021*Math.sin(5*a+.3);
+    const notch=Math.pow(Math.max(0,Math.cos(a+1.42)),17);
+    tubePos.setXYZ(i,x*dent,y*(1-.10*notch)+.008*Math.sin(3*a+.7),z*dent);
+  }
+  tube.computeVertexNormals();
+  const pipeA=[-.79,.059,-4.96], pipeB=[.60,.002,-3.86];
+  rod(pipeA,pipeB,.127,tube,iron,'Half-buried hollow storm drain');
+  const clampA=v(...pipeA).lerp(v(...pipeB),.22);
+  const clampB=clampA.clone().lerp(v(...pipeB),.052);
+  rod(clampA.toArray(),clampB.toArray(),.132,tube,sash,'Oxidized drain clamp');
+  rod([1.55,.048,-4.54],[1.82,.018,-5.21],.042,tube,iron,'Broken service pipe');
+  rod([1.55,.048,-4.54],[1.84,.028,-4.35],.039,tube,iron,'Bent service elbow');
+  rod([-.98,.052,-3.51],[-1.91,.066,-2.61],.023,round,sash,'Fallen glazing bar');
+
+  // Settled mortar fades into the turf at the outer edge of each deposit.
+  const dustCanvas=document.createElement('canvas');
+  dustCanvas.width=dustCanvas.height=64;
+  const ctx=dustCanvas.getContext('2d');
+  const dust=ctx.createRadialGradient(32,32,2,32,32,31);
+  dust.addColorStop(0,'rgba(255,255,255,.79)');
+  dust.addColorStop(.52,'rgba(255,255,255,.46)');
+  dust.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=dust;ctx.fillRect(0,0,64,64);
+  const powder=new T.MeshLambertMaterial({color:0xb7a68b,map:new T.CanvasTexture(dustCanvas),
+    transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+  const deposit=new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
+  for(const [x,z,sx,sz] of [[left+.72,-.34,2.6,1.1],[right-.8,-.39,2,1.3],
+    [-.32,-1.58,2.1,1.6],[-1.23,-2.25,1.2,.76],[.66,-1.95,1.23,.81]]){
+    piece(deposit,powder,x,.016,z,sx,1,sz,0,random()*.75,0);
+  }
+
+  const moss=surface(0x56643c,.99);
+  const mossStone=new T.IcosahedronGeometry(1,0);
+  for(const [x,y,z] of [...ledges,[left+.63,.13,-.12],[right-.44,.12,-.12],
+    [-1.25,.08,-2.31],[.67,.12,-1.90],[.54,.042,-3.93]]){
+    for(let i=0;i<8;i++){
+      const w=.036+.058*random();
+      piece(mossStone,moss,x+(random()-.5)*.20,y-.02+random()*.024,z+(random()-.5)*.13,
+        w*(1+random()),w*.47,w,random()*.4,random()*6,random()*.4);
+    }
+  }
+
+  const plantP=[], plantC=[];
+  function foliageTriangle(a,b,c,root,tip) {
+    plantP.push(...a,...b,...c);
+    for(const color of [root,root,tip]) plantC.push(color.r,color.g,color.b);
+  }
+  const dryColors=[0x825933,0xa47440,0x9a803f,0x6d6240,0xa08b5e].map(c=>new T.Color(c));
+  // Fold the leaf at the midrib so the low sun picks out one side.
+  for(const [cx,cz,r,n] of [[left+1,-.52,.66,24],[right-.79,-.54,.69,29],
+    [-.74,-1.65,.80,24],[-1.29,-2.24,.63,16],[.13,-4.32,.65,17]]){
+    for(let i=0;i<n;i++){
+      const a=random()*Math.PI*2,dist=Math.sqrt(random())*r;
+      const x=cx+Math.sin(a)*dist,z=cz+Math.cos(a)*dist*.67;
+      const turn=random()*Math.PI*2, dx=Math.cos(turn),dz=Math.sin(turn);
+      const len=.046+.064*random(), w=len*(.21+.18*random()), y=.018;
+      const root=[x-dx*len*.5,y,z-dz*len*.5], tip=[x+dx*len*.58,y+.009,z+dz*len*.58];
+      const l=[x-dz*w,y+.009,z+dx*w],rr=[x+dz*w,y+.006,z-dx*w],mid=[x,y+.014,z];
+      const hue=dryColors[i%dryColors.length],light=hue.clone().multiplyScalar(1.18);
+      foliageTriangle(root,l,mid,hue,light);foliageTriangle(l,tip,mid,hue,light);
+      foliageTriangle(root,mid,rr,hue,hue);foliageTriangle(mid,tip,rr,hue,hue);
+    }
+  }
+
+  const rootGreen=new T.Color(0x526039), tips=[0x98a15a,0xb4b26b,0x83954f].map(c=>new T.Color(c));
+  const axis=v(...pipeB).sub(v(...pipeA)).setY(0).normalize(), side=v(-axis.z,0,axis.x);
+  for(let i=0;i<23;i++){
+    const t=.16+.82*random(), flank=random()<.5?-1:1;
+    const foot=v(...pipeA).lerp(v(...pipeB),t).addScaledVector(side,flank*(.11+.05*random()));
+    for(let j=0;j<5;j++){
+      const x=foot.x+(random()-.5)*.09, z=foot.z+(random()-.5)*.09;
+      const w=.004+.008*random(),h=.09+.12*random(),arch=.06+.10*random();
+      const rootL=[x-axis.x*w,.014,z-axis.z*w],rootR=[x+axis.x*w,.014,z+axis.z*w];
+      const midX=x-side.x*flank*arch*.35,midZ=z-side.z*flank*arch*.35;
+      const midL=[midX-axis.x*w*.56,h*.80,midZ-axis.z*w*.56];
+      const midR=[midX+axis.x*w*.56,h*.80,midZ+axis.z*w*.56];
+      const tip=[x-side.x*flank*arch,h,z-side.z*flank*arch];
+      const col=tips[j%tips.length];
+      foliageTriangle(rootL,rootR,midR,rootGreen,col);
+      foliageTriangle(rootL,midR,midL,rootGreen,col);
+      foliageTriangle(midL,midR,tip,col,col);
+    }
+  }
+  const vegetation=new T.BufferGeometry();
+  vegetation.setAttribute('position',new T.Float32BufferAttribute(plantP,3));
+  vegetation.setAttribute('color',new T.Float32BufferAttribute(plantC,3));
+  vegetation.computeVertexNormals();
+  const plantMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+  rigid(vegetation,plantMat,'Leaves caught in the rubble and grass over the pipe',0,0,0).castShadow=false;
 
   // The biggest masonry remains beneath the opening. Pebbles and glass taper toward the path.
   for(let i=0;i<91;i++) {
@@ -256,7 +340,7 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
     const mesh=new T.InstancedMesh(geometry,material,matrices.length);
     matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
     mesh.name='Collapsed arcade masonry and fittings';
-    mesh.castShadow=true;mesh.receiveShadow=true;
+    mesh.castShadow=material!==powder;mesh.receiveShadow=true;
     group.add(mesh);
   }
 }
