@@ -4,14 +4,16 @@ const moonDirection = new T.Vector3(.58,.31,-.75).normalize();
 const midnight = {value:0};
 function landHeight(x,z){
   const outer = Math.hypot(x/COURT.waterX,(z-COURT.cz)/COURT.waterZ);
-  const rise = T.MathUtils.smoothstep(outer,1.59,3.1);
+  const rise = T.MathUtils.smoothstep(outer,1.73,3.1);
   const foothills = 12 + 8*Math.sin(x*.039+z*.019) + 5*Math.cos(z*.049-x*.014);
   const ridge = 36 + 20*Math.sin(x*.017-z*.010) + 15*Math.cos(z*.023+x*.007);
-  return .158 + rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge);
+  // A table-topped distant summit gives the broad skyline a recognizable break.
+  const mesa=1-T.MathUtils.smoothstep(Math.hypot((x+92)/80,(z+222)/52),.42,1.);
+  return .158 + 23*mesa + rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge);
 }
 function plantHorizon(){
   const positions=[], colors=[], indices=[];
-  const soil=new T.Color(0x485b3e),sunGrass=new T.Color(0x9b9961),pine=new T.Color(0x314e43);
+  const soil=new T.Color(0x425b37),sunGrass=new T.Color(0x828a54),pine=new T.Color(0x304c40);
   const tint=new T.Color();
   const segments=256, rows=76;
   for(let j=0;j<=rows;j++)for(let i=0;i<=segments;i++){
@@ -44,7 +46,7 @@ function plantHorizon(){
     faces.push(start,start+1,start+2,start,start+2,start+3);
     for(const shade of [.61,.66,1,1]) foliage.push(color.r*shade,color.g*shade,color.b*shade);
   }
-  for(let stand=0; stand<520;stand++){
+  for(let stand=0; stand<590;stand++){
     const a=random()*2*Math.PI, outer=stand<150?1.64+random()*.67:2.05+random()**1.3*4.3;
     const cx=COURT.waterX*outer*Math.cos(a),cz=COURT.cz+COURT.waterZ*outer*Math.sin(a);
     const mature=5+random()*7, density=3+Math.floor(random()*8);
@@ -97,11 +99,11 @@ function buildSummerSky(atlas){
         vec3 d=normalize(ray);
         float height=d.y, towards=max(dot(d,lightDir),0.);
         vec3 horizon=mix(vec3(.53,.65,.73),vec3(.72,.84,.92),pow(towards,5.));
-        vec3 clear=mix(horizon,vec3(.045,.34,.69),smoothstep(-.04,.66,height));
+        vec3 clear=mix(horizon,vec3(.024,.295,.68),smoothstep(-.04,.66,height));
         clear=mix(clear,vec3(.025,.14,.36),smoothstep(.60,1.,height));
         float angle=atan(d.z,d.x)+skyTime*.00055;
         float panel=angle*3./6.2831853+.30;
-        float crest=.58+.16*sin(angle*2.-.64)+.10*cos(angle*3.);
+        float crest=.92+.20*sin(angle*2.-.64)+.10*cos(angle*3.);
         vec2 uv=vec2(fract(panel),(height+.065+.056*sin(angle*3.))/crest);
         vec3 paint=texture2D(clouds,clamp(uv,.001,.999)).rgb;
         // The red channel isolates the original white pigment from its cyan ground.

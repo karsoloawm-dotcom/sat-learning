@@ -10,26 +10,6 @@ function buildMeadow() {
     const offset = .36*Math.sin(z*.23+x*.18) + .20*Math.sin(z*.89-x*.63);
     return Math.min(...gateAngles.map(gate => Math.abs(Math.atan2(Math.sin(angle-gate), Math.cos(angle-gate)))*46+offset));
   }
-  // The close texture is laid underneath the 3D blades, so changes in detail never expose bare ground.
-  const textureCanvas = document.createElement('canvas');
-  textureCanvas.width = textureCanvas.height = 512;
-  const context = textureCanvas.getContext('2d');
-  context.fillStyle = '#798c45';
-  context.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 19500; i++) {
-    const x = random()*512, y = random()*512;
-    const w = 1.2+random()*6, h = 1+random()*4.5;
-    const light = Math.floor(30+random()*31+9*Math.sin(x*Math.PI*2/512+y*Math.PI*8/512));
-    context.fillStyle = 'rgba('+Math.floor(light*1.20+31)+','+(light+70)+','+Math.floor(light*.76+18)+',.69)';
-    for (let j = x>504?-1:0; j<=0; j++)for(let k=y>504?-1:0;k<=0;k++) {
-      context.fillRect(x+j*512,y+k*512,w,h);
-    }
-  }
-  const texture = new T.CanvasTexture(textureCanvas);
-  texture.colorSpace = T.SRGBColorSpace;
-  texture.wrapS = texture.wrapT = T.RepeatWrapping;
-  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-
   const turfPositions = [], turfUV = [], turfIndex = [];
   const edges = [shore,1.055,1.105,1.18,1.27,1.35,1.42,1.50,turfOuter], sectors = 224;
   for (let j=0; j<edges.length; j++) {
@@ -46,12 +26,13 @@ function buildMeadow() {
   substrate.setAttribute('uv',new T.Float32BufferAttribute(turfUV,2));
   substrate.setIndex(turfIndex);
   substrate.computeVertexNormals();
-  const earth = new T.MeshStandardMaterial({map:texture,roughness:.97});
+  const earth = new T.MeshLambertMaterial();
   earth.onBeforeCompile = shader => {
+    shader.uniforms.grainMap = {value:wearMap};
     shader.uniforms.turfBasin = {value:new T.Vector3(COURT.waterX,COURT.cz,COURT.waterZ)};
     shader.vertexShader = 'varying vec2 turfXZ;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\nturfXZ=position.xz;');
-    shader.fragmentShader = `varying vec2 turfXZ;uniform vec3 turfBasin;
+    shader.fragmentShader = `varying vec2 turfXZ;uniform vec3 turfBasin; uniform sampler2D grainMap;
       float terrainHash(vec2 a){return fract(sin(dot(a,vec2(114.7,217.9)))*46218.33);}
       float terrainNoise(vec2 a){
         vec2 i=floor(a),f=fract(a);f=f*f*(3.-2.*f);
@@ -68,12 +49,18 @@ function buildMeadow() {
       path = min(path,abs(atan(sin(angle-3.05433),cos(angle-3.05433))));
       path = path*46.+.36*sin(turfXZ.y*.23+turfXZ.x*.18)+.20*sin(turfXZ.y*.89-turfXZ.x*.63);
       float fleck = sin(.43*q.x+.67*turfXZ.y)+.61*sin(1.3*q.x-.83*turfXZ.y)+.26*cos(3.1*q.x+1.8*turfXZ.y);
-      float field = .66+.35*terrainNoise(q*.23)+.19*terrainNoise(q*.073)+.09*terrainNoise(q*.88);
-      diffuseColor.rgb *= vec3(.84+fleck*.05,.94+fleck*.08,.87+fleck*.11)*field;
-      float track = 1.-smoothstep(.58,1.25,path+.18*fleck);
-      vec3 dryDust=mix(vec3(.16,.146,.080),vec3(.29,.264,.144),diffuseColor.g*3.);
-            float collapse = (1.-smoothstep(.050,.118,abs(angle-1.0821))) * smoothstep(1.33,1.41,length(u));
-      diffuseColor.rgb=mix(diffuseColor.rgb,dryDust,max(track*.81,collapse*.60));
+      float fieldTone=terrainNoise(q*.105+terrainNoise(q*.21)*1.4);
+      float small=terrainNoise(q*.81);
+      vec2 warped=q+vec2(fieldTone,small)*.43;
+      float grain=texture2D(grainMap,warped*.67).g;
+      float speck=texture2D(grainMap,mat2(.79,.61,-.61,.79)*warped*2.41).b;
+      vec3 grass=mix(vec3(.065,.115,.034),vec3(.22,.26,.071),fieldTone);
+      vec3 moss=mix(vec3(.069,.111,.046),vec3(.161,.205,.079),small);
+      vec3 soil=mix(vec3(.103,.077,.049),vec3(.23,.183,.105),grain);
+      float track=1.-smoothstep(.47,1.36,path+.48*(small-.5));
+      float breach=(1.-smoothstep(.03,.12,abs(angle-1.0821)))*smoothstep(1.33,1.41,length(u));
+      vec3 turf=mix(grass,moss,smoothstep(.23,.69,fieldTone+.22*fleck));
+      diffuseColor.rgb=mix(turf,soil,max(track*.94,breach*.69))*(.76+.24*grain+.28*speck);
       `);
   };
   const ground = new T.Mesh(substrate,earth);
@@ -177,6 +164,40 @@ function buildMeadow() {
       scene.add(lod);
     }
   }
+  // One instanced spray, with a slender stem and four irregular five-petal florets.
+  const bloomPoints=[],bloomColors=[];
+  function triangle(a,b,c,tint){
+    bloomPoints.push(...a,...b,...c);
+    const tone=new T.Color(tint);
+    for(let i=0;i<3;i++)bloomColors.push(tone.r,tone.g,tone.b);
+  }
+  triangle([-.008,0,0],[.008,0,0],[.025,.31,.016],0x64752c);
+  triangle([.013,.17,.007],[.087,.247,.026],[.021,.185,.018],0x759641);
+  for(let f=0;f<4;f++){
+    const a=f*2.4,x=.023+.023*Math.cos(a),z=.017+.023*Math.sin(a),y=.31-.009*f;
+    for(let i=0;i<5;i++){
+      const phi=i*tau/5,dx=Math.cos(phi),dz=Math.sin(phi);
+      triangle([x,y-.007,z],[x+.023*dx-.011*dz,y+.004,z+.023*dz+.011*dx],
+        [x+.023*dx+.011*dz,y+.007,z+.023*dz-.011*dx],0xfff4c6);
+    }
+  }
+  const spray=new T.BufferGeometry();
+  spray.setAttribute('position',new T.Float32BufferAttribute(bloomPoints,3));
+  spray.setAttribute('color',new T.Float32BufferAttribute(bloomColors,3));spray.computeVertexNormals();
+  const patches=[];
+  for(let patch=0;patch<390;patch++){
+    const a=random()*tau,r=1.06+.36*random();
+    const x=COURT.waterX*r*Math.sin(a),z=COURT.cz-COURT.waterZ*r*Math.cos(a);
+    for(let j=0;j<8+patch%13;j++){
+      const px=x+(random()-.5)*3.4,pz=z+(random()-.5)*2.3;
+      if(pathWidth(px,pz,grassAt(px,pz))<1.15)continue;
+      temp.position.set(px,.176,pz);temp.rotation.set(0,random()*tau,0);
+      temp.scale.setScalar(.72+random()*.72);temp.updateMatrix();patches.push(temp.matrix.clone());
+    }
+  }
+  const flowers=new T.InstancedMesh(spray,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),patches.length);
+  patches.forEach((matrix,i)=>flowers.setMatrixAt(i,matrix));
+  flowers.name='Wildflower patches';flowers.receiveShadow=true;scene.add(flowers);
   plantBelt(1.021,1.155,8.9,1);
   plantBelt(1.155,1.28,8.1,1);
   plantBelt(1.28,1.445,7.4,.98);

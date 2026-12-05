@@ -81,10 +81,14 @@ const sky=buildSummerSky(atlas);
 ''')
 edit('new T.PerspectiveCamera(55,1,.055,230)','new T.PerspectiveCamera(55,1,.075,1100)')
 edit('scene.fog=new T.FogExp2(0xaed6db,.009);','scene.fog=new T.FogExp2(0xaed6db,.00385);')
-edit('sun.position.set(-6.5,14,22);sun.target.position.set(-1,0,-12);','sun.position.set(-25,66,151);sun.target.position.set(1,0,-9);')
-edit('left:-37,right:37,top:37,bottom:-35,near:1,far:107','left:-119,right:119,top:110,bottom:-112,near:5,far:340')
-edit('sun.shadow.mapSize.set(3072,3072);','sun.shadow.mapSize.set(4096,4096);')
-edit('sun.shadow.normalBias=.033','sun.shadow.normalBias=.055')
+span('sun.position.set','scene.add(fill,sun,sun.target);','''sun.castShadow=true;
+renderer.shadowMap.autoUpdate=false;
+Object.assign(sun.shadow.camera,{left:-36,right:36,top:36,bottom:-36,near:1,far:184});
+sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00019;sun.shadow.normalBias=.026;
+''')
+edit('  camera.updateMatrixWorld();','  camera.updateMatrixWorld();\n  followLight(eye.x,eye.z);')
+edit('  renderer.shadowMap.autoUpdate=false;','')
+edit('resize();\nfunction frame', 'resize();\n'+piece('lighting')+'function frame')
 span('      float shoal=','      depth+=','''      float shallow=smoothstep(.91,1.,shore);
 ''')
 edit('new T.PlaneGeometry(COURT.waterX*2,COURT.waterZ*2,164,126)','new T.PlaneGeometry(COURT.waterX*2,COURT.waterZ*2,288,224)')
@@ -136,9 +140,12 @@ import re
 template,n=re.subn(r'(<button id="enter"[^>]*>[^<]+</button>)',
     r'\1<button id="meadowEntry" type="button" disabled>Start at the meadow</button>',template)
 assert n==1
-template=template.replace('</style>', '''#meadowEntry{display:block;margin:.65rem auto 0;background:#e9f2ef;color:#204247;border:1px solid #aec6c1}
+template=template.replace('<button id="sound"', '<button id="timeMode" type="button" aria-label="Midnight lighting" aria-pressed="false">Daytime</button>\n<button id="sound"')
+template=template.replace('E to turn knob', 'T to change light ? E to turn knob')
+template=template.replace('</style>', '''#timeMode{position:fixed;left:max(14px,env(safe-area-inset-left));top:max(14px,env(safe-area-inset-top));z-index:2}
+#meadowEntry{display:block;margin:.65rem auto 0;background:#e9f2ef;color:#204247;border:1px solid #aec6c1}
 </style>''')
-template=template.replace('WASD to walk', 'WASD to walk · Shift to move faster')
+template=template.replace('WASD to walk', 'WASD to walk 路 Shift to move faster')
 (stage/'template.html').write_text(template,encoding='utf-8')
 subprocess.run([sys.executable,str(stage/'pack.py'),str(stage),sys.argv[1]],check=True)
 

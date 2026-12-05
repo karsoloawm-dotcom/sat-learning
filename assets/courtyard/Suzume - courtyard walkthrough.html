@@ -22,15 +22,17 @@ button:focus-visible{outline:2px solid #f7d988;outline-offset:3px}
 #touch div{display:grid;grid-template-columns:repeat(3,45px);grid-template-rows:repeat(2,45px);gap:5px}
 #touch button{touch-action:none;padding:0}#touch .forward{grid-column:2}#touch .left{grid-row:2;grid-column:1}#touch .back{grid-row:2;grid-column:2}#touch .right{grid-row:2;grid-column:3}#turn{min-width:105px;padding:12px!important}
 @media(pointer:coarse){body.playing #touch{display:flex}#help{display:none}#hint{bottom:24%}}
+#timeMode{position:fixed;left:max(14px,env(safe-area-inset-left));top:max(14px,env(safe-area-inset-top));z-index:2}
 #meadowEntry{display:block;margin:.65rem auto 0;background:#e9f2ef;color:#204247;border:1px solid #aec6c1}
 </style>
 </head>
 <body>
 <canvas id="view" aria-label="First-person view of the flooded courtyard" tabindex="0"></canvas>
+<button id="timeMode" type="button" aria-label="Midnight lighting" aria-pressed="false">Daytime</button>
 <button id="sound" type="button" aria-pressed="false">Sound on</button>
 <div id="reticle" hidden></div>
 <div id="hint" role="status" hidden></div>
-<p id="help" hidden>WASD to walk · Shift to move faster · Mouse to look · E to turn knob · Esc to pause</p>
+<p id="help" hidden>WASD to walk 路 Shift to move faster · Mouse to look · T to change light ? E to turn knob · Esc to pause</p>
 <div id="touch"><div><button class="forward" data-dir="KeyW" aria-label="Forward">↑</button><button class="left" data-dir="KeyA" aria-label="Left">←</button><button class="back" data-dir="KeyS" aria-label="Back">↓</button><button class="right" data-dir="KeyD" aria-label="Right">→</button></div><button id="turn">Turn knob</button></div>
 <div id="veil"><div>
 <h1>The Flooded Courtyard</h1>
@@ -90,9 +92,10 @@ renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=T.PCFShadowMap;
 const fill=new T.HemisphereLight(0xd4edff,0x6d8f82,1.65);
 const sun=new T.DirectionalLight(0xffe8bf,2.88);
-sun.position.set(-25,66,151);sun.target.position.set(1,0,-9);sun.castShadow=true;
-Object.assign(sun.shadow.camera,{left:-119,right:119,top:110,bottom:-112,near:5,far:340});
-sun.shadow.mapSize.set(4096,4096);sun.shadow.bias=-.00022;sun.shadow.normalBias=.055;
+sun.castShadow=true;
+renderer.shadowMap.autoUpdate=false;
+Object.assign(sun.shadow.camera,{left:-36,right:36,top:36,bottom:-36,near:1,far:184});
+sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00019;sun.shadow.normalBias=.026;
 scene.add(fill,sun,sun.target);
 const time={value:0}, reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const v=(x,y,z)=>new T.Vector3(x,y,z);
@@ -499,26 +502,6 @@ function buildMeadow() {
     const offset = .36*Math.sin(z*.23+x*.18) + .20*Math.sin(z*.89-x*.63);
     return Math.min(...gateAngles.map(gate => Math.abs(Math.atan2(Math.sin(angle-gate), Math.cos(angle-gate)))*46+offset));
   }
-  // The close texture is laid underneath the 3D blades, so changes in detail never expose bare ground.
-  const textureCanvas = document.createElement('canvas');
-  textureCanvas.width = textureCanvas.height = 512;
-  const context = textureCanvas.getContext('2d');
-  context.fillStyle = '#798c45';
-  context.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 19500; i++) {
-    const x = random()*512, y = random()*512;
-    const w = 1.2+random()*6, h = 1+random()*4.5;
-    const light = Math.floor(30+random()*31+9*Math.sin(x*Math.PI*2/512+y*Math.PI*8/512));
-    context.fillStyle = 'rgba('+Math.floor(light*1.20+31)+','+(light+70)+','+Math.floor(light*.76+18)+',.69)';
-    for (let j = x>504?-1:0; j<=0; j++)for(let k=y>504?-1:0;k<=0;k++) {
-      context.fillRect(x+j*512,y+k*512,w,h);
-    }
-  }
-  const texture = new T.CanvasTexture(textureCanvas);
-  texture.colorSpace = T.SRGBColorSpace;
-  texture.wrapS = texture.wrapT = T.RepeatWrapping;
-  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-
   const turfPositions = [], turfUV = [], turfIndex = [];
   const edges = [shore,1.055,1.105,1.18,1.27,1.35,1.42,1.50,turfOuter], sectors = 224;
   for (let j=0; j<edges.length; j++) {
@@ -535,12 +518,13 @@ function buildMeadow() {
   substrate.setAttribute('uv',new T.Float32BufferAttribute(turfUV,2));
   substrate.setIndex(turfIndex);
   substrate.computeVertexNormals();
-  const earth = new T.MeshStandardMaterial({map:texture,roughness:.97});
+  const earth = new T.MeshLambertMaterial();
   earth.onBeforeCompile = shader => {
+    shader.uniforms.grainMap = {value:wearMap};
     shader.uniforms.turfBasin = {value:new T.Vector3(COURT.waterX,COURT.cz,COURT.waterZ)};
     shader.vertexShader = 'varying vec2 turfXZ;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\nturfXZ=position.xz;');
-    shader.fragmentShader = `varying vec2 turfXZ;uniform vec3 turfBasin;
+    shader.fragmentShader = `varying vec2 turfXZ;uniform vec3 turfBasin; uniform sampler2D grainMap;
       float terrainHash(vec2 a){return fract(sin(dot(a,vec2(114.7,217.9)))*46218.33);}
       float terrainNoise(vec2 a){
         vec2 i=floor(a),f=fract(a);f=f*f*(3.-2.*f);
@@ -557,12 +541,18 @@ function buildMeadow() {
       path = min(path,abs(atan(sin(angle-3.05433),cos(angle-3.05433))));
       path = path*46.+.36*sin(turfXZ.y*.23+turfXZ.x*.18)+.20*sin(turfXZ.y*.89-turfXZ.x*.63);
       float fleck = sin(.43*q.x+.67*turfXZ.y)+.61*sin(1.3*q.x-.83*turfXZ.y)+.26*cos(3.1*q.x+1.8*turfXZ.y);
-      float field = .66+.35*terrainNoise(q*.23)+.19*terrainNoise(q*.073)+.09*terrainNoise(q*.88);
-      diffuseColor.rgb *= vec3(.84+fleck*.05,.94+fleck*.08,.87+fleck*.11)*field;
-      float track = 1.-smoothstep(.58,1.25,path+.18*fleck);
-      vec3 dryDust=mix(vec3(.16,.146,.080),vec3(.29,.264,.144),diffuseColor.g*3.);
-            float collapse = (1.-smoothstep(.050,.118,abs(angle-1.0821))) * smoothstep(1.33,1.41,length(u));
-      diffuseColor.rgb=mix(diffuseColor.rgb,dryDust,max(track*.81,collapse*.60));
+      float fieldTone=terrainNoise(q*.105+terrainNoise(q*.21)*1.4);
+      float small=terrainNoise(q*.81);
+      vec2 warped=q+vec2(fieldTone,small)*.43;
+      float grain=texture2D(grainMap,warped*.67).g;
+      float speck=texture2D(grainMap,mat2(.79,.61,-.61,.79)*warped*2.41).b;
+      vec3 grass=mix(vec3(.065,.115,.034),vec3(.22,.26,.071),fieldTone);
+      vec3 moss=mix(vec3(.069,.111,.046),vec3(.161,.205,.079),small);
+      vec3 soil=mix(vec3(.103,.077,.049),vec3(.23,.183,.105),grain);
+      float track=1.-smoothstep(.47,1.36,path+.48*(small-.5));
+      float breach=(1.-smoothstep(.03,.12,abs(angle-1.0821)))*smoothstep(1.33,1.41,length(u));
+      vec3 turf=mix(grass,moss,smoothstep(.23,.69,fieldTone+.22*fleck));
+      diffuseColor.rgb=mix(turf,soil,max(track*.94,breach*.69))*(.76+.24*grain+.28*speck);
       `);
   };
   const ground = new T.Mesh(substrate,earth);
@@ -666,6 +656,40 @@ function buildMeadow() {
       scene.add(lod);
     }
   }
+  // One instanced spray, with a slender stem and four irregular five-petal florets.
+  const bloomPoints=[],bloomColors=[];
+  function triangle(a,b,c,tint){
+    bloomPoints.push(...a,...b,...c);
+    const tone=new T.Color(tint);
+    for(let i=0;i<3;i++)bloomColors.push(tone.r,tone.g,tone.b);
+  }
+  triangle([-.008,0,0],[.008,0,0],[.025,.31,.016],0x64752c);
+  triangle([.013,.17,.007],[.087,.247,.026],[.021,.185,.018],0x759641);
+  for(let f=0;f<4;f++){
+    const a=f*2.4,x=.023+.023*Math.cos(a),z=.017+.023*Math.sin(a),y=.31-.009*f;
+    for(let i=0;i<5;i++){
+      const phi=i*tau/5,dx=Math.cos(phi),dz=Math.sin(phi);
+      triangle([x,y-.007,z],[x+.023*dx-.011*dz,y+.004,z+.023*dz+.011*dx],
+        [x+.023*dx+.011*dz,y+.007,z+.023*dz-.011*dx],0xfff4c6);
+    }
+  }
+  const spray=new T.BufferGeometry();
+  spray.setAttribute('position',new T.Float32BufferAttribute(bloomPoints,3));
+  spray.setAttribute('color',new T.Float32BufferAttribute(bloomColors,3));spray.computeVertexNormals();
+  const patches=[];
+  for(let patch=0;patch<390;patch++){
+    const a=random()*tau,r=1.06+.36*random();
+    const x=COURT.waterX*r*Math.sin(a),z=COURT.cz-COURT.waterZ*r*Math.cos(a);
+    for(let j=0;j<8+patch%13;j++){
+      const px=x+(random()-.5)*3.4,pz=z+(random()-.5)*2.3;
+      if(pathWidth(px,pz,grassAt(px,pz))<1.15)continue;
+      temp.position.set(px,.176,pz);temp.rotation.set(0,random()*tau,0);
+      temp.scale.setScalar(.72+random()*.72);temp.updateMatrix();patches.push(temp.matrix.clone());
+    }
+  }
+  const flowers=new T.InstancedMesh(spray,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),patches.length);
+  patches.forEach((matrix,i)=>flowers.setMatrixAt(i,matrix));
+  flowers.name='Wildflower patches';flowers.receiveShadow=true;scene.add(flowers);
   plantBelt(1.021,1.155,8.9,1);
   plantBelt(1.155,1.28,8.1,1);
   plantBelt(1.28,1.445,7.4,.98);
@@ -948,14 +972,16 @@ const moonDirection = new T.Vector3(.58,.31,-.75).normalize();
 const midnight = {value:0};
 function landHeight(x,z){
   const outer = Math.hypot(x/COURT.waterX,(z-COURT.cz)/COURT.waterZ);
-  const rise = T.MathUtils.smoothstep(outer,1.59,3.1);
+  const rise = T.MathUtils.smoothstep(outer,1.73,3.1);
   const foothills = 12 + 8*Math.sin(x*.039+z*.019) + 5*Math.cos(z*.049-x*.014);
   const ridge = 36 + 20*Math.sin(x*.017-z*.010) + 15*Math.cos(z*.023+x*.007);
-  return .158 + rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge);
+  // A table-topped distant summit gives the broad skyline a recognizable break.
+  const mesa=1-T.MathUtils.smoothstep(Math.hypot((x+92)/80,(z+222)/52),.42,1.);
+  return .158 + 23*mesa + rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge);
 }
 function plantHorizon(){
   const positions=[], colors=[], indices=[];
-  const soil=new T.Color(0x485b3e),sunGrass=new T.Color(0x9b9961),pine=new T.Color(0x314e43);
+  const soil=new T.Color(0x425b37),sunGrass=new T.Color(0x828a54),pine=new T.Color(0x304c40);
   const tint=new T.Color();
   const segments=256, rows=76;
   for(let j=0;j<=rows;j++)for(let i=0;i<=segments;i++){
@@ -988,7 +1014,7 @@ function plantHorizon(){
     faces.push(start,start+1,start+2,start,start+2,start+3);
     for(const shade of [.61,.66,1,1]) foliage.push(color.r*shade,color.g*shade,color.b*shade);
   }
-  for(let stand=0; stand<520;stand++){
+  for(let stand=0; stand<590;stand++){
     const a=random()*2*Math.PI, outer=stand<150?1.64+random()*.67:2.05+random()**1.3*4.3;
     const cx=COURT.waterX*outer*Math.cos(a),cz=COURT.cz+COURT.waterZ*outer*Math.sin(a);
     const mature=5+random()*7, density=3+Math.floor(random()*8);
@@ -1041,11 +1067,11 @@ function buildSummerSky(atlas){
         vec3 d=normalize(ray);
         float height=d.y, towards=max(dot(d,lightDir),0.);
         vec3 horizon=mix(vec3(.53,.65,.73),vec3(.72,.84,.92),pow(towards,5.));
-        vec3 clear=mix(horizon,vec3(.045,.34,.69),smoothstep(-.04,.66,height));
+        vec3 clear=mix(horizon,vec3(.024,.295,.68),smoothstep(-.04,.66,height));
         clear=mix(clear,vec3(.025,.14,.36),smoothstep(.60,1.,height));
         float angle=atan(d.z,d.x)+skyTime*.00055;
         float panel=angle*3./6.2831853+.30;
-        float crest=.58+.16*sin(angle*2.-.64)+.10*cos(angle*3.);
+        float crest=.92+.20*sin(angle*2.-.64)+.10*cos(angle*3.);
         vec2 uv=vec2(fract(panel),(height+.065+.056*sin(angle*3.))/crest);
         vec3 paint=texture2D(clouds,clamp(uv,.001,.999)).rgb;
         // The red channel isolates the original white pigment from its cyan ground.
@@ -1532,6 +1558,110 @@ function resize(){
 }
 addEventListener('resize',resize);
 resize();
+// A stationary player reuses the same depth atlas. Switching the key light invalidates it.
+const lightAim=new T.Vector3(), shadowAnchor=new T.Vector2(Infinity,Infinity);
+function followLight(x,z,force=false){
+  if(!force && Math.hypot(x-shadowAnchor.x,z-shadowAnchor.y)<9)return;
+  shadowAnchor.set(x,z);
+  sun.target.position.set(Math.round(x*2)/2,1,Math.round(z*2)/2);
+  sun.position.copy(sun.target.position).addScaledVector(lightAim,96);
+  sun.updateMatrixWorld();sun.target.updateMatrixWorld();
+  renderer.shadowMap.needsUpdate=true;
+}
+function groundContacts(){
+  const footprints=[],matrix=new T.Matrix4();
+  const group=scene.getObjectByName('Collapsed glazed bay');
+  // Project each oriented rubble bounding box onto the turf, including instanced stones.
+  function project(mesh,world){
+    const geometry=mesh.geometry;
+    if(!geometry.boundingBox)geometry.computeBoundingBox();
+    const bounds=geometry.boundingBox,center=bounds.getCenter(new T.Vector3()).applyMatrix4(world);
+    const size=bounds.getSize(new T.Vector3());
+    if(center.y>1.12 || size.lengthSq()===0)return;
+    const e=world.elements;
+    let xx=0,xz=0,zz=0;
+    for(const [i,length] of [[0,size.x],[4,size.y],[8,size.z]]){
+      const dx=e[i]*length,dz=e[i+2]*length;
+      xx+=dx*dx;xz+=dx*dz;zz+=dz*dz;
+    }
+    const spread=Math.hypot(xx-zz,2*xz);
+    const major=Math.sqrt(Math.max(0,(xx+zz+spread)*.5));
+    const minor=Math.sqrt(Math.max(0,(xx+zz-spread)*.5));
+    if(major>4.2 || minor<.028)return;
+    footprints.push([center.x,.183,center.z,major*1.27+.09,minor*1.36+.09,.5*Math.atan2(2*xz,xx-zz)]);
+  }
+  if(group){
+    group.updateWorldMatrix(true,true);
+    group.traverse(mesh=>{
+      if(!mesh.isMesh || !mesh.castShadow)return;
+      if(!mesh.isInstancedMesh){project(mesh,mesh.matrixWorld);return;}
+      for(let i=0;i<mesh.count;i++){
+        mesh.getMatrixAt(i,matrix);
+        matrix.premultiply(mesh.matrixWorld);project(mesh,matrix);
+      }
+    });
+  }
+  footprints.push([0,.043,-9.05,2.35,.86,0]);
+  const geo=new T.PlaneGeometry(1,1);geo.rotateX(-Math.PI/2);
+  const mat=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    vertexShader:`varying vec2 p;
+      void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec2 p;
+      void main(){float a=1.-smoothstep(.06,1.,dot(p,p));gl_FragColor=vec4(.034,.047,.052,a*.46);
+        #include <colorspace_fragment>
+      }`
+  });
+  const contacts=new T.InstancedMesh(geo,mat,footprints.length),pose=new T.Object3D();
+  footprints.forEach(([x,y,z,w,d,angle],i)=>{
+    pose.position.set(x,y,z);pose.scale.set(w,1,d);pose.rotation.y=-angle;
+    pose.updateMatrix();contacts.setMatrixAt(i,pose.matrix);
+  });
+  contacts.name='Contact shade beneath masonry, pipes and threshold';scene.add(contacts);
+}
+groundContacts();
+const woodland=scene.getObjectByName('Mixed woodland and undergrowth');
+const thresholdLight=new T.PointLight(0xffbb72,0,3.1,2);
+thresholdLight.position.set(-.27,.8,-8.46);scene.add(thresholdLight);
+// The detailed lake module supplies its own uniforms when present.
+if(!waterMat.userData.handlesCourtyardLighting){
+  waterMat.uniforms.lightAim={value:lightAim};
+  waterMat.uniforms.night=midnight;
+  waterMat.fragmentShader='uniform vec3 lightAim;uniform float night;\n'+waterMat.fragmentShader
+    .replace('normalize(vec3(-.18,.38,.91))','lightAim')
+    .replace('gl_FragColor=vec4(result,1.);',`
+      vec3 moonWater=mix(through*vec3(.029,.046,.083),ref,.23+.72*pow(1.-ndv,3.))
+        +vec3(.45,.62,.83)*glint+.064*foam;
+      gl_FragColor=vec4(mix(result,moonWater,night),1.);`);
+}
+function setCourtyardLighting(mode){
+  if(mode!=='day' && mode!=='midnight')return;
+  const night=mode==='midnight';
+  midnight.value=night?1:0;
+  lightAim.copy(night?moonDirection:sunDirection);
+  sun.color.setHex(night?0xa3c1ff:0xffedcc);sun.intensity=night?.72:2.75;
+  sun.shadow.radius=night?2.5:1;
+  fill.color.setHex(night?0x819dcd:0xc5dfff);
+  fill.groundColor.setHex(night?0x3d4762:0x758568);fill.intensity=night?.39:1.23;
+  scene.fog.color.setHex(night?0x34445c:0xbad3df);scene.fog.density=night?.0041:.0037;
+  woodland.material.color.setHex(night?0x586e92:0xffffff);
+  thresholdLight.intensity=night?1.15:0;
+  followLight(eye.x,eye.z,true);
+  reflectionTimer=Infinity;
+  $('timeMode').textContent=night?'Midnight':'Daytime';
+  $('timeMode').setAttribute('aria-pressed',String(night));
+  document.body.dataset.time=mode;
+  const detail={mode,sky,direction:lightAim.clone()};
+  window.courtyardLighting=detail;
+  window.dispatchEvent(new CustomEvent('courtyard-lighting',{detail}));
+}
+window.setCourtyardLighting=setCourtyardLighting;
+function toggleTime(){setCourtyardLighting(midnight.value?'day':'midnight');}
+$('timeMode').addEventListener('click',toggleTime);
+window.addEventListener('keydown',e=>{if(playing && !e.repeat && e.code==='KeyT')toggleTime();});
+setCourtyardLighting(new URLSearchParams(location.search).get('time')==='midnight'?'midnight':'day');
+
+
 function frame(ms){
   requestAnimationFrame(frame);
   const dt=Math.min(.05,(ms-last)/1000)||0;last=ms;
@@ -1544,6 +1674,7 @@ function frame(ms){
   camera.position.copy(eye);
   camera.rotation.set(pitch,yaw,0,'YXZ');
   camera.updateMatrixWorld();
+  followLight(eye.x,eye.z);
   const lockAge=elapsed-lockedAt;
   const twist=lockAge>=0&&lockAge<.49?Math.sin(lockAge*27)*Math.pow(1-lockAge/.49,1.5)*.60:0;
   for(const knob of knobs)knob.rotation.z=twist;
@@ -1562,7 +1693,7 @@ function frame(ms){
   reflectionTimer+=dt;
   if(reflectionTimer>=.033){drawReflection();reflectionTimer=0;}
   renderer.render(scene,camera);
-  renderer.shadowMap.autoUpdate=false;
+
 }
 
 $('meadowEntry').disabled=false;entry.disabled=false;entry.textContent='Enter the courtyard';
