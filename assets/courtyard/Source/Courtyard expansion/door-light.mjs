@@ -43,11 +43,26 @@ function lightThreshold() {
       float lintel=smoothstep(2.212,2.28,localPoint.y);
       float bevel=pow(max(0.,dot(nWorld,thresholdSun)),2.);
       outgoingLight+=vec3(1.,.60,.27)*(.12*bevel+.28*max(jamb,lintel))*mix(1.,.19,thresholdNight);
-      float seam=(1.-smoothstep(.007,.021,abs(localPoint.x+.437)))
-        *smoothstep(.10,.32,localPoint.y)*(1.-smoothstep(1.25,1.88,localPoint.y));
-      float bottom=(1.-smoothstep(.008,.025,abs(localPoint.y-.112)))
+      float latchEdge=abs(localPoint.x+.432);
+      float height=smoothstep(.10,.29,localPoint.y)*(1.-smoothstep(1.55,1.98,localPoint.y));
+      float seam=(1.-smoothstep(.010,.028,latchEdge))*height;
+      float bounce=exp(-latchEdge*17.)*height;
+      float bottom=(1.-smoothstep(.012,.035,abs(localPoint.y-.125)))
         *(1.-smoothstep(.0,.51,abs(localPoint.x+.36)));
-      outgoingLight+=thresholdNight*vec3(1.,.47,.14)*(.008+1.25*seam+.49*bottom);
+      outgoingLight+=thresholdNight*(vec3(.031,.033,.035)
+        +vec3(1.,.47,.14)*(.17*bounce+2.15*seam+.70*bottom));
+      #include <opaque_fragment>
+    `);
+  };
+  const sill=scene.getObjectByName('Threshold slab').material;
+  const finishSill=sill.onBeforeCompile.bind(sill), sillKey=sill.customProgramCacheKey();
+  sill.customProgramCacheKey=()=>sillKey+'/threshold-spill';
+  sill.onBeforeCompile=shader=>{
+    finishSill(shader);
+    shader.uniforms.thresholdNight=lakeNight;
+    shader.fragmentShader='uniform float thresholdNight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec2 delta=(localPoint.xz-vec2(-.39,-8.91))*vec2(4.,5.);
+      outgoingLight+=thresholdNight*vec3(.105,.045,.011)*exp(-dot(delta,delta));
       #include <opaque_fragment>
     `);
   };

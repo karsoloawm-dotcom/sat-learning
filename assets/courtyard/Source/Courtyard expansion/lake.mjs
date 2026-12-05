@@ -143,6 +143,7 @@ const waterMat=new T.ShaderMaterial({
 waterMat.userData.handlesCourtyardLighting=true;
 function setLakeLighting({mode,direction}){
   lakeNight.value=mode==='midnight'?1:0;
+  knobMat.emissive.setHex(lakeNight.value?0x996535:0x000000);
   lakeSunDirection.copy(direction).normalize();
   reflectionTimer=Infinity;
 }
