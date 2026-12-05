@@ -240,8 +240,26 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
     tubePos.setXYZ(i,x*dent,y*(1-.10*notch)+.008*Math.sin(3*a+.7),z*dent);
   }
   tube.computeVertexNormals();
+  // Oxide covers the barrel, but a thin strip of exposed metal can still
+  // reflect the sky along the battered lip and intermittent scratches.
+  const drainMaterial=new T.MeshPhongMaterial({color:0x8e573d,specular:0xb5a391,
+    shininess:48,combine:T.MixOperation,reflectivity:.48});
+  drainMaterial.onBeforeCompile=shader=>{
+    shader.uniforms.rustNoise={value:wearMap};
+    shader.vertexShader='varying vec3 pipeP;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\npipeP=position;');
+    shader.fragmentShader='uniform sampler2D rustNoise;varying vec3 pipeP;\n'+shader.fragmentShader
+      .replace('#include <color_fragment>',`#include <color_fragment>
+        vec2 cylindrical=vec2(atan(pipeP.z,pipeP.x)/6.2831853+.5,pipeP.y);
+        vec3 pit=texture2D(rustNoise,cylindrical*vec2(2.,1.7)).rgb;
+        float rim=smoothstep(.469,.496,abs(pipeP.y));
+        float metal=clamp(rim*(.36+.64*pit.g)+.36*smoothstep(.80,.94,pit.g),0.,1.);
+        diffuseColor.rgb=mix(diffuseColor.rgb*(.49+.89*pit.r),vec3(.25,.24,.20),metal);`)
+      .replace('#include <specularmap_fragment>',`#include <specularmap_fragment>
+        specularStrength*=.05+.95*metal;`);
+  };
   const pipeA=[-.79,.059,-4.96], pipeB=[.60,.002,-3.86];
-  rod(pipeA,pipeB,.127,tube,iron,'Half-buried hollow storm drain');
+  rod(pipeA,pipeB,.127,tube,drainMaterial,'Half-buried hollow storm drain');
   const clampA=v(...pipeA).lerp(v(...pipeB),.22);
   const clampB=clampA.clone().lerp(v(...pipeB),.052);
   rod(clampA.toArray(),clampB.toArray(),.132,tube,sash,'Oxidized drain clamp');
@@ -380,9 +398,9 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
         vec4 world=modelMatrix*vec4(position,1.);
         vec3 n=normalize(mat3(modelMatrix)*facetNormal);
         vec3 halfVec=normalize(keyDirection+normalize(cameraPosition-world.xyz));
-        strength=smoothstep(.969,.999,dot(n,halfVec))*smoothstep(.02,.26,dot(n,keyDirection));
+        strength=smoothstep(.944,.978,dot(n,halfVec))*smoothstep(.02,.26,dot(n,keyDirection));
         vec4 eye=modelViewMatrix*vec4(position,1.);
-        gl_PointSize=clamp(19./max(1.,-eye.z),1.,6.);
+        gl_PointSize=clamp(23./max(1.,-eye.z),1.,7.);
         gl_Position=projectionMatrix*eye;
       }`,
     fragmentShader:`varying float strength;uniform vec3 glintColor;
@@ -423,7 +441,9 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
       dome.position.set(0,0,0);probeScene.add(dome);
       probe.update(renderer,probeScene);
       probeScene.remove(dome);
-      if(!glassMat.envMap){glassMat.envMap=cubeTarget.texture;glassMat.needsUpdate=true;}
+      for(const material of [glassMat,drainMaterial]){
+        if(!material.envMap){material.envMap=cubeTarget.texture;material.needsUpdate=true;}
+      }
     });
   };
   for(const [geometry,byMat] of pools)for(const [material,matrices] of byMat){
