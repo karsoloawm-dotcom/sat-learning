@@ -79,16 +79,16 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
   const masonryPositions=[], masonryColors=[];
   const plasterTint=new T.Color(0xbcb8a4), coreTint=new T.Color(0x887a65);
   const chippedTint=new T.Color(0xa5987c);
-  function masonryFace(a,b,c,tint,outward) {
+  function masonryFace(a,b,c,tint,outward,shade=random) {
     const ab=v(...b).sub(v(...a)), ac=v(...c).sub(v(...a));
     if(ab.cross(ac).dot(outward)<0) [b,c]=[c,b];
     masonryPositions.push(...a,...b,...c);
-    const tone=tint.clone().multiplyScalar(.94+.09*random());
+    const tone=tint.clone().multiplyScalar(.94+.09*shade());
     for(let j=0;j<3;j++) masonryColors.push(tone.r,tone.g,tone.b);
   }
-  function quad(a,b,c,d,tint,outward){
-    masonryFace(a,b,c,tint,outward);
-    masonryFace(a,c,d,tint,outward);
+  function quad(a,b,c,d,tint,outward,shade=random){
+    masonryFace(a,b,c,tint,outward,shade);
+    masonryFace(a,c,d,tint,outward,shade);
   }
   const front=v(0,0,-1), back=v(0,0,1), up=v(0,1,0);
   const ledges=[];
@@ -130,7 +130,7 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
 
   // All slab vertices are in the bay's local frame. A chamfer of changing width
   // interrupts the pale top skin and reveals the darker, thicker fracture below.
-  function fragment(x,z,base,height,outline,slopeX,slopeZ) {
+  function fragment(x,z,base,height,outline,slopeX,slopeZ,chipIndex=-1) {
     const crown=[x,base+height,z];
     const rings=outline.map(([dx,dz])=>{
       const y=crown[1]+slopeX*dx+slopeZ*dz;
@@ -139,13 +139,54 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
         [x+dx,y-.035-random()*.051,z+dz],
         [x+dx*(.78+random()*.19),Math.max(-.04,y-height),z+dz*(.78+random()*.19)]];
     });
-    rings.forEach(([top,edge,foot],i)=>{
+    // Cut back the outer skin on either side of a chipped corner. The extra
+    // facets have their own seed so a local edit keeps the debris field intact.
+    const chipNoise=gardenRandom(6543);
+    const cutFaces=new Set();
+    if(chipIndex>=0){
+      const corner=rings[chipIndex];
+      const split=(neighbor,t)=>corner.map((p,i)=>v(...p).lerp(v(...neighbor[i]),t).toArray());
+      const before=split(rings[(chipIndex+rings.length-1)%rings.length],.39);
+      const after=split(rings[(chipIndex+1)%rings.length],.40);
+      for(const [i,inset] of [.67,.81,.97].entries()){
+        const p=corner[i];
+        p[0]=x+(p[0]-x)*inset;p[2]=z+(p[2]-z)*inset;
+      }
+      corner[0][1]-=.115;corner[1][1]-=.09;
+      rings.splice(chipIndex,1,before,corner,after);
+      cutFaces.add(before);cutFaces.add(corner);
+    }
+    rings.forEach((row,i)=>{
+      const [top,edge,foot]=row;
       const [nextTop,nextEdge,nextFoot]=rings[(i+1)%rings.length];
       const normal=v(edge[0]+nextEdge[0]-2*x,0,edge[2]+nextEdge[2]-2*z);
-      masonryFace(crown,top,nextTop,plasterTint,up);
-      quad(top,edge,nextEdge,nextTop,chippedTint,normal);
-      quad(edge,foot,nextFoot,nextEdge,coreTint,normal);
-      masonryFace([x,base,z],foot,nextFoot,coreTint,v(0,-1,0));
+      const chipped=cutFaces.has(row);
+      const shade=chipped?chipNoise:random;
+      masonryFace(crown,top,nextTop,plasterTint,up,shade);
+      quad(top,edge,nextEdge,nextTop,chipped?coreTint:chippedTint,normal,shade);
+      quad(edge,foot,nextFoot,nextEdge,coreTint,normal,shade);
+      masonryFace([x,base,z],foot,nextFoot,coreTint,v(0,-1,0),shade);
+      if(chipped){
+        // Small stones protrude from the actual cut face, following its tilt.
+        const side=v(...nextEdge).sub(v(...edge)).normalize();
+        const rise=v(...edge).sub(v(...foot)).normalize();
+        const outward=side.clone().cross(rise).normalize();
+        if(outward.dot(normal)<0) outward.negate();
+        for(let j=0;j<14;j++){
+          const t=.10+chipNoise()*.8;
+          const basePoint=v(...foot).lerp(v(...nextFoot),t);
+          const c=basePoint.lerp(v(...edge).lerp(v(...nextEdge),t),.15+.64*chipNoise());
+          const r=.009+.012*chipNoise();
+          const tip=c.clone().addScaledVector(outward,r*.64).toArray();
+          const l=c.clone().addScaledVector(side,-r).toArray();
+          const h=c.clone().addScaledVector(rise,r*.86).toArray();
+          const rightPoint=c.clone().addScaledVector(side,r*1.35).toArray();
+          const low=c.clone().addScaledVector(rise,-r*.82).toArray();
+          const grain=j%3===0?plasterTint:chippedTint;
+          for(const [a,b] of [[l,h],[h,rightPoint],[rightPoint,low],[low,l]])
+            masonryFace(a,b,tip,grain,outward,chipNoise);
+        }
+      }
     });
   }
   const concrete=finish(new T.MeshStandardMaterial({vertexColors:true,roughness:.94}),'plaster');
@@ -212,7 +253,9 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
   // Keep individual bounds for the fallen pieces so the shared lighting
   // system can place contact shadows beneath each slab.
   finishMasonry('Torn bearing walls and window sills');
-  fragment(-.31,-1.32,.06,.28,[[-.96,-.10],[-.55,-.49],[.19,-.41],[.83,.01],[.48,.37],[-.47,.36]],.12,-.32);
+  fragment(-.31,-1.32,.06,.28,[[-.96,-.10],[-.55,-.49],[.19,-.41],[.83,.01],[.48,.37],[-.47,.36]],.12,-.32,2);
+  // A single wedge bears the high edge; its wider foot is embedded in the turf.
+  piece(angularStone,fracture,.17,.096,-1.55,.53,.22,.40,.12,-.34,.15);
   finishMasonry('Fallen slab');
   fragment(.65,-.94,0,.38,[[-.56,-.24],[.12,-.39],[.83,-.12],[.63,.33],[-.27,.39]],-.21,.12);
   finishMasonry('Fallen slab');
