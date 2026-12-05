@@ -1,4 +1,5 @@
 function lightThreshold() {
+  scene.userData.hasThresholdSeam=true;
   // Only the door's original painted timber uses this finish. The beveled
   // panels and the chips in the baked paint keep their relief on both faces.
   const timber=scene.getObjectByName('Framing jambs').material;
@@ -15,10 +16,12 @@ function lightThreshold() {
       float jamb=smoothstep(.47,.55,side*localPoint.x);
       float lintel=smoothstep(2.212,2.28,localPoint.y);
       float bevel=pow(max(0.,dot(nWorld,thresholdSun)),2.);
-      outgoingLight+=vec3(1.,.60,.27)*(.12*bevel+.28*max(jamb,lintel));
-      float seam=(1.-smoothstep(.004,.024,abs(abs(localPoint.x)-.435)))
-        *smoothstep(.12,.43,localPoint.y)*(1.-smoothstep(2.06,2.12,localPoint.y));
-      outgoingLight+=thresholdNight*vec3(1.,.48,.16)*(.043+.29*seam);
+      outgoingLight+=vec3(1.,.60,.27)*(.12*bevel+.28*max(jamb,lintel))*mix(1.,.19,thresholdNight);
+      float seam=(1.-smoothstep(.007,.021,abs(localPoint.x+.437)))
+        *smoothstep(.10,.32,localPoint.y)*(1.-smoothstep(1.25,1.88,localPoint.y));
+      float bottom=(1.-smoothstep(.008,.025,abs(localPoint.y-.112)))
+        *(1.-smoothstep(.0,.51,abs(localPoint.x+.36)));
+      outgoingLight+=thresholdNight*vec3(1.,.47,.14)*(.008+1.25*seam+.49*bottom);
       #include <opaque_fragment>
     `);
   };

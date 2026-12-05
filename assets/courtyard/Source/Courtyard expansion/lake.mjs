@@ -103,11 +103,19 @@ const waterMat=new T.ShaderMaterial({
       float fresnel=.13+.83*pow(1.-ndv,2.7);
       vec3 halfVec=normalize(view+sunDirection);
       float spec=max(dot(n,halfVec),0.);
-      float feather=pow(spec,86.);
-      float sparks=pow(spec,600.+small*350.);
-      vec3 glitter=mix(vec3(1.,.90,.63),vec3(.17,.27,.46),night)*sunlight*(.22*feather+2.6*sparks);
-      float spill=exp(-dot(p-vec2(0.,basin.y),p-vec2(0.,basin.y))*.83);
-      vec3 result=mix(through,ref,fresnel)+glitter+night*spill*vec3(.065,.030,.009)
+      float feather=pow(spec,mix(86.,360.,night));
+      float sparks=pow(spec,mix(600.+small*350.,2400.,night));
+      vec3 glitter=mix(vec3(1.,.90,.63),vec3(.046,.080,.13),night)*sunlight*(.22*feather+2.6*sparks);
+      // Break the moon's broad near-field streak into a slender line of glints.
+      // Compress the disc in the reflection only within its angular footprint.
+      float bearing=dot(-view.xz,sunDirection.xz)/max(.001,length(view.xz)*length(sunDirection.xz));
+      glitter*=mix(1.,smoothstep(.982,.999,bearing)*mix(.90,.40,small),night);
+      vec3 mirrorRay=reflect(-view,vec3(0.,1.,0.));
+      float disc=night*smoothstep(.987,.998,dot(mirrorRay,sunDirection));
+      ref=mix(ref,ref/(1.+2.8*max(ref.r,max(ref.g,ref.b))),disc);
+      vec2 sill=p-vec2(-.38,basin.y+.31);
+      float spill=exp(-dot(sill*vec2(4.,6.),sill*vec2(4.,6.)));
+      vec3 result=mix(through,ref,fresnel)+glitter+night*spill*vec3(.043,.019,.006)
         +mix(vec3(.39,.56,.55),vec3(.07,.13,.22),night)*foam*.44;
       gl_FragColor=vec4(result,1.);
       #include <tonemapping_fragment>
