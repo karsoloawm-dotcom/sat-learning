@@ -1,0 +1,137 @@
+const waveField = `
+  uniform float driftTime;
+  vec3 wave(vec2 p,vec2 k,float omega,float amplitude) {
+    float phase=dot(k,p)+omega*driftTime;
+    return amplitude*vec3(sin(phase),k*cos(phase));
+  }
+  vec3 windWaves(vec2 p) {
+    return wave(p,vec2(1.29,2.13),1.42,.022)
+         + wave(p,vec2(-1.85,3.94),-1.69,.010)
+         + wave(p,vec2(3.76,5.28),2.07,.006);
+  }
+`;
+const lakeSunDirection=sun.position.clone().sub(sun.target.position).normalize();
+const waterMat=new T.ShaderMaterial({
+  uniforms:{sunDirection:{value:lakeSunDirection},clock:{value:0},driftTime:time,shadowDepth:{value:null},shadowTransform:{value:sun.shadow.matrix},bedMap:{value:floorMap},reflection:{value:reflectMap.texture},
+    reflectionMatrix:{value:reflectMatrix},events:{value:events},basin:{value:new T.Vector3(COURT.waterX,COURT.cz,COURT.waterZ)}},
+  vertexShader: waveField+`
+    uniform mat4 reflectionMatrix;
+    attribute float bankDistance;
+    varying float inland;
+    varying vec3 point; varying vec4 projected;
+    void main(){
+      vec4 world=modelMatrix*vec4(position,1.);
+      inland=bankDistance;
+      projected=reflectionMatrix*world;
+      world.y+=windWaves(world.xz).x;
+      point=world.xyz;
+      gl_Position=projectionMatrix*viewMatrix*world;
+    }`,
+  fragmentShader:waveField+`
+    #include <packing>
+    uniform mat4 shadowTransform;uniform sampler2D shadowDepth;
+    float sunAt(vec3 pos){
+      vec4 q=shadowTransform*vec4(pos,1.0);
+      vec3 uv=q.xyz/q.w;
+      if(any(lessThan(uv,vec3(0.)))||any(greaterThan(uv,vec3(1.))))return 1.;
+      float sum=0.;
+      for(int i=0;i<4;i++){
+        vec2 shift=vec2(float(i%2)-.5,float(i/2)-.5)*.00071;
+        sum+=step(uv.z-.00041,unpackRGBAToDepth(texture2D(shadowDepth,uv.xy+shift)));
+      }
+      return sum*.25;
+    }
+    varying float inland; uniform vec3 sunDirection;
+    uniform float clock;uniform sampler2D bedMap,reflection;uniform vec3 events[14],basin;
+    varying vec3 point;varying vec4 projected;
+    void main(){
+      vec2 p=point.xz;
+      if(inland>.34) discard;
+      vec2 slope=windWaves(p).yz;
+      float small=1.-smoothstep(11.,43.,distance(cameraPosition,point));
+      slope+=small*(wave(p,vec2(3.3,12.1),2.07,.0028).yz+wave(p,vec2(-9.21,5.13),-2.84,.0023).yz);
+      float foam=0.;
+      for(int i=0;i<14;i++) {
+        float t=clock-events[i].z;
+        if(t<=0. || t>=2.05)continue;
+        vec2 offset=p-events[i].xy;
+        float d=length(offset), q=d-t*1.16;
+        float packet=exp(-abs(q)*8.)*pow(max(0.,1.-t/2.05),1.5);
+        slope+=offset/max(.035,d)*cos(q*38.)*.24*packet;
+        foam+=packet*(.5+.5*cos(q*36.));
+      }
+      vec3 n=normalize(vec3(-slope.x,1.,-slope.y)),view=normalize(cameraPosition-point);
+      float ndv=clamp(dot(n,view),0.,1.);
+      float shallow=1.-smoothstep(.03,6.,-inland);
+      float depth=mix(1.38,.075,shallow);
+      // The old south gate footway continues under the silt to the threshold.
+      float along=p.y-basin.y;
+      float trackX=.082*along+.46*sin(along*.32)+.25*sin(along*.61);
+      float erosion=.12*sin(p.y*3.2+p.x)+.14*sin(p.x*4.1-p.y*.83);
+      float path=(1.-smoothstep(.54,1.30,abs(p.x-trackX)+erosion))
+        *smoothstep(-1.,.6,along);
+      depth=mix(depth,min(depth,.32),path*.84);
+      depth+=.045*sin(p.x*.51+p.y*.23)*sin(p.y*.36);
+      vec3 bent=refract(-view,n,.750);
+      float travel=depth/max(.33,-bent.y);
+      vec2 bottom=p+bent.xz*travel;
+      vec3 bed=texture2D(bedMap,bottom*.215).rgb;
+      vec2 sedimentUv=vec2(.037*bottom.x+.019*bottom.y,.017*bottom.x-.028*bottom.y);
+      vec3 sediment=texture2D(bedMap,sedimentUv).rgb;
+      bed=mix(bed,sediment*.53+vec3(.066,.073,.041),smoothstep(.41,1.25,depth));
+      bed=mix(bed,vec3(.40,.32,.20)*(.60+sediment.g),path*.56);
+      float weed=texture2D(bedMap,bottom*.069+vec2(.19,.58)).g;
+      bed*=mix(vec3(.91,.94,.71),vec3(1.12,1.12,.98),smoothstep(.08,.34,weed));
+      float sunlight=sunAt(vec3(bottom.x,.054,bottom.y));
+      float t=driftTime*.39;
+      vec2 l=bottom*3.;
+      float threads=sin(l.x*1.6+sin(l.y+t)+t)+.80*sin(l.y*1.47+sin(l.x*.84-t)-t);
+      float light=exp(-7.5*abs(threads))*(.3+.7*small);
+      bed=mix(bed,bed*vec3(1.14,1.03,.76),shallow);
+      vec3 trans=exp(-travel*vec3(2.26,1.21,1.06));
+      vec3 through=bed*(1.07+sunlight*(.61+.61*light))*trans+vec3(.028,.137,.133)*(.84+.16*sunlight)*(1.-trans);
+      // Keep distant masonry legible as thin, broken reflections. Dampen high
+      // spatial frequencies toward the horizon where many wavelets share a pixel.
+      vec2 offset=slope*mix(vec2(.012,.029),vec2(.026,.060),small);
+      vec2 uv=projected.xy/projected.w*.5+.5+offset;
+      vec3 ref=texture2D(reflection,clamp(uv,vec2(.001),vec2(.999))).rgb;
+      float fresnel=.13+.83*pow(1.-ndv,2.7);
+      vec3 halfVec=normalize(view+sunDirection);
+      float spec=max(dot(n,halfVec),0.);
+      float feather=pow(spec,86.);
+      float sparks=pow(spec,600.+small*350.);
+      vec3 glitter=vec3(1.,.66,.27)*sunlight*(.22*feather+2.6*sparks);
+      vec3 result=mix(through,ref,fresnel)+glitter+vec3(.39,.56,.55)*foam*.44;
+      gl_FragColor=vec4(result,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`
+});
+
+
+// Interpolate the same sampled shoreline distance used by the walker and reeds.
+const waterGrid=new T.PlaneGeometry(COURT.waterX*2,COURT.waterZ*2,176,136);
+const points=waterGrid.getAttribute('position'), distances=new Float32Array(points.count);
+for(let i=0;i<points.count;i++){
+  distances[i]=shoreDistance(COURT.cx+points.getX(i),COURT.cz-points.getY(i));
+}
+waterGrid.setAttribute('bankDistance',new T.BufferAttribute(distances,1));
+const water=new T.Mesh(waterGrid,waterMat);
+water.name='Floodwater';water.rotation.x=-Math.PI/2;water.position.set(COURT.cx,0,COURT.cz);
+scene.add(water);
+const cutAtWater=new T.Plane(v(0,1,0),-.012);
+const dir=new T.Vector3(),look=new T.Vector3();
+let reflectionTimer=Infinity;
+function drawReflection(){
+  camera.getWorldDirection(dir);
+  reflected.position.copy(camera.position);reflected.position.y*=-1;
+  look.copy(dir);look.y*=-1;look.add(reflected.position);
+  reflected.lookAt(look);reflected.updateMatrixWorld();
+  reflectMatrix.multiplyMatrices(reflected.projectionMatrix,reflected.matrixWorldInverse);
+  water.visible=false;splashes.visible=false;
+  renderer.clippingPlanes=[cutAtWater];
+  renderer.setRenderTarget(reflectMap);renderer.clear();renderer.render(scene,reflected);
+  renderer.setRenderTarget(null);renderer.clippingPlanes=[];
+  water.visible=true;splashes.visible=true;
+  if(sun.shadow.map)waterMat.uniforms.shadowDepth.value=sun.shadow.map.texture;
+}

@@ -89,9 +89,6 @@ edit('sun.position.set(-6.5,14,22);sun.target.position.set(-1,0,-12);','sun.posi
 edit('left:-37,right:37,top:37,bottom:-35,near:1,far:107','left:-119,right:119,top:110,bottom:-112,near:5,far:340')
 edit('sun.shadow.mapSize.set(3072,3072);','sun.shadow.mapSize.set(4096,4096);')
 edit('sun.shadow.normalBias=.033','sun.shadow.normalBias=.055')
-span('      float shoal=','      depth+=','''      float shallow=smoothstep(.91,1.,shore);
-''')
-edit('new T.PlaneGeometry(COURT.waterX*2,COURT.waterZ*2,164,126)','new T.PlaneGeometry(COURT.waterX*2,COURT.waterZ*2,288,224)')
 edit("'ArrowLeft','ArrowRight']);","'ArrowLeft','ArrowRight','ShiftLeft','ShiftRight']);")
 edit('const speed=wet?1.92:2.55,scale=dt*speed/Math.hypot(f,r);','''const brisk=keys.has('ShiftLeft')||keys.has('ShiftRight');
   const speed=wet?(brisk?4.1:1.92):(brisk?5.8:2.55),scale=dt*speed/Math.hypot(f,r);''')
@@ -124,13 +121,7 @@ edit('    if(i%6===2){',"""    if(!passage && (i%33===12 || i%33===13 || i%33===
       bar(rust,-half+.55,hall+crown*.64,-.26,w*.48,.074,.115,.66);
     }
     if(i%6===2){""")
-edit("float depth=mix(.11,.69,1.-smoothstep(.66,1.,shore));",
-     "float depth=mix(.11,1.54,1.-smoothstep(.43,1.,shore));")
-edit("vec3 bed=texture2D(bedMap,bottom*.215).rgb;", """vec3 bed=texture2D(bedMap,bottom*.215).rgb;
-      vec2 sedimentUv=vec2(.037*bottom.x+.019*bottom.y,.017*bottom.x-.028*bottom.y);
-      vec3 sediment=texture2D(bedMap,sedimentUv).rgb;
-      bed=mix(bed,sediment*.53+vec3(.066,.073,.041),smoothstep(.41,1.25,depth));""")
-edit("vec3(2.26,.83,.65)", "vec3(2.26,1.21,1.06)")
+span('const waveField =','const MAX_DROPS=',piece('lake'))
 if 'function updateMeadow(' in script:
     edit('  camera.updateMatrixWorld();','  camera.updateMatrixWorld();\n  updateMeadow(camera);')
 (stage/'walk.mjs').write_text(script,encoding='utf-8')
