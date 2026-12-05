@@ -1,5 +1,31 @@
+function settleThresholdMasonry() {
+  const pieces=[
+    ['Broken threshold masonry',.078],
+    ['Broken threshold masonry.001',.066],
+    ['Broken threshold masonry.002',.057]
+  ];
+  for(const [name,depth] of pieces){
+    const brick=scene.getObjectByName(name);
+    brick.geometry.translate(0,-depth,0);
+    const clay=brick.material;
+    const previous=clay.onBeforeCompile.bind(clay), oldKey=clay.customProgramCacheKey();
+    clay.customProgramCacheKey=()=>oldKey+'/wet-clay';
+    clay.onBeforeCompile=shader=>{
+      previous(shader);
+      shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        float tide=.025+.008*sin(41.*localPoint.x+25.*localPoint.z);
+        float dry=smoothstep(tide-.016,tide+.016,localPoint.y);
+        diffuseColor.rgb*=mix(vec3(.28,.34,.38),vec3(.76,.82,.84),dry);
+        roughnessFactor=mix(.40,roughnessFactor,dry);
+      `);
+    };
+  }
+}
+
 function lightThreshold() {
   scene.userData.hasThresholdSeam=true;
+  settleThresholdMasonry();
   // Only the door's original painted timber uses this finish. The beveled
   // panels and the chips in the baked paint keep their relief on both faces.
   const timber=scene.getObjectByName('Framing jambs').material;

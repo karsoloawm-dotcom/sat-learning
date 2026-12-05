@@ -45,12 +45,26 @@ const waterMat=new T.ShaderMaterial({
     varying float inland; uniform vec3 sunDirection; uniform float night;
     uniform float clock;uniform sampler2D bedMap,reflection;uniform vec3 events[14],basin;
     varying vec3 point;varying vec4 projected;
+    vec2 brickWave(vec2 delta,vec2 footprint,float phase){
+      vec2 q=delta/footprint;
+      float radius=length(q), d=(radius-1.)*min(footprint.x,footprint.y);
+      float rim=smoothstep(-.015,.03,d)*(1.-smoothstep(.04,.24,d));
+      return q/max(radius,.01)*(.057*rim*cos(d*59.-driftTime*1.9+phase));
+    }
     void main(){
       vec2 p=point.xz;
       if(inland>.34) discard;
       vec2 slope=windWaves(p).yz;
       float small=1.-smoothstep(11.,43.,distance(cameraPosition,point));
       slope+=small*(wave(p,vec2(3.3,12.1),2.07,.0028).yz+wave(p,vec2(-9.21,5.13),-2.84,.0023).yz);
+      vec2 sillXZ=p-vec2(0.,basin.y);
+      if(abs(sillXZ.x)<1.6 && abs(sillXZ.y)<1.0){
+        // Four exposed brick clusters around the baked plinth.
+        slope+=brickWave(sillXZ-vec2(-1.09,.30),vec2(.085,.13),.3)
+          +brickWave(sillXZ-vec2(.81,.24),vec2(.16,.11),1.7)
+          +brickWave(sillXZ-vec2(-.92,-.52),vec2(.10,.13),2.6)
+          +brickWave(sillXZ-vec2(.50,-.52),vec2(.13,.13),4.1);
+      }
       float foam=0.;
       for(int i=0;i<14;i++) {
         float t=clock-events[i].z;
