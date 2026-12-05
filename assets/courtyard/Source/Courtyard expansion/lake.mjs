@@ -17,12 +17,13 @@ const waterMat=new T.ShaderMaterial({
     reflectionMatrix:{value:reflectMatrix},events:{value:events},basin:{value:new T.Vector3(COURT.waterX,COURT.cz,COURT.waterZ)}},
   vertexShader: waveField+`
     uniform mat4 reflectionMatrix;
-    attribute float bankDistance;
-    varying float inland;
+    attribute vec2 bankProfile;
+    varying float inland,bankMud;
     varying vec3 point; varying vec4 projected;
     void main(){
       vec4 world=modelMatrix*vec4(position,1.);
-      inland=bankDistance;
+      inland=bankProfile.x;
+      bankMud=bankProfile.y;
       projected=reflectionMatrix*world;
       world.y+=windWaves(world.xz).x;
       point=world.xyz;
@@ -42,7 +43,7 @@ const waterMat=new T.ShaderMaterial({
       }
       return sum*.25;
     }
-    varying float inland; uniform vec3 sunDirection; uniform float night;
+    varying float inland,bankMud; uniform vec3 sunDirection; uniform float night;
     uniform float clock;uniform sampler2D bedMap,reflection;uniform vec3 events[14],basin;
     varying vec3 point;varying vec4 projected;
     vec2 brickWave(vec2 delta,vec2 footprint,float phase){
@@ -100,6 +101,8 @@ const waterMat=new T.ShaderMaterial({
       bed=mix(bed,vec3(.34,.29,.21)*(.60+sediment.g),path*.43);
       float weed=texture2D(bedMap,bottom*.069+vec2(.19,.58)).g;
       bed*=mix(vec3(.91,.94,.71),vec3(1.12,1.12,.98),smoothstep(.08,.34,weed));
+      float softMud=bankMud*(1.-smoothstep(.4,4.9,-inland));
+      bed=mix(bed,vec3(.057,.054,.038)*(.78+.72*weed),softMud*.95);
       float sunlight=sunAt(vec3(bottom.x,.054,bottom.y));
       float t=driftTime*.39;
       vec2 l=bottom*3.;
@@ -146,11 +149,13 @@ function setLakeLighting({mode,direction}){
 
 // Interpolate the same sampled shoreline distance used by the walker and reeds.
 const waterGrid=new T.PlaneGeometry(COURT.waterX*2,COURT.waterZ*2,176,136);
-const points=waterGrid.getAttribute('position'), distances=new Float32Array(points.count);
+const points=waterGrid.getAttribute('position'), profiles=new Float32Array(points.count*2);
 for(let i=0;i<points.count;i++){
-  distances[i]=shoreDistance(COURT.cx+points.getX(i),COURT.cz-points.getY(i));
+  const dx=points.getX(i), dz=-points.getY(i);
+  profiles[2*i]=shoreDistance(COURT.cx+dx,COURT.cz+dz);
+  profiles[2*i+1]=mudShelf(Math.atan2(dx/COURT.waterX,-dz/COURT.waterZ));
 }
-waterGrid.setAttribute('bankDistance',new T.BufferAttribute(distances,1));
+waterGrid.setAttribute('bankProfile',new T.BufferAttribute(profiles,2));
 const water=new T.Mesh(waterGrid,waterMat);
 water.name='Floodwater';water.rotation.x=-Math.PI/2;water.position.set(COURT.cx,0,COURT.cz);
 scene.add(water);

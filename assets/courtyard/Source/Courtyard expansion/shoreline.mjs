@@ -1,7 +1,15 @@
 // Angles run clockwise from the north wing. Distances are metres along a basin radius.
+function mudShelf(a) {
+  const east=Math.cos(a-.95), southEast=Math.cos(a-2.17);
+  const west=Math.cos(a-4.42), northWest=Math.cos(a-5.64);
+  return Math.max(T.MathUtils.smoothstep(east,.88,.986),
+    T.MathUtils.smoothstep(southEast,.95,.992),T.MathUtils.smoothstep(west,.90,.981),
+    T.MathUtils.smoothstep(northWest,.94,.995));
+}
 function shoreScale(a) {
   return .906 + .042*Math.sin(3*a+.9) + .025*Math.cos(5*a+1.8)
-    + .017*Math.sin(9*a-.8) + .009*Math.sin(16*a+.5) + .005*Math.cos(31*a);
+    + .017*Math.sin(9*a-.8) + .009*Math.sin(16*a+.5) + .005*Math.cos(31*a)
+    - .058*mudShelf(a);
 }
 function shoreDistance(x,z) {
   const dx=x-COURT.cx, dz=z-COURT.cz;
@@ -25,13 +33,17 @@ function buildShoreline() {
     const dx=Math.sin(a)*COURT.waterX, dz=-Math.cos(a)*COURT.waterZ;
     const metres=Math.hypot(dx,dz), scale=shoreScale(a);
     const apron=(1.017-scale)*metres;
+    const mud=mudShelf(a);
     const margin=.30+.18*(1+Math.sin(8*a+Math.sin(3*a)));
-    const rows=[-2.75,-.35,0,margin,.93,(.93+apron)*.5,apron];
+    const mudEdge=1.00+mud*Math.min(apron-1.2,2.9+.54*Math.sin(13*a));
+    const rows=[-2.75,-.35,0,margin,.95,mudEdge,(mudEdge+apron)*.5,apron];
     for(let j=0;j<rows.length;j++){
       const d=rows[j], r=scale+d/metres;
       const x=COURT.cx+dx*r, z=COURT.cz+dz*r;
       const fleck=.5+.25*Math.sin(1.6*x+.79*z)+.25*Math.cos(.4*x-.62*z);
-      color.copy(j<2?silt:j<4?wet:j===4?moss:turf).multiplyScalar(.78+.30*fleck);
+      color.copy(j<2?silt:j<4?wet:j<=5?moss:turf).multiplyScalar(.78+.30*fleck);
+      if(j===4 || j===5)color.lerp(wet,mud*(.67+.17*fleck));
+      if(j===6)color.lerp(moss,mud*.52);
       positions.push(x,bankHeight(d),z);
       colors.push(color.r,color.g,color.b);
       uvs.push(x,z);
@@ -40,10 +52,10 @@ function buildShoreline() {
     }
     // Reed colonies favor sheltered hollows and leave the south approach open.
     const shelter=Math.sin(5*a+.4)+.62*Math.cos(9*a-1)+.34*Math.sin(19*a);
-    if(i<segments && shelter>.16 && Math.abs(a-3.05)>.13){
-      const count=1+Math.floor(random()*4);
+    if(i<segments && shelter+mud*.44>.32 && Math.abs(a-3.05)>.19){
+      const count=1+Math.floor(random()*(2+mud*4));
       for(let n=0;n<count;n++){
-        const b=a+(random()-.5)*.023, d=-.96+1.52*random();
+        const b=a+(random()-.5)*.034, d=-.68-mud*.82+random()*(1.22+mud*4.0);
         const sx=Math.sin(b)*COURT.waterX, sz=-Math.cos(b)*COURT.waterZ;
         const r=shoreScale(b)+d/Math.hypot(sx,sz);
         patches.push([COURT.cx+sx*r,bankHeight(d)-.015,COURT.cz+sz*r]);
