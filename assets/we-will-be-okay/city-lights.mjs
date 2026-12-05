@@ -123,7 +123,13 @@ function glowMaterial(uniforms) {
   });
 }
 
-function attach(root, { ultra, scene }) {
+// Strengths of pools, bulbs, beacons and floods. At 2:27 the strings are the pools; by day the lamps are off.
+const KINDS = {
+  tokyoHigh: new THREE.Vector4(1.25, 0, 1, 1), tokyoLow: new THREE.Vector4(.45, .3, 1, .4), day: new THREE.Vector4(0, 0, .5, 0),
+};
+
+function attach(root, { ultra, scene, renderer }) {
+  if (!renderer.capabilities.isWebGL2) return null; // instanced glows and the int-indexed strengths need WebGL2
   const uniforms = {
     cityTime: { value: 0 }, cityMist: { value: .00038 }, cityDay: { value: 0 },
     citySun: { value: new THREE.Vector3(85, 35, -68).normalize() }, cityKinds: { value: new THREE.Vector4() },
@@ -212,8 +218,7 @@ function attach(root, { ultra, scene }) {
   return {
     update(frame,shot) {
       uniforms.cityTime.value = frame.reduced ? 0 : frame.time;
-      // Pools, bulbs, beacons, floods. At 2:27 the strings are the pools; by day the lamps are off.
-      uniforms.cityKinds.value.fromArray(shot === 'tokyoHigh' ? [1.25, 0, 1, 1] : shot === 'tokyoLow' ? [.45, .3, 1, .4] : [0, 0, .5, 0]);
+      uniforms.cityKinds.value.copy(KINDS[shot] ?? KINDS.day);
       uniforms.cityDay.value = shot === 'tokyoHigh' ? 0 : shot === 'tokyoLow' ? .85 : 1;
       uniforms.cityMist.value = scene.fog?.density ?? 0;
     },

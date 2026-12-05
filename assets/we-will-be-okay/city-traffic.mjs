@@ -193,7 +193,8 @@ function fleet(shot, ultra) {
   return cars;
 }
 
-function attach(root, {ultra}) {
+function attach(root, {ultra, renderer}) {
+  if (!renderer.capabilities.isWebGL2) return null; // the instanced cars need WebGL2, like the other city layers
   const group = new THREE.Group();
   group.name = 'District traffic';
   root.add(group);

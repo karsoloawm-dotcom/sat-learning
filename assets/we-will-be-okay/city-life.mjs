@@ -12,8 +12,9 @@ import traffic from './city-traffic.mjs';
 export function attachCityLife(root, context) {
   const live = [fireworks, lights, signs, traffic].map(layer => layer.attach(root, context)).filter(Boolean);
   return {
-    update: (...args) => live.forEach(layer => layer.update?.(...args)),
-    overlay: (...args) => live.forEach(layer => layer.overlay?.(...args)),
-    dispose: () => live.forEach(layer => layer.dispose?.()),
+    // Called every frame: plain loops with fixed arguments, so nothing is allocated.
+    update(frame, shot, camera) { for (const layer of live) layer.update?.(frame, shot, camera); },
+    overlay(pen, frame, shot, camera) { for (const layer of live) layer.overlay?.(pen, frame, shot, camera); },
+    dispose() { for (const layer of live) layer.dispose?.(); },
   };
 }

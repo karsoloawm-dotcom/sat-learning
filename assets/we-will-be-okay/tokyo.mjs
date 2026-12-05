@@ -416,13 +416,20 @@ export function createTokyoRenderer(redraw) {
     }
   }
 
-  return {
+  const locations = {
     prepare() {
       return Promise.all([
         trainReady,
         loadOvergrownRooftop(ultra).ready,
         ...['tabata', 'tokyo'].map(set => load(set, ultra).ready),
-      ]);
+      ]).then(() => {
+        // Draw every location once, tiny, so its shaders (shadowed and mirror variants included) compile
+        // now and no cut stalls on first use (the 5:04.6 dawn Tabata cut took 1.6 s at 4K).
+        const pen = document.createElement('canvas').getContext('2d');
+        const warm = [...Object.keys(SHOTS), ...Object.keys(ROOFTOP_SHOTS)].map(mode => [mode, 0]);
+        warm.push(['storm', 208], ['storm', 214]); // the bead and the puddle passes
+        for (const [mode, time] of warm) locations.draw(pen, { mode, time, local: 0, progress: 0, reduced: true, pulse: 0 }, 64, 36);
+      });
     },
     setQuality(value) {
       ultra = value;
@@ -524,4 +531,5 @@ export function createTokyoRenderer(redraw) {
       renderer.forceContextLoss();
     },
   };
+  return locations;
 }
