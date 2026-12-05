@@ -28,7 +28,7 @@ span('function addCourtyardGround(){','function buildRing(){','''function addCou
   const bed=box('Flood bed and outer earth',0,-.90,COURT.cz,357,.46,302,bank);
   bed.castShadow=false;
   annulus('Soft waterline',COURT.waterX,COURT.waterZ,1,1.017,-.013,.164,edge);
-  annulus('Earth under meadow',COURT.waterX,COURT.waterZ,1.017,2.08,.164,.164,bank);
+  annulus('Earth under meadow',COURT.waterX,COURT.waterZ,1.017,1.60,.164,.164,bank);
 }
 
 ''')
@@ -73,15 +73,13 @@ edit("if(Math.hypot(x/31.8,(z+7)/32.8)>1)return true;","if(basinRadius(x,z)>1.72
 edit("(basinRadius(x,z)-1)/.073","(basinRadius(x,z)-1)/.017")
 span('function growBanks() {','function restoreServiceBay() {',piece('meadow')+piece('collapse'))
 edit('growBanks();','buildMeadow();')
-edit('r=33+row*10+random()*4;', 'r=1.50+row*.16+random()*.08;')
-edit('const x=r*Math.cos(a),z=-9+r*Math.sin(a);','const x=r*COURT.waterX*Math.cos(a),z=COURT.cz+r*COURT.waterZ*Math.sin(a);')
-edit('const h=5.9+row*1.7+2.0*Math.sin','const h=8.1+row*2.7+2.0*Math.sin')
-edit('i<145;i++','i<265;i++')
-edit('(i+random()*.77)/145','(i+random()*.77)/265')
-edit('r=52+row*20+3*Math.sin(a*6);','r=1.78+row*.28+.055*Math.sin(a*6);')
-edit('const x=Math.cos(a)*r,z=-10+Math.sin(a)*r;','const x=Math.cos(a)*r*COURT.waterX,z=COURT.cz+Math.sin(a)*r*COURT.waterZ;')
-edit('new T.SphereGeometry(155,40,24)','new T.SphereGeometry(370,48,32)')
-edit('new T.PerspectiveCamera(55,1,.055,230)','new T.PerspectiveCamera(55,1,.075,560)')
+span('function plantHorizon(){','function drapeVines(){',piece('landscape'))
+span('drapeVines();', 'const knobMat=', '''drapeVines();
+const atlas=await new T.TextureLoader().loadAsync('data:image/png;base64,'+$('atlas').textContent.trim());
+atlas.colorSpace=T.SRGBColorSpace;
+const sky=buildSummerSky(atlas);
+''')
+edit('new T.PerspectiveCamera(55,1,.055,230)','new T.PerspectiveCamera(55,1,.075,1100)')
 edit('scene.fog=new T.FogExp2(0xaed6db,.009);','scene.fog=new T.FogExp2(0xaed6db,.00385);')
 edit('sun.position.set(-6.5,14,22);sun.target.position.set(-1,0,-12);','sun.position.set(-25,66,151);sun.target.position.set(1,0,-9);')
 edit('left:-37,right:37,top:37,bottom:-35,near:1,far:107','left:-119,right:119,top:110,bottom:-112,near:5,far:340')

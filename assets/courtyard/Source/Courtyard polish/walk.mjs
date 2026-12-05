@@ -851,7 +851,7 @@ const eye=new T.Vector3(0,1.62,.77);
 const candidate=new T.Vector3(), aim=new T.Vector3();
 const pitchMax=Math.PI*.47;
 let yaw=0,pitch=-.054,playing=false,drag=null,elapsed=0,last=0,step=0,foot=1,lockedAt=-10,lastWind=0;
-const basinRadius=(x,z)=>Math.hypot((x-COURT.cx)/COURT.waterX,(z-COURT.cz)/COURT.waterZ);
+function basinRadius(x,z){return Math.hypot((x-COURT.cx)/COURT.waterX,(z-COURT.cz)/COURT.waterZ);}
 const wetAt=(x,z)=>basinRadius(x,z)<1;
 // Use the same arc as the Blender export to trace the solid walls.
 function mapPoint(x,y){
