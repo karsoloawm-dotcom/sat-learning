@@ -27,7 +27,8 @@ Options:
 - `--viewpoints <list>`: subset of `meadow-start,collapse,pipe-closeup,lake-arrival,door,overview`
 - `--frames <n>`: `requestAnimationFrame` samples per viewpoint (default: `30`)
 - `--warmup <n>`: warmup frames before timing (default: `6`)
-- `--html <path>`: courtyard HTML relative to repo root (default: `assets/courtyard/Suzume - courtyard walkthrough.html`)
+- `--html <path>`: courtyard HTML relative to repo root (default: `assets/courtyard/Suzume - courtyard walkthrough.html`) or an absolute path to a built HTML file
+- `--build-id <id>`: optional short source commit/build label stamped on `contact-sheet.png` and recorded in `perf.json` / `perf.md`
 - `--channel <name>` / `--gpu`: optional Playwright channel (e.g. `chrome`) and hardware GPU flags instead of SwiftShader software WebGL
 - `--keep-hud`: keep HUD elements visible in screenshots
 - `--require-midnight`: exit non-zero if the Daytime/Midnight switch is not yet wired

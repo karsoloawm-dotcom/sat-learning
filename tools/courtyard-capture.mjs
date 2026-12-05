@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -53,6 +54,7 @@ Options:
   --warmup <n>        Warmup frames before measuring (default: 6)
   --html <path>       Courtyard HTML path relative to repo root
                       (default: ${DEFAULT_HTML})
+  --build-id <id>     Short source commit/build label for contact sheet and perf log
   --channel <name>    Optional Playwright browser channel (e.g. chrome)
   --gpu               Use hardware GPU flags instead of SwiftShader software WebGL
   --keep-hud          Keep on-screen HUD elements visible in screenshots
@@ -69,9 +71,10 @@ function parseArgs(argv) {
     else if (arg === '--gpu') args.gpu = true;
     else if (arg === '--keep-hud') args.keepHud = true;
     else if (arg === '--require-midnight') args.requireMidnight = true;
-    else if (['--out', '--variants', '--viewpoints', '--frames', '--warmup', '--html', '--channel'].includes(arg)) {
+    else if (['--out', '--variants', '--viewpoints', '--frames', '--warmup', '--html', '--build-id', '--channel'].includes(arg)) {
       if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`Missing value for ${arg}`);
-      args[arg.slice(2)] = argv[++i];
+      const key = arg === '--build-id' ? 'buildId' : arg.slice(2);
+      args[key] = argv[++i];
     } else {
       throw new Error(`Unknown option: ${arg}`);
     }
@@ -440,11 +443,27 @@ function summarizeSamples(samples) {
   };
 }
 
+function resolveBuildMeta(htmlAbs, isInsideRoot, explicitBuildId) {
+  const htmlHash = crypto
+    .createHash('sha256')
+    .update(fs.readFileSync(htmlAbs))
+    .digest('hex')
+    .slice(0, 8);
+  let gitRev = null;
+  if (isInsideRoot) {
+    const res = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' });
+    if (res.status === 0) gitRev = (res.stdout || '').trim() || null;
+  }
+  const buildId = explicitBuildId || (gitRev ? `${gitRev} (html:${htmlHash})` : `html:${htmlHash}`);
+  return { buildId, gitRev, htmlHash };
+}
+
 function formatPerfMarkdown(report) {
   const lines = [
     '# Courtyard Capture Performance Log',
     '',
     `- **Captured at:** ${report.capturedAt}`,
+    `- **Build ID:** \`${report.buildId}\``,
     `- **Build:** \`${report.htmlPath}\``,
     `- **Viewport:** ${report.viewport.width}x${report.viewport.height}`,
     `- **WebGL renderer:** \`${report.glRenderer}\``,
@@ -467,14 +486,15 @@ function formatPerfMarkdown(report) {
   return lines.join('\n');
 }
 
-async function makeContactSheet(browser, frames, output) {
+async function makeContactSheet(browser, frames, output, meta) {
   const columns = Math.min(3, Math.max(1, frames.length));
   const rows = Math.ceil(frames.length / columns);
   const thumbW = 640;
   const thumbH = 360;
   const labelH = 40;
+  const headerH = 44;
   const sheet = await browser.newPage({
-    viewport: { width: columns * thumbW, height: rows * (thumbH + labelH) },
+    viewport: { width: columns * thumbW, height: headerH + rows * (thumbH + labelH) },
     deviceScaleFactor: 1,
   });
   try {
@@ -484,19 +504,27 @@ async function makeContactSheet(browser, frames, output) {
       title: `${frame.variant} · ${frame.label}`,
       metrics: `med ${frame.medianMs.toFixed(1)} ms | p95 ${frame.p95Ms.toFixed(1)} ms`,
     }));
-    await sheet.evaluate(({ items, cols, width, height, labelHeight }) => {
+    await sheet.evaluate(({ items, cols, width, height, labelHeight, headerHeight, headerLeft, headerRight }) => {
       const canvas = document.createElement('canvas');
       canvas.width = cols * width;
-      canvas.height = Math.ceil(items.length / cols) * (height + labelHeight);
+      canvas.height = headerHeight + Math.ceil(items.length / cols) * (height + labelHeight);
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#10131c';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#161b28';
+      ctx.fillRect(0, 0, canvas.width, headerHeight);
       ctx.font = '600 15px system-ui, sans-serif';
+      ctx.fillStyle = '#f5f5f5';
+      ctx.textAlign = 'left';
+      ctx.fillText(headerLeft, 14, 27);
+      ctx.fillStyle = '#9db4c8';
+      ctx.textAlign = 'right';
+      ctx.fillText(headerRight, canvas.width - 14, 27);
       return Promise.all(items.map((item, index) => new Promise((resolve, reject) => {
         const img = new Image();
         img.onload = () => {
           const x = (index % cols) * width;
-          const y = Math.floor(index / cols) * (height + labelHeight);
+          const y = headerHeight + Math.floor(index / cols) * (height + labelHeight);
           ctx.drawImage(img, x, y, width, height);
           ctx.fillStyle = '#10131c';
           ctx.fillRect(x, y + height, width, labelHeight);
@@ -513,7 +541,16 @@ async function makeContactSheet(browser, frames, output) {
       }))).then(() => {
         document.body.appendChild(canvas);
       });
-    }, { items: data, cols: columns, width: thumbW, height: thumbH, labelHeight: labelH });
+    }, {
+      items: data,
+      cols: columns,
+      width: thumbW,
+      height: thumbH,
+      labelHeight: labelH,
+      headerHeight: headerH,
+      headerLeft: `Suzume Courtyard · Build ${meta.buildId}`,
+      headerRight: `${meta.viewport.width}x${meta.viewport.height} · ${meta.variantsCaptured.join(' + ')}`,
+    });
     await sheet.locator('canvas').screenshot({ path: output });
   } finally {
     await sheet.close();
@@ -524,11 +561,14 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) { help(); return 0; }
 
-  const htmlRel = options.html || DEFAULT_HTML;
-  const htmlAbs = path.resolve(ROOT, htmlRel);
+  const htmlInput = options.html || DEFAULT_HTML;
+  const htmlAbs = path.resolve(ROOT, htmlInput);
   if (!fs.existsSync(htmlAbs)) {
     throw new Error(`Courtyard HTML not found: ${htmlAbs}`);
   }
+  const htmlRel = htmlAbs.startsWith(`${ROOT}${path.sep}`)
+    ? path.relative(ROOT, htmlAbs).split(path.sep).join('/')
+    : path.basename(htmlAbs);
 
   const requestedVariants = (options.variants || 'daytime,midnight')
     .split(',')
@@ -576,7 +616,12 @@ async function main() {
     ({ server } = await startServer());
     const { port } = server.address();
     const origin = `http://127.0.0.1:${port}`;
-    const targetUrl = `${origin}/${htmlRel.split(path.sep).join('/').replace(/^\/+/, '')}`.replace(/ /g, '%20');
+    const isInsideRoot = htmlAbs.startsWith(`${ROOT}${path.sep}`);
+    const buildMeta = resolveBuildMeta(htmlAbs, isInsideRoot, options.buildId);
+    const routePath = isInsideRoot
+      ? `/${htmlRel.replace(/^\/+/, '')}`.replace(/ /g, '%20')
+      : '/__courtyard_target.html';
+    const targetUrl = `${origin}${routePath}`;
 
     const launchArgs = options.gpu
       ? ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11']
@@ -600,9 +645,11 @@ async function main() {
     await page.route('**/*', async (route) => {
       const url = route.request().url();
       if (url === targetUrl) {
-        const response = await route.fetch();
-        const body = injectCaptureHook(await response.text());
-        return route.fulfill({ response, body });
+        const rawHtml = isInsideRoot
+          ? await (await route.fetch()).text()
+          : fs.readFileSync(htmlAbs, 'utf8');
+        const body = injectCaptureHook(rawHtml);
+        return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body });
       }
       if (url.startsWith(`${origin}/`) || url.startsWith('data:') || url.startsWith('blob:')) {
         return route.continue();
@@ -619,7 +666,7 @@ async function main() {
 
     if (!options.keepHud) {
       await page.addStyleTag({
-        content: '#reticle,#sound,#help,#hint,#music,#dayNight,#timeSwitch,#variantToggle,#modeToggle,#pause{visibility:hidden!important}',
+        content: '#reticle,#sound,#help,#hint,#music,#dayNight,#timeSwitch,#timeMode,#variantToggle,#modeToggle,#pause,#touch{visibility:hidden!important}',
       });
     }
 
@@ -681,11 +728,11 @@ async function main() {
     }
 
     const contactSheetPath = path.join(outDir, 'contact-sheet.png');
-    await makeContactSheet(browser, frames, contactSheetPath);
-    console.log(`Saved ${contactSheetPath}`);
-
     const report = {
       capturedAt: new Date().toISOString(),
+      buildId: buildMeta.buildId,
+      gitRev: buildMeta.gitRev,
+      htmlHash: buildMeta.htmlHash,
       htmlPath: htmlRel,
       viewport: VIEWPORT,
       glRenderer,
@@ -693,6 +740,8 @@ async function main() {
       midnightStatus,
       entries,
     };
+    await makeContactSheet(browser, frames, contactSheetPath, report);
+    console.log(`Saved ${contactSheetPath}`);
 
     const perfJsonPath = path.join(outDir, 'perf.json');
     const perfMdPath = path.join(outDir, 'perf.md');
