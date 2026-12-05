@@ -14,7 +14,10 @@ const SCRIPT = fileURLToPath(import.meta.url);
 const VIEWPORT = { width: 1920, height: 1080 };
 
 /**
- * Six fixed viewpoints taken from `assets/courtyard/Source/Courtyard expansion/check.py`.
+ * Six fixed viewpoints:
+ * - `door` and `lake-arrival` use the fixed courtyard poses requested by the A+B worker.
+ * - `meadow-start`, `collapse`, `pipe-closeup`, and `overview` come from
+ *   `assets/courtyard/Source/Courtyard expansion/check.py`.
  * `pos(across, toward)` is relative to `collapseView`:
  *   c = collapseView.center, o = collapseView.out, t = collapseView.tangent.
  */
@@ -22,8 +25,8 @@ const VIEWPOINTS = [
   { id: 'meadow-start', label: 'Meadow start', mode: 'meadow-start' },
   { id: 'collapse', label: 'Collapse', mode: 'collapse-relative', from: [2.8, -7.6], target: [-0.3, -3.3], targetY: 0.83 },
   { id: 'pipe-closeup', label: 'Pipe close-up', mode: 'collapse-relative', from: [1.6, -6.9], target: [0.7, -4.15], targetY: 0.25 },
-  { id: 'lake-arrival', label: 'Lake arrival', mode: 'collapse-relative', from: [7, -17], target: [-12, -18], targetY: 1.13 },
-  { id: 'door', label: 'Door', mode: 'world', from: [0, 0.77], target: [0, -9], targetY: 1.03 },
+  { id: 'lake-arrival', label: 'Lake arrival', mode: 'world', from: [0, 0.77], target: [0, -9], targetY: 1.03 },
+  { id: 'door', label: 'Door', mode: 'world', from: [1.1, -6.25], target: [0, -9], targetY: 1.12 },
   { id: 'overview', label: 'Overview', mode: 'overview' },
 ];
 
@@ -215,7 +218,6 @@ function startServer() {
 
 const CAPTURE_HOOK = `
 window.__courtyardOverhead = false;
-window.__courtyardSavedFog = null;
 
 function __courtyardPos(across, toward) {
   const c = collapseView.center;
@@ -304,7 +306,8 @@ window.__courtyardCapture = {
     throw new Error('Unknown viewpoint mode: ' + vp.mode);
   },
   hasVariantSwitch() {
-    // TODO(day-night-switch): Wire official global/DOM selector once A+B adds the Daytime/Midnight toggle.
+    if (typeof window.setCourtyardLighting === 'function') return true;
+    // Fallback hooks / DOM controls
     if (typeof window.setCourtyardMode === 'function' ||
         typeof window.__courtyardSetMode === 'function' ||
         typeof window.Courtyard?.setVariant === 'function' ||
@@ -314,7 +317,17 @@ window.__courtyardCapture = {
     return Boolean(__courtyardFindVariantControl('midnight'));
   },
   setVariant(variant) {
-    // TODO(day-night-switch): Update once the Daytime/Midnight switch API is finalized by the A+B worker.
+    const lightingMode = variant === 'midnight' ? 'midnight' : 'day';
+    if (typeof window.setCourtyardLighting === 'function') {
+      window.setCourtyardLighting(lightingMode);
+      const confirmed = window.courtyardLighting?.mode;
+      if (confirmed && confirmed !== lightingMode) {
+        throw new Error('Expected courtyardLighting.mode=' + lightingMode + ', got ' + confirmed);
+      }
+      if (typeof reflectionTimer !== 'undefined') reflectionTimer = Infinity;
+      if (typeof renderer !== 'undefined' && renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
+      return { supported: true, method: 'window.setCourtyardLighting', confirmedMode: confirmed || lightingMode };
+    }
     if (typeof window.setCourtyardMode === 'function') {
       window.setCourtyardMode(variant);
       return { supported: true, method: 'window.setCourtyardMode' };
@@ -342,6 +355,8 @@ window.__courtyardCapture = {
       }
       return { supported: true, method: 'dom:' + (ctrl.el.id || ctrl.el.tagName) };
     }
+    // TODO(day-night-switch): A+B exposes window.setCourtyardLighting('day'|'midnight') / ?time=midnight;
+    // on ao/courtyard/base before A+B merges, only daytime is available.
     return { supported: variant === 'daytime', method: variant === 'daytime' ? 'default-daytime' : null };
   },
   async measureFrames(sampleCount = 30, warmup = 6) {
@@ -386,13 +401,7 @@ function injectCaptureHook(html) {
     throw new Error(`Expected exactly 1 "${cameraAnchor}" injection point, found ${cameraCount}`);
   }
   const overviewPatch = `  if(window.__courtyardOverhead){
-    if(scene.fog && window.__courtyardSavedFog===null) window.__courtyardSavedFog=scene.fog.density;
     camera.position.set(0,149,93);camera.lookAt(0,0,-9);
-    if(scene.fog) scene.fog.density=.00065;
-    const __bed=scene.getObjectByName('Flood bed and outer earth');if(__bed)__bed.visible=false;
-  }else{
-    if(scene.fog && window.__courtyardSavedFog!==null) scene.fog.density=window.__courtyardSavedFog;
-    const __bed=scene.getObjectByName('Flood bed and outer earth');if(__bed)__bed.visible=true;
   }
   camera.updateMatrixWorld();`;
   let patched = html.replace(cameraAnchor, overviewPatch);

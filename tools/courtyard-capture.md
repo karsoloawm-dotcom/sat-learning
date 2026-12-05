@@ -34,18 +34,16 @@ Options:
 
 ## Viewpoints
 
-Camera positions match `assets/courtyard/Source/Courtyard expansion/check.py`:
-
 1. `meadow-start` — arrival pose by the collapsed arcade (`Start at the meadow`)
-2. `collapse` — `Collapsed arcade` (`pos(2.8, -7.6)` looking toward `pos(-0.3, -3.3)`, `y=0.83`)
-3. `pipe-closeup` — `Pipe and glass` (`pos(1.6, -6.9)` looking toward `pos(0.7, -4.15)`, `y=0.25`)
-4. `lake-arrival` — `Meadow shoreline` (`pos(7, -17)` looking toward `pos(-12, -18)`, `y=1.13`)
-5. `door` — `Enlarged lake and door` (`[0, 0.77]` looking toward `[0, -9]`, `y=1.03`)
-6. `overview` — `Expanded courtyard overview` (`(0, 149, 93)` looking at `(0, 0, -9)`)
+2. `collapse` — `Collapsed arcade` (`pos(2.8, -7.6)` looking toward `pos(-0.3, -3.3)`, `y=0.83` from `check.py`)
+3. `pipe-closeup` — `Pipe and glass` (`pos(1.6, -6.9)` looking toward `pos(0.7, -4.15)`, `y=0.25` from `check.py`)
+4. `lake-arrival` — across the lake toward the door (`[0, 0.77]` looking toward `[0, 1.03, -9]`)
+5. `door` — close-up at the door (`[1.1, -6.25]` looking toward `[0, 1.12, -9]`)
+6. `overview` — `Expanded courtyard overview` (`(0, 149, 93)` looking at `(0, 0, -9)` with runtime fog and ground preserved)
 
 ## Daytime / Midnight hook
 
-`setVariant` / `hasVariantSwitch` in `tools/courtyard-capture.mjs` contains a `TODO(day-night-switch)` hook checking for `window.setCourtyardMode`, `window.__courtyardSetMode`, `window.Courtyard.setVariant`, `window.setTimeOfDay`, or standard toggle controls (`#dayNight`, `#timeSwitch`, `#variantToggle`, `[data-variant]`, or button text matching `Midnight`/`Daytime`). Until the switch is wired into the walkthrough, the script captures `daytime` only and notes the skip in `perf.json` and `perf.md`.
+`hasVariantSwitch` / `setVariant` in `tools/courtyard-capture.mjs` calls `window.setCourtyardLighting('day' | 'midnight')` and confirms `window.courtyardLighting.mode` (with fallbacks for DOM controls or other global hooks). Until the Daytime/Midnight switch is present in the target build (`ao/courtyard/base`), the script captures `daytime` only and notes the skip in `perf.json` and `perf.md`.
 
 ## Outputs
 
