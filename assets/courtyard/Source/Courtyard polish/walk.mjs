@@ -1,7 +1,12 @@
 
 const $=id=>document.getElementById(id), canvas=$('view'), entry=$('enter'), hint=$('hint');
-const moduleURL=URL.createObjectURL(new Blob([$('three').textContent],{type:'text/javascript'}));
-const T=await import(moduleURL).finally(()=>URL.revokeObjectURL(moduleURL));
+const library=$('three');
+async function loadThree(){
+  if(library.dataset.module)return import(new URL(library.dataset.module,document.baseURI).href);
+  const url=URL.createObjectURL(new Blob([library.textContent],{type:'text/javascript'}));
+  try{return await import(url);}finally{URL.revokeObjectURL(url);}
+}
+const T=await loadThree();
 const scene=new T.Scene();
 scene.background=new T.Color(0x7bbfdf);
 scene.fog=new T.FogExp2(0xaed6db,.009);

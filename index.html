@@ -1697,7 +1697,7 @@ const Search=(()=>{
   if(nb)nb.onclick=e=>{e.stopPropagation();normal()};
   setInterval(normUi,1000); /* shortcut: polls the three states once a second instead of hooking every place they change */ /* reduced motion: no animation, revert when the card closes */
   function stopAll(){undClose();jjkStop();timers.forEach(clearTimeout);timers=[];Sky.cancel();document.querySelectorAll(".egg").forEach(e=>e.remove());const s=$("#gsearch");s.style.animation="";$(".wrap").style.animation=""}
-  function play(hit){if(!["easy","hard","clear","pixelated","typewriter","rinos","wewillbeokay"].includes(hit)&&window.SpecialDay&&SpecialDay.block())return;if(window.Ano&&Ano.on()&&ANIME_OF[hit]!=="anohana")Ano.exit();try{window.UIX&&UIX.egg(hit)}catch(e){}stopAll();if(window.GltTravel)GltTravel.stop();EGGS[hit]();setHeader(ANIME_OF[hit]||null);EggSound.egg(ANIME_OF[hit]||null)}
+  function play(hit){if(!["easy","hard","clear","pixelated","typewriter","rinos","wewillbeokay","door"].includes(hit)&&window.SpecialDay&&SpecialDay.block())return;if(window.Ano&&Ano.on()&&ANIME_OF[hit]!=="anohana")Ano.exit();try{window.UIX&&UIX.egg(hit)}catch(e){}stopAll();if(window.GltTravel)GltTravel.stop();EGGS[hit]();setHeader(ANIME_OF[hit]||null);EggSound.egg(ANIME_OF[hit]||null)}
   const EGGS={
     quomodo(){ say("🎆 Quomodocunquizing: making money by any means possible. Dignified? No. Fireworks? Yes."); rain(oddWords(),{n:26}); Sky.comet(true); },
     petrichor(){ say("🌧 Petrichor: the smell of rain on dry earth."); rain(["・","｡","·","∙","💧","✦"],{n:30,color:"#8fd3ff",up:false}); },
@@ -1714,6 +1714,24 @@ const Search=(()=>{
     shelter(){ if(!(window.ShelterFilm&&ShelterFilm.start())) say("▣ Shelter: the film is switched off while reduced motion is on."); },
     onevoice(){ if(!(window.OneVoice&&OneVoice.start())) say("🐋 One Voice: the film is switched off while reduced motion is on."); },
     dreamlantern(){ import("./assets/dream-lantern/dream-lantern.mjs").then(m=>{if(!m.start())say("🏮 Dream Lantern: the film is switched off while reduced motion is on.")}).catch(e=>{console.warn("Dream Lantern unavailable",e);say("🏮 Dream Lantern could not load.")}); },
+    door(){
+      const modal=document.createElement("dialog"),frame=document.createElement("iframe"),close=document.createElement("button");
+      const title={en:"The Flooded Courtyard",vi:"Sân trong ngập nước",ja:"水没した中庭"}[LANG]||"The Flooded Courtyard";
+      modal.setAttribute("aria-label",title);
+      modal.style.cssText="position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#152a37";
+      frame.title=title;
+      frame.src="./assets/courtyard/Suzume%20-%20courtyard%20walkthrough.html?lang="+encodeURIComponent(LANG);
+      frame.style.cssText="display:block;width:100%;height:100%;border:0";
+      close.type="button";close.textContent="×";
+      close.setAttribute("aria-label",{en:"Leave courtyard",vi:"Rời sân trong",ja:"中庭を出る"}[LANG]||"Leave courtyard");
+      close.title=close.getAttribute("aria-label");
+      close.style.cssText="position:absolute;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:42px;height:42px;border:1px solid #b8c7c8;border-radius:5px;background:#102b38;color:white;font:24px system-ui;cursor:pointer";
+      close.addEventListener("click",()=>modal.close());
+      modal.addEventListener("close",()=>{
+        modal.remove();lastEgg="";inp.value="";Words.setQuery("");ctl(false);inp.focus();
+      },{once:true});
+      modal.append(frame,close);document.body.append(modal);modal.showModal();frame.focus();
+    },
     wewillbeokay(){
       const close=()=>{
         if(lastEgg!=="wewillbeokay")return;
@@ -1784,8 +1802,8 @@ const Search=(()=>{
     clearTimeout(pend);
     /* "spirit" is the start of "spirited away": wait a moment in case the user is still typing a longer egg */
     const longer=hit&&hit!=="quomodo"&&Object.keys(EGGS).concat(Object.keys(ALIAS)).some(x=>x!==k&&x.startsWith(k));
-    if(hit&&hit!==lastEgg&&longer){ pend=setTimeout(()=>{if(norm(inp.value)===k&&hit!==lastEgg){lastEgg=hit;play(hit);ctl(!["typewriter","rinos","wewillbeokay"].includes(hit))}},700); return }
-    if(hit&&hit!==lastEgg){ lastEgg=hit; play(hit);ctl(!["typewriter","rinos","wewillbeokay"].includes(hit)); }
+    if(hit&&hit!==lastEgg&&longer){ pend=setTimeout(()=>{if(norm(inp.value)===k&&hit!==lastEgg){lastEgg=hit;play(hit);ctl(!["typewriter","rinos","wewillbeokay","door"].includes(hit))}},700); return }
+    if(hit&&hit!==lastEgg){ lastEgg=hit; play(hit);ctl(!["typewriter","rinos","wewillbeokay","door"].includes(hit)); }
     if(!hit&&lastEgg){ lastEgg=""; setHeader(window.Ano&&Ano.on()?"anohana":null); ctl(false); undClose(); }
   }
   inp.addEventListener("input",()=>{

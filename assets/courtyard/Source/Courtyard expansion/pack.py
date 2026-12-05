@@ -9,6 +9,8 @@ assert '</script' not in lib.lower()
 packed=base.replace('@@THREE@@',lib).replace('@@APP@@',(d/'walk.mjs').read_text('utf-8-sig'))
 for name,code in [('atlas','sky.png'),('mesh','courtyard.bin.gz')]:
     packed=packed.replace('@@'+name.upper()+'@@',base64.b64encode((d/code).read_bytes()).decode())
-(d/'Suzume - courtyard walkthrough.html').write_text(packed,encoding='utf-8')
+name='Suzume - courtyard walkthrough.html'
+for output in (d/name, d.parent.parent/name):
+    output.write_text(packed,encoding='utf-8')
 print('Offline HTML built',len(packed),'characters')
 

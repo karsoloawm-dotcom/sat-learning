@@ -13,8 +13,17 @@ Run from the extracted folder with Python 3:
 
     python "Source/Courtyard expansion/expand.py" "Source"
 
-The rebuilt HTML appears under `Source/Courtyard expansion`. The pinned Three.js module and its license are bundled. The build runs offline. Browser verification is optional and uses Playwright, Pillow, and Chrome:
+The builder updates the root walkthrough and writes a second copy under `Source/Courtyard expansion` for the browser checks. The pinned Three.js module and its license are bundled. The build runs offline. Browser verification is optional and uses Playwright, Pillow, and Chrome:
 
     python "Source/Courtyard expansion/check.py" full
 
 The Blender file is the original editable courtyard scene used for the baked meshes. The enlarged ring, meadow, collapse, and walk controls live in the browser source above.
+
+
+## App entry and lighting
+
+Type **door** in the site Search field. Close the walkthrough to return to Search. The site build ships the playable HTML and reuses the shared Three.js module. The root HTML also runs offline by itself.
+
+Daytime is the default. Use the lighting button or press **T** while walking to switch to midnight. Both modes use the same geometry with reduced motion. The shadow map refreshes after nine metres of movement or a lighting change.
+
+For scene integrations, listen for the window event `courtyard-lighting`. Its detail contains `mode` (day or midnight), `sky` (the sky mesh), and `direction` (normalized direction toward the sun or moon). The latest detail is available in `window.courtyardLighting`. Captures can call `window.setCourtyardLighting("midnight")` or open the page with `?time=midnight`.

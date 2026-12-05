@@ -7,7 +7,9 @@ const output = join(root, 'dist');
 
 // Public runtime files only. Keep this list in sync with index.html, module
 // imports and the scene IDs in assets/dream-lantern/shots.json.
+const courtyardFile = 'assets/courtyard/Suzume - courtyard walkthrough.html';
 const files = [
+  courtyardFile,
   'index.html',
   'byo3d-scene.txt',
   'byo3d-scene-hq.txt',
@@ -102,11 +104,20 @@ const index = (await readFile(join(root, 'index.html'), 'utf8'))
   .replace('const hosted = false; // The static build ships without optional sound files.', 'const hosted = true;')
   .replace(/^const (?:TRN_SND|TRN_GLTV)="data:audio\/[^"\r\n]+";\r?\n/gm, '');
 
+// The offline copy embeds Three.js. The hosted frame imports the same pinned module already shipped by the site.
+const offlineCourtyard = await readFile(join(root, courtyardFile), 'utf8');
+const courtyard = offlineCourtyard.replace(
+  /<script type="text\/plain" id="three">[\s\S]*?<\/script>/,
+  '<script type="text/plain" id="three" data-module="../we-will-be-okay/vendor/three.module.min.mjs"></script>'
+);
+if (courtyard === offlineCourtyard) throw new Error('Courtyard Three.js payload missing.');
+const runtimeText = new Map([['index.html', index], [courtyardFile, courtyard]]);
+
 let bytes = Buffer.byteLength(notFound);
 for (const file of files) {
   const stat = await lstat(join(root, file));
   if (!stat.isFile()) throw new Error(`${file} must be a regular file.`);
-  const size = file === 'index.html' ? Buffer.byteLength(index) : stat.size;
+  const size = runtimeText.has(file) ? Buffer.byteLength(runtimeText.get(file)) : stat.size;
   bytes += size;
 }
 
@@ -116,7 +127,7 @@ let fileCount = 2; // 404.html and parts.json
 for (const file of files) {
   const target = join(output, file);
   await mkdir(dirname(target), { recursive: true });
-  const data = file === 'index.html' ? Buffer.from(index) : await readFile(join(root, file));
+  const data = runtimeText.has(file) ? Buffer.from(runtimeText.get(file)) : await readFile(join(root, file));
   if (file.startsWith(splitDir) && data.length > PART) {
     const name = file.slice(splitDir.length);
     parts[name] = Math.ceil(data.length / PART);
