@@ -92,7 +92,7 @@ function finishFacade(mat, runoff = 'none') {
     shader.vertexShader = `
       varying vec3 facadePoint;
       varying vec3 facadeNormal;
-      ${bay ? 'attribute vec3 runoffProfile; varying vec4 facadeRunoff;' : ''}
+      ${bay ? 'attribute vec4 runoffProfile; varying vec4 facadeRunoff; varying float facadeBayX;' : ''}
     ` + shader.vertexShader.replace('#include <project_vertex>', `
       vec4 facadePosition = vec4(transformed, 1.);
       vec3 facadeN = normal;
@@ -100,7 +100,7 @@ function finishFacade(mat, runoff = 'none') {
         facadePosition = instanceMatrix * facadePosition;
         // These batches use box faces with axis-aligned local normals.
         facadeN = mat3(instanceMatrix) * facadeN;
-        ${bay ? 'facadeRunoff = vec4(runoffProfile, position.x * length(instanceMatrix[0].xyz));' : ''}
+        ${bay ? 'facadeRunoff = runoffProfile; facadeBayX = position.x * length(instanceMatrix[0].xyz);' : ''}
       #endif
       facadePoint = (modelMatrix * facadePosition).xyz;
       facadeNormal = normalize(mat3(modelMatrix) * facadeN);
@@ -110,7 +110,7 @@ function finishFacade(mat, runoff = 'none') {
       uniform sampler2D facadeWear;
       varying vec3 facadePoint;
       varying vec3 facadeNormal;
-      ${bay ? 'varying vec4 facadeRunoff;' : ''}
+      ${bay ? 'varying vec4 facadeRunoff; varying float facadeBayX;' : ''}
       float runoffBelow(float drop, float length) {
         return smoothstep(0., .07, drop) * (1. - smoothstep(.10, length, drop));
       }
@@ -136,7 +136,7 @@ function finishFacade(mat, runoff = 'none') {
           float cornice = facadeRunoff.x;
           float sill = facadeRunoff.y;
           float sillSpan = facadeRunoff.z;
-          float underSill = smoothstep(.0, .13, sillSpan - abs(facadeRunoff.w));
+          float underSill = smoothstep(.0, .13, sillSpan - abs(facadeBayX));
         ` : `
           // Lower edges of the cornice and shaped sills in the baked arcade.
           float cornice = 2.88;
@@ -148,8 +148,18 @@ function finishFacade(mat, runoff = 'none') {
         float corniceRunoff = runoffBelow(corniceDrop, .43 + 1.57 * washes.r);
         float sillRunoff = runoffBelow(sillDrop, .30 + .69 * washes.g) * underSill;
         float deposit = max(corniceRunoff * (.17 + .71 * channels),
-                            sillRunoff * (.26 + .74 * channels)) * vertical;
-        diffuseColor.rgb *= mix(vec3(1.), vec3(.56, .58, .49), deposit);
+                            sillRunoff * (.26 + .74 * channels));
+        ${bay ? `
+          // Sill ends shed a thin trail onto the jamb. Canopy stays feed longer traces.
+          float trailX = abs(facadeBayX + .08 * (trail.g - .5));
+          float sillEnd = 1. - smoothstep(.018, .135, abs(trailX - sillSpan));
+          float sillTrail = step(.1, sillSpan) * sillEnd * runoffBelow(sillDrop, .55 + .56 * washes.b);
+          float bracket = facadeRunoff.w;
+          float bracketTrail = (1. - smoothstep(.015, .15, abs(trailX - bracket))) *
+                               step(.1, bracket) * runoffBelow(2.395 - height, .94 + .95 * washes.g);
+          deposit = max(deposit, max(sillTrail * .66, bracketTrail * .60) * (.43 + .57 * channels));
+        ` : ''}
+        diffuseColor.rgb *= mix(vec3(1.), vec3(.56, .58, .49), deposit * vertical);
       `}
     `);
   };
@@ -185,18 +195,25 @@ function finishWindow(mat) {
     shader.uniforms.windowWear = {value: wearMap};
     shader.uniforms.windowSky = {value: windowSky.texture};
     shader.uniforms.windowReflection = windowReflection;
-    shader.vertexShader = 'varying vec3 panePoint, paneNormal;\n' + shader.vertexShader.replace(
+    shader.vertexShader = 'varying vec3 panePoint, paneNormal, paneFilm;\n' + shader.vertexShader.replace(
       '#include <project_vertex>', `
       vec4 panePosition = vec4(transformed, 1.);
+      paneFilm = vec3(0., 0., .74);
       #ifdef USE_INSTANCING
         panePosition = instanceMatrix * panePosition;
+        // The pane center keeps film placement stable as the camera moves.
+        vec3 center = (modelMatrix * instanceMatrix[3]).xyz;
+        vec3 varied = fract(sin(vec3(dot(center, vec3(12.9, 78.2, 41.1)),
+                                     dot(center, vec3(39.3, 17.4, 63.5)),
+                                     dot(center, vec3(57.7, 93.1, 11.3)))) * 4375.85);
+        paneFilm = vec3(varied.xy, mix(.25, .96, varied.z));
       #endif
       panePoint = (modelMatrix * panePosition).xyz;
       paneNormal = transpose(mat3(viewMatrix)) * transformedNormal;
       #include <project_vertex>
     `);
     shader.fragmentShader = `
-      varying vec3 panePoint, paneNormal;
+      varying vec3 panePoint, paneNormal, paneFilm;
       uniform sampler2D windowWear;
       uniform samplerCube windowSky;
       uniform float windowReflection;
@@ -204,9 +221,10 @@ function finishWindow(mat) {
       #include <color_fragment>
       vec3 glassNormal = normalize(paneNormal);
       float acrossPane = dot(panePoint.xz, vec2(glassNormal.z, -glassNormal.x));
-      vec3 film = texture2D(windowWear, vec2(acrossPane, panePoint.y) * vec2(.81, .38)).rgb;
-      float mineralFilm = smoothstep(.36, .82, .65 * film.r + .35 * film.g);
-      float dust = clamp(.19 + .66 * mineralFilm + .15 * film.b, 0., 1.);
+      vec2 filmUV = vec2(acrossPane, panePoint.y) * vec2(.81, .44) + paneFilm.xy;
+      vec3 film = texture2D(windowWear, filmUV).rgb;
+      float mineralFilm = smoothstep(.30, .86, .65 * film.r + .35 * film.g);
+      float dust = .10 + paneFilm.z * (.68 * mineralFilm + .13 * film.b);
       diffuseColor.rgb *= mix(vec3(.35, .40, .43), vec3(.63, .57, .46), dust);
     `).replace('#include <emissivemap_fragment>', `
       #include <emissivemap_fragment>
@@ -344,8 +362,10 @@ function buildRing(){
     const d=2.95+(i%3)*.35;
     const windowY=i%5===3?1.69:1.86, windowWidth=w*.93*.76;
     const sillSpan=passage?0:(windowWidth+.24)*.5;
-    const frontRunoff=[3.28,windowY-1.05,sillSpan];
-    const rearRunoff=[hall-.16,windowY-.945,sillSpan];
+    const hasCanopy=!passage && (i%7===3 || i%7===4 || i%9===6);
+    const bracketOffset=hasCanopy?w*.36:0;
+    const frontRunoff=[3.28,windowY-1.05,sillSpan,bracketOffset];
+    const rearRunoff=[hall-.16,windowY-.945,sillSpan,0];
     function point(l,depth){return center.clone().addScaledVector(tangent,l).addScaledVector(out,depth);}
     function bar(m,x,y,z,sx,sy,sz,tilt=0,runoff){
       const p=point(x,z);
@@ -416,7 +436,7 @@ function buildRing(){
       bar(sill,0,hall+.47,d*.68,w*.48,.74,.86);
       for(let j=0;j<4;j++)bar(frame,0,hall+.2+j*.11,d*.68-.46,w*.34,.035,.04);
     }
-    if(!passage && (i%7===3 || i%7===4 || i%9===6)){
+    if(hasCanopy){
       // A few arcade canopies still have their sheet-metal covering and cantilever stays.
       const length=w*.94;
       for(let sheet=0;sheet<6;sheet++){
@@ -426,8 +446,8 @@ function buildRing(){
         bar(frame,along-.05,3.026,-.70,.021,.024,1.14);
       }
       for(const side of [-1,1]){
-        bar(frame,side*w*.36,2.86,-.62,.044,.05,1.12);
-        bar(frame,side*w*.36,2.63,-.47,.053,.47,.055);
+        bar(frame,side*bracketOffset,2.86,-.62,.044,.05,1.12);
+        bar(frame,side*bracketOffset,2.63,-.47,.053,.47,.055);
       }
     }
     if(!passage && (i===9 || i===10 || i===13 || i===14 || i===22)){
@@ -459,12 +479,12 @@ function buildRing(){
   for(const [m,items] of pools){
     const geometry=m===stone?unit.clone():unit;
     if(m===stone){
-      const profile=new Float32Array(items.length*3);
+      const profile=new Float32Array(items.length*4);
       items.forEach((matrix,i)=>{
         const runoff=wallRunoff.get(matrix);
-        if(runoff)profile.set(runoff,i*3);
+        if(runoff)profile.set(runoff,i*4);
       });
-      geometry.setAttribute('runoffProfile',new T.InstancedBufferAttribute(profile,3));
+      geometry.setAttribute('runoffProfile',new T.InstancedBufferAttribute(profile,4));
     }
     const mesh=new T.InstancedMesh(geometry,m,items.length);
     mesh.name='Roundhouse bays';mesh.castShadow=true;mesh.receiveShadow=true;
