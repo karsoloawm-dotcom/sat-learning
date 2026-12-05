@@ -23,8 +23,8 @@ def piece(name):
 span('const COURT=','function annulus(',piece('layout'))
 edit('const steps=96, p=[],f=[];', 'const steps=384, p=[],f=[];')
 span('function addCourtyardGround(){','function buildRing(){','''function addCourtyardGround(){
-  const bank=surface(dryTint),edge=surface(0x898b64);
-  for(const m of [bank,edge]){m.side=T.DoubleSide;finish(m,'plaster');}
+  const bank=surface(dryTint);
+  bank.side=T.DoubleSide;finish(bank,'plaster');
   const bed=box('Flood bed and outer earth',0,-.90,COURT.cz,357,.46,302,bank);
   bed.castShadow=false;
   annulus('Soft waterline',COURT.waterX,COURT.waterZ,1,1.017,-.013,.164,edge);
@@ -122,13 +122,14 @@ edit('    if(i%6===2){',"""    if(!passage && (i%33===12 || i%33===13 || i%33===
       bar(rust,-half+.55,hall+crown*.64,-.26,w*.48,.074,.115,.66);
     }
     if(i%6===2){""")
-edit("float depth=mix(.11,.69,1.-smoothstep(.66,1.,shore));",
-     "float depth=mix(.11,1.54,1.-smoothstep(.43,1.,shore));")
-edit("vec3 bed=texture2D(bedMap,bottom*.215).rgb;", """vec3 bed=texture2D(bedMap,bottom*.215).rgb;
-      vec2 sedimentUv=vec2(.037*bottom.x+.019*bottom.y,.017*bottom.x-.028*bottom.y);
-      vec3 sediment=texture2D(bedMap,sedimentUv).rgb;
-      bed=mix(bed,sediment*.53+vec3(.066,.073,.041),smoothstep(.41,1.25,depth));""")
-edit("vec3(2.26,.83,.65)", "vec3(2.26,1.21,1.06)")
+# Replace the polish lake as a unit, after the ring and turf have been composed.
+edit("annulus('Soft waterline',COURT.waterX,COURT.waterZ,1,1.017,-.013,.164,edge);",
+     "buildShoreline();")
+edit("const wetAt=(x,z)=>basinRadius(x,z)<1;","const wetAt=(x,z)=>shoreDistance(x,z)<0;")
+span('function floorAt(x,z){','function canTurn(){',
+     'function floorAt(x,z){return Math.max(0,bankHeight(shoreDistance(x,z)));}\n')
+span('const waveField =','const MAX_DROPS=',piece('shoreline')+piece('lake'))
+edit('const cutAtWater=',piece('door-light')+'lightThreshold();\nconst cutAtWater=')
 if 'function updateMeadow(' in script:
     edit('  camera.updateMatrixWorld();','  camera.updateMatrixWorld();\n  updateMeadow(camera);')
 (stage/'walk.mjs').write_text(script,encoding='utf-8')
