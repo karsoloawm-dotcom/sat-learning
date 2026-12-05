@@ -7,6 +7,9 @@ license=(w/'assets/we-will-be-okay/vendor/THREE-LICENSE.txt').read_text(encoding
 lib='/*\n'+license+'\n*/\n'+lib
 assert '</script' not in lib.lower()
 packed=base.replace('@@THREE@@',lib).replace('@@APP@@',(d/'walk.mjs').read_text('utf-8-sig'))
+strings=(d.parent.parent/'strings.mjs').read_text(encoding='utf-8')
+assert '</script' not in strings.lower()
+packed=packed.replace('<script type="module">','<script type="module">\n'+strings+'\n',1)
 for name,code in [('atlas','sky.png'),('mesh','courtyard.bin.gz')]:
     packed=packed.replace('@@'+name.upper()+'@@',base64.b64encode((d/code).read_bytes()).decode())
 name='Suzume - courtyard walkthrough.html'

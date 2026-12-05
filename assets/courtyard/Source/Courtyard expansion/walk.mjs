@@ -1,5 +1,20 @@
 
 const $=id=>document.getElementById(id), canvas=$('view'), entry=$('enter'), hint=$('hint');
+const language=CourtyardStrings.resolveLang(new URLSearchParams(location.search).get('lang'));
+const labels=CourtyardStrings.getCourtyardStrings(language);
+document.documentElement.lang=language;
+document.title=labels.title;
+document.querySelector('#veil h1').textContent=labels.title;
+canvas.setAttribute('aria-label',labels.canvasAria);
+entry.textContent=labels.loading;
+$('help').textContent=labels.helpDesktop;
+$('intro').textContent=labels.intro;
+$('meadowEntry').textContent=labels.startMeadow;
+$('sound').textContent=labels.soundOn;
+$('turn').textContent=labels.tryLatch;
+for(const [key,label] of Object.entries({KeyW:labels.moveForward,KeyA:labels.moveLeft,KeyS:labels.moveBack,KeyD:labels.moveRight})){
+  document.querySelector('[data-dir="'+key+'"]').setAttribute('aria-label',label);
+}
 const library=$('three');
 async function loadThree(){
   if(library.dataset.module)return import(new URL(library.dataset.module,document.baseURI).href);
@@ -897,6 +912,10 @@ function restoreServiceBay() {
 const sunDirection = new T.Vector3(-.48,.94,.53).normalize();
 const moonDirection = new T.Vector3(.58,.31,-.75).normalize();
 const midnight = {value:0};
+// Parallel wooded folds leave connected ribbons of open hillside between tree stands.
+function forestCover(x,z){
+  return .50+.26*Math.sin(.047*x+.026*z+1.9*Math.sin(z*.03))+.24*Math.cos(.018*x-.052*z);
+}
 function landHeight(x,z){
   const outer = Math.hypot(x/COURT.waterX,(z-COURT.cz)/COURT.waterZ);
   const rise = T.MathUtils.smoothstep(outer,1.73,3.1);
@@ -904,7 +923,9 @@ function landHeight(x,z){
   const ridge = 36 + 20*Math.sin(x*.017-z*.010) + 15*Math.cos(z*.023+x*.007);
   // A table-topped distant summit gives the broad skyline a recognizable break.
   const mesa=1-T.MathUtils.smoothstep(Math.hypot((x+92)/80,(z+222)/52),.42,1.);
-  return .158 + 23*mesa + rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge);
+  const saddle=18*Math.exp(-((x-4+.16*(z+175))**2/670+(z+175)**2/3200));
+  const spur=13*Math.exp(-((x-43)**2/890+(z+160)**2/1350));
+  return .158 + 23*mesa + rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge-saddle+spur);
 }
 function plantHorizon(){
   const positions=[], colors=[], indices=[];
@@ -919,7 +940,7 @@ function plantHorizon(){
     const h=landHeight(x,z);
     const brush=.48+.24*Math.sin(.088*x+.043*z+2*Math.cos(x*.051))
                     +.18*Math.sin(.134*z-.035*x)+.10*Math.cos(.039*x-.064*z);
-    tint.copy(soil).lerp(sunGrass,brush).lerp(pine,.54*T.MathUtils.smoothstep(h,7,36));
+    tint.copy(soil).lerp(sunGrass,brush).lerp(pine,forestCover(x,z)*.77*T.MathUtils.smoothstep(h,3,16));
     positions.push(x,h,z);colors.push(tint.r,tint.g,tint.b);
     const k=j*(segments+1)+i;
     if(j<rows && i<segments) indices.push(k,k+1,k+segments+1,k+1,k+segments+2,k+segments+1);
@@ -941,16 +962,18 @@ function plantHorizon(){
     faces.push(start,start+1,start+2,start,start+2,start+3);
     for(const shade of [.61,.66,1,1]) foliage.push(color.r*shade,color.g*shade,color.b*shade);
   }
-  for(let stand=0; stand<590;stand++){
+  for(let stand=0; stand<730;stand++){
     const a=random()*2*Math.PI, outer=stand<150?1.64+random()*.67:2.05+random()**1.3*4.3;
     const cx=COURT.waterX*outer*Math.cos(a),cz=COURT.cz+COURT.waterZ*outer*Math.sin(a);
-    const mature=5+random()*7, density=3+Math.floor(random()*8);
+    const cover=forestCover(cx,cz);
+    if(outer>2.1 && cover<.49)continue;
+    const mature=5+random()*7, density=4+Math.floor(cover*12);
     for(let j=0;j<density;j++){
       const x=cx+(random()-.5)*17,z=cz+(random()-.5)*16;
       if(basinRadius(x,z)<1.56)continue;
       const shrub=j%3===0, h=shrub?1.7+random()*3.3:mature*(.63+random()*.68);
       const w=h*(shrub?1.38:.74+random()*.41), lean=(random()-.5)*h*.38;
-      const y=landHeight(x,z)-(shrub?h*.22:.11), angle=a+1.57+(random()-.5)*1.1;
+      const y=landHeight(x,z)-(shrub?h*.24:.35), angle=a+1.57+(random()-.5)*1.1;
       const swatch=Math.floor(random()*4);
       tint.setRGB(.82+random()*.43,.83+random()*.26,.80+random()*.25);
       crown(x,z,y,h,w,angle,lean,swatch,tint);
@@ -963,6 +986,13 @@ function plantHorizon(){
   trees.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   trees.setIndex(faces);
   const leaves=new T.MeshBasicMaterial({map:canopyMap,vertexColors:true,alphaTest:.47,side:T.DoubleSide});
+  leaves.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
+      #include <fog_fragment>
+      #ifdef USE_FOG
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,.27*smoothstep(80.,252.,vFogDepth));
+      #endif`);
+  };
   const forest=new T.Mesh(trees,leaves);
   forest.name='Mixed woodland and undergrowth';forest.castShadow=true;scene.add(forest);
 }
@@ -1325,7 +1355,7 @@ function lockSound(){
 $('sound').addEventListener('click',()=>{
   startAudio();muted=!muted;
   if(bus)bus.gain.setTargetAtTime(muted?0:.64,audio.currentTime,.035);
-  $('sound').textContent=muted?'Sound off':'Sound on';
+  $('sound').textContent=muted?labels.soundOff:labels.soundOn;
   $('sound').setAttribute('aria-pressed',String(muted));
 });
 
@@ -1389,7 +1419,7 @@ function showPlay(on){
   $('help').hidden=!on;
   $('reticle').hidden=!on;
   hint.hidden=true;
-  if(!on){entry.textContent='Continue exploring';keys.clear();drag=null;}
+  if(!on){entry.textContent=labels.continueExploring;keys.clear();drag=null;}
 }
 function enterCourtyard(){
   startAudio();showPlay(true);canvas.focus({preventScroll:true});
@@ -1535,7 +1565,7 @@ function groundContacts(){
     vertexShader:`varying vec2 p;
       void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec2 p;
-      void main(){float a=1.-smoothstep(.06,1.,dot(p,p));gl_FragColor=vec4(.034,.047,.052,a*.46);
+      void main(){float a=1.-smoothstep(.06,1.,dot(p,p));gl_FragColor=vec4(0.,0.,0.,a*.41);
         #include <colorspace_fragment>
       }`
   });
@@ -1572,10 +1602,13 @@ function setCourtyardLighting(mode){
   fill.groundColor.setHex(night?0x3d4762:0x758568);fill.intensity=night?.39:1.23;
   scene.fog.color.setHex(night?0x34445c:0xbad3df);scene.fog.density=night?.0041:.0037;
   woodland.material.color.setHex(night?0x586e92:0xffffff);
-  thresholdLight.intensity=night?1.15:0;
+  thresholdLight.intensity=night && !scene.userData.hasThresholdSeam ? 1.15 : 0;
   followLight(eye.x,eye.z,true);
   reflectionTimer=Infinity;
-  $('timeMode').textContent=night?'Midnight':'Daytime';
+  $('timeMode').textContent=night?labels.midnight:labels.daytime;
+  $('timeMode').setAttribute('aria-label',labels.midnight);
+  $('timeMode').title=night?labels.switchToDaytime:labels.switchToMidnight;
+  $('intro').textContent=night?labels.introMidnight:labels.intro;
   $('timeMode').setAttribute('aria-pressed',String(night));
   document.body.dataset.time=mode;
   const detail={mode,sky,direction:lightAim.clone()};
@@ -1608,7 +1641,7 @@ function frame(ms){
   if(playing){
     const near=canTurn();
     hint.hidden=!(near||lockAge<1.75);
-    hint.textContent=lockAge<1.75?'The door is locked.':matchMedia('(pointer:coarse)').matches?'Turn the knob':'E · Turn the knob';
+    hint.textContent=lockAge<1.75?labels.doorLocked:matchMedia('(pointer:coarse)').matches?labels.tryLatch:labels.tryLatchKey;
   }
   if(wind&&elapsed-lastWind>.12){
     lastWind=elapsed;
@@ -1623,6 +1656,6 @@ function frame(ms){
 
 }
 
-$('meadowEntry').disabled=false;entry.disabled=false;entry.textContent='Enter the courtyard';
+$('meadowEntry').disabled=false;entry.disabled=false;entry.textContent=labels.enter;
 requestAnimationFrame(frame);
 

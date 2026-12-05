@@ -1,5 +1,20 @@
 
 const $=id=>document.getElementById(id), canvas=$('view'), entry=$('enter'), hint=$('hint');
+const language=CourtyardStrings.resolveLang(new URLSearchParams(location.search).get('lang'));
+const labels=CourtyardStrings.getCourtyardStrings(language);
+document.documentElement.lang=language;
+document.title=labels.title;
+document.querySelector('#veil h1').textContent=labels.title;
+canvas.setAttribute('aria-label',labels.canvasAria);
+entry.textContent=labels.loading;
+$('help').textContent=labels.helpDesktop;
+$('intro').textContent=labels.intro;
+$('meadowEntry').textContent=labels.startMeadow;
+$('sound').textContent=labels.soundOn;
+$('turn').textContent=labels.tryLatch;
+for(const [key,label] of Object.entries({KeyW:labels.moveForward,KeyA:labels.moveLeft,KeyS:labels.moveBack,KeyD:labels.moveRight})){
+  document.querySelector('[data-dir="'+key+'"]').setAttribute('aria-label',label);
+}
 const library=$('three');
 async function loadThree(){
   if(library.dataset.module)return import(new URL(library.dataset.module,document.baseURI).href);
@@ -847,7 +862,7 @@ function lockSound(){
 $('sound').addEventListener('click',()=>{
   startAudio();muted=!muted;
   if(bus)bus.gain.setTargetAtTime(muted?0:.64,audio.currentTime,.035);
-  $('sound').textContent=muted?'Sound off':'Sound on';
+  $('sound').textContent=muted?labels.soundOff:labels.soundOn;
   $('sound').setAttribute('aria-pressed',String(muted));
 });
 
@@ -911,7 +926,7 @@ function showPlay(on){
   $('help').hidden=!on;
   $('reticle').hidden=!on;
   hint.hidden=true;
-  if(!on){entry.textContent='Continue exploring';keys.clear();drag=null;}
+  if(!on){entry.textContent=labels.continueExploring;keys.clear();drag=null;}
 }
 entry.addEventListener('click',()=>{
   startAudio();showPlay(true);canvas.focus({preventScroll:true});
@@ -1015,7 +1030,7 @@ function frame(ms){
   if(playing){
     const near=canTurn();
     hint.hidden=!(near||lockAge<1.75);
-    hint.textContent=lockAge<1.75?'The door is locked.':matchMedia('(pointer:coarse)').matches?'Turn the knob':'E · Turn the knob';
+    hint.textContent=lockAge<1.75?labels.doorLocked:matchMedia('(pointer:coarse)').matches?labels.tryLatch:labels.tryLatchKey;
   }
   if(wind&&elapsed-lastWind>.12){
     lastWind=elapsed;

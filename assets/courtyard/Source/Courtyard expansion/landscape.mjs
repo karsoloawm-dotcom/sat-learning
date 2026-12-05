@@ -2,6 +2,10 @@
 const sunDirection = new T.Vector3(-.48,.94,.53).normalize();
 const moonDirection = new T.Vector3(.58,.31,-.75).normalize();
 const midnight = {value:0};
+// Parallel wooded folds leave connected ribbons of open hillside between tree stands.
+function forestCover(x,z){
+  return .50+.26*Math.sin(.047*x+.026*z+1.9*Math.sin(z*.03))+.24*Math.cos(.018*x-.052*z);
+}
 function landHeight(x,z){
   const outer = Math.hypot(x/COURT.waterX,(z-COURT.cz)/COURT.waterZ);
   const rise = T.MathUtils.smoothstep(outer,1.73,3.1);
@@ -9,7 +13,9 @@ function landHeight(x,z){
   const ridge = 36 + 20*Math.sin(x*.017-z*.010) + 15*Math.cos(z*.023+x*.007);
   // A table-topped distant summit gives the broad skyline a recognizable break.
   const mesa=1-T.MathUtils.smoothstep(Math.hypot((x+92)/80,(z+222)/52),.42,1.);
-  return .158 + 23*mesa + rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge);
+  const saddle=18*Math.exp(-((x-4+.16*(z+175))**2/670+(z+175)**2/3200));
+  const spur=13*Math.exp(-((x-43)**2/890+(z+160)**2/1350));
+  return .158 + 23*mesa + rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge-saddle+spur);
 }
 function plantHorizon(){
   const positions=[], colors=[], indices=[];
@@ -24,7 +30,7 @@ function plantHorizon(){
     const h=landHeight(x,z);
     const brush=.48+.24*Math.sin(.088*x+.043*z+2*Math.cos(x*.051))
                     +.18*Math.sin(.134*z-.035*x)+.10*Math.cos(.039*x-.064*z);
-    tint.copy(soil).lerp(sunGrass,brush).lerp(pine,.54*T.MathUtils.smoothstep(h,7,36));
+    tint.copy(soil).lerp(sunGrass,brush).lerp(pine,forestCover(x,z)*.77*T.MathUtils.smoothstep(h,3,16));
     positions.push(x,h,z);colors.push(tint.r,tint.g,tint.b);
     const k=j*(segments+1)+i;
     if(j<rows && i<segments) indices.push(k,k+1,k+segments+1,k+1,k+segments+2,k+segments+1);
@@ -46,16 +52,18 @@ function plantHorizon(){
     faces.push(start,start+1,start+2,start,start+2,start+3);
     for(const shade of [.61,.66,1,1]) foliage.push(color.r*shade,color.g*shade,color.b*shade);
   }
-  for(let stand=0; stand<590;stand++){
+  for(let stand=0; stand<730;stand++){
     const a=random()*2*Math.PI, outer=stand<150?1.64+random()*.67:2.05+random()**1.3*4.3;
     const cx=COURT.waterX*outer*Math.cos(a),cz=COURT.cz+COURT.waterZ*outer*Math.sin(a);
-    const mature=5+random()*7, density=3+Math.floor(random()*8);
+    const cover=forestCover(cx,cz);
+    if(outer>2.1 && cover<.49)continue;
+    const mature=5+random()*7, density=4+Math.floor(cover*12);
     for(let j=0;j<density;j++){
       const x=cx+(random()-.5)*17,z=cz+(random()-.5)*16;
       if(basinRadius(x,z)<1.56)continue;
       const shrub=j%3===0, h=shrub?1.7+random()*3.3:mature*(.63+random()*.68);
       const w=h*(shrub?1.38:.74+random()*.41), lean=(random()-.5)*h*.38;
-      const y=landHeight(x,z)-(shrub?h*.22:.11), angle=a+1.57+(random()-.5)*1.1;
+      const y=landHeight(x,z)-(shrub?h*.24:.35), angle=a+1.57+(random()-.5)*1.1;
       const swatch=Math.floor(random()*4);
       tint.setRGB(.82+random()*.43,.83+random()*.26,.80+random()*.25);
       crown(x,z,y,h,w,angle,lean,swatch,tint);
@@ -68,6 +76,13 @@ function plantHorizon(){
   trees.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   trees.setIndex(faces);
   const leaves=new T.MeshBasicMaterial({map:canopyMap,vertexColors:true,alphaTest:.47,side:T.DoubleSide});
+  leaves.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
+      #include <fog_fragment>
+      #ifdef USE_FOG
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,.27*smoothstep(80.,252.,vFogDepth));
+      #endif`);
+  };
   const forest=new T.Mesh(trees,leaves);
   forest.name='Mixed woodland and undergrowth';forest.castShadow=true;scene.add(forest);
 }

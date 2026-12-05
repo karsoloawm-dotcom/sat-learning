@@ -107,7 +107,7 @@ $('meadowEntry').addEventListener('click',()=>{
   enterCourtyard();
 });
 let hadLock=false;""")
-edit("entry.disabled=false;entry.textContent='Enter the courtyard';","$('meadowEntry').disabled=false;entry.disabled=false;entry.textContent='Enter the courtyard';")
+edit("entry.disabled=false;entry.textContent='Enter the courtyard';","$('meadowEntry').disabled=false;entry.disabled=false;entry.textContent=labels.enter;")
 # Keep the glazing subdued and let the shapes of each stretch break up the long arcade.
 edit('const m=glass[(k+pane+i)%glass.length];','const m=glass[rng()<.69 ? 0 : rng()<.55 ? 2 : 1];')
 edit('if(i%3!==2)arch(ww*.5,2.81,-.16,trim);',"""if(i%3!==2)arch(ww*.5,2.81,-.16,trim);
@@ -141,7 +141,7 @@ template,n=re.subn(r'(<button id="enter"[^>]*>[^<]+</button>)',
     r'\1<button id="meadowEntry" type="button" disabled>Start at the meadow</button>',template)
 assert n==1
 template=template.replace('<button id="sound"', '<button id="timeMode" type="button" aria-label="Midnight lighting" aria-pressed="false">Daytime</button>\n<button id="sound"')
-template=template.replace('E to turn knob', 'T to change light ? E to turn knob')
+template=template.replace('E to turn knob', 'T to change light \u00b7 E to turn knob')
 template=template.replace('</style>', '''#timeMode{position:fixed;left:max(14px,env(safe-area-inset-left));top:max(14px,env(safe-area-inset-top));z-index:2}
 #meadowEntry{display:block;margin:.65rem auto 0;background:#e9f2ef;color:#204247;border:1px solid #aec6c1}
 </style>''')

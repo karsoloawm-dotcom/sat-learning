@@ -48,7 +48,7 @@ function groundContacts(){
     vertexShader:`varying vec2 p;
       void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec2 p;
-      void main(){float a=1.-smoothstep(.06,1.,dot(p,p));gl_FragColor=vec4(.034,.047,.052,a*.46);
+      void main(){float a=1.-smoothstep(.06,1.,dot(p,p));gl_FragColor=vec4(0.,0.,0.,a*.41);
         #include <colorspace_fragment>
       }`
   });
@@ -85,10 +85,13 @@ function setCourtyardLighting(mode){
   fill.groundColor.setHex(night?0x3d4762:0x758568);fill.intensity=night?.39:1.23;
   scene.fog.color.setHex(night?0x34445c:0xbad3df);scene.fog.density=night?.0041:.0037;
   woodland.material.color.setHex(night?0x586e92:0xffffff);
-  thresholdLight.intensity=night?1.15:0;
+  thresholdLight.intensity=night && !scene.userData.hasThresholdSeam ? 1.15 : 0;
   followLight(eye.x,eye.z,true);
   reflectionTimer=Infinity;
-  $('timeMode').textContent=night?'Midnight':'Daytime';
+  $('timeMode').textContent=night?labels.midnight:labels.daytime;
+  $('timeMode').setAttribute('aria-label',labels.midnight);
+  $('timeMode').title=night?labels.switchToDaytime:labels.switchToMidnight;
+  $('intro').textContent=night?labels.introMidnight:labels.intro;
   $('timeMode').setAttribute('aria-pressed',String(night));
   document.body.dataset.time=mode;
   const detail={mode,sky,direction:lightAim.clone()};
