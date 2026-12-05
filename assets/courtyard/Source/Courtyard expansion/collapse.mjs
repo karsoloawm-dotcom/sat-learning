@@ -341,50 +341,65 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
   const shards=rigid(glassGeo,glassMat,'Shattered glazing and scattered glass',0,0,0);
   shards.castShadow=false;
 
-  // The dome loads after the ring. Sample it once, outside the active render
-  // pass, without drawing the courtyard, updating its shadows, or loading art.
-  shards.onBeforeRender=()=>{
-    shards.onBeforeRender=()=>{};
-    queueMicrotask(()=>{
-      const probeScene=new T.Scene(), dome=sky.clone();
-      dome.position.set(0,0,0);probeScene.add(dome);
-      const earthGeometry=new T.PlaneGeometry(990,990);
-      const earthMaterial=new T.MeshBasicMaterial({color:0x424c37,fog:false});
-      const earth=new T.Mesh(earthGeometry,earthMaterial);
-      earth.rotation.x=-Math.PI/2;earth.position.y=-1;probeScene.add(earth);
-      const target=new T.WebGLCubeRenderTarget(128,{generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
-      const probe=new T.CubeCamera(.1,1000,target);
-      probe.update(renderer,probeScene);
-      glassMat.envMap=target.texture;glassMat.needsUpdate=true;
-      earthGeometry.dispose();earthMaterial.dispose();
-    });
-  };
-
   const glints=new T.BufferGeometry();
   glints.setAttribute('position',new T.Float32BufferAttribute(glintP,3));
   glints.setAttribute('facetNormal',new T.Float32BufferAttribute(glintN,3));
   const sparkle=new T.ShaderMaterial({
-    uniforms:{toSun:{value:sun.position.clone().sub(sun.target.position).normalize()}},
+    uniforms:{
+      keyDirection:{value:sun.position.clone().sub(sun.target.position).normalize()},
+      glintColor:{value:new T.Color(0xffe8c6)}
+    },
     transparent:true,depthWrite:false,blending:T.AdditiveBlending,
-    vertexShader:`attribute vec3 facetNormal;uniform vec3 toSun;varying float strength;
+    vertexShader:`attribute vec3 facetNormal;uniform vec3 keyDirection;varying float strength;
       void main(){
         vec4 world=modelMatrix*vec4(position,1.);
         vec3 n=normalize(mat3(modelMatrix)*facetNormal);
-        vec3 halfVec=normalize(toSun+normalize(cameraPosition-world.xyz));
-        strength=smoothstep(.969,.999,dot(n,halfVec))*smoothstep(.02,.26,dot(n,toSun));
+        vec3 halfVec=normalize(keyDirection+normalize(cameraPosition-world.xyz));
+        strength=smoothstep(.969,.999,dot(n,halfVec))*smoothstep(.02,.26,dot(n,keyDirection));
         vec4 eye=modelViewMatrix*vec4(position,1.);
         gl_PointSize=clamp(19./max(1.,-eye.z),1.,6.);
         gl_Position=projectionMatrix*eye;
       }`,
-    fragmentShader:`varying float strength;
+    fragmentShader:`varying float strength;uniform vec3 glintColor;
       void main(){
         vec2 p=abs(gl_PointCoord*2.-1.);
         float star=pow(max(0.,1.-min(p.x*5.+p.y,p.y*5.+p.x)),1.6);
-        gl_FragColor=vec4(1.,.83,.54,star*strength*.9);
+        gl_FragColor=vec4(glintColor,star*strength*.9);
         #include <colorspace_fragment>
       }`
   });
   group.add(new T.Points(glints,sparkle));
+
+  // A sky-only cubemap is six dome draws per lighting change. Reuse the target
+  // and defer capture until the current render pass has finished.
+  const probeScene=new T.Scene();
+  const earthMaterial=new T.MeshBasicMaterial({color:0x424c37,fog:false});
+  const earth=new T.Mesh(new T.PlaneGeometry(990,990),earthMaterial);
+  earth.rotation.x=-Math.PI/2;earth.position.y=-1;probeScene.add(earth);
+  const cubeTarget=new T.WebGLCubeRenderTarget(128,{generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
+  const probe=new T.CubeCamera(.1,1000,cubeTarget);
+  let reflectionPending=true;
+  function applyLighting({mode,direction}){
+    const midnight=mode==='midnight';
+    sparkle.uniforms.keyDirection.value.copy(direction);
+    sparkle.uniforms.glintColor.value.set(midnight?0x829fc0:0xffe8c6);
+    glassMat.specular.set(midnight?0xaec9f2:0xf7e4c3);
+    earthMaterial.color.set(midnight?0x0d1921:0x424c37);
+    reflectionPending=true;
+  }
+  window.addEventListener('courtyard-lighting',event=>applyLighting(event.detail));
+  if(window.courtyardLighting) applyLighting(window.courtyardLighting);
+  shards.onBeforeRender=()=>{
+    if(!reflectionPending) return;
+    reflectionPending=false;
+    queueMicrotask(()=>{
+      const dome=(window.courtyardLighting?.sky ?? sky).clone();
+      dome.position.set(0,0,0);probeScene.add(dome);
+      probe.update(renderer,probeScene);
+      probeScene.remove(dome);
+      if(!glassMat.envMap){glassMat.envMap=cubeTarget.texture;glassMat.needsUpdate=true;}
+    });
+  };
   for(const [geometry,byMat] of pools)for(const [material,matrices] of byMat){
     const mesh=new T.InstancedMesh(geometry,material,matrices.length);
     matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
