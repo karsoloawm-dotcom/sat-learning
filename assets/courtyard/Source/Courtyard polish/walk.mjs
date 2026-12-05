@@ -89,10 +89,87 @@ function finish(mat, kind) {
   return mat;
 }
 
+function finishFacade(mat, runoff = 'none') {
+  const compile = mat.onBeforeCompile.bind(mat);
+  const key = mat.customProgramCacheKey();
+  const bay = runoff === 'bay';
+  mat.onBeforeCompile = shader => {
+    compile(shader);
+    shader.uniforms.facadeWear = {value: wearMap};
+    shader.vertexShader = `
+      varying vec3 facadePoint;
+      varying vec3 facadeNormal;
+      ${bay ? 'attribute vec3 runoffProfile; varying vec4 facadeRunoff;' : ''}
+    ` + shader.vertexShader.replace('#include <project_vertex>', `
+      vec4 facadePosition = vec4(transformed, 1.);
+      vec3 facadeN = normal;
+      #ifdef USE_INSTANCING
+        facadePosition = instanceMatrix * facadePosition;
+        // These batches use box faces with axis-aligned local normals.
+        facadeN = mat3(instanceMatrix) * facadeN;
+        ${bay ? 'facadeRunoff = vec4(runoffProfile, position.x * length(instanceMatrix[0].xyz));' : ''}
+      #endif
+      facadePoint = (modelMatrix * facadePosition).xyz;
+      facadeNormal = normalize(mat3(modelMatrix) * facadeN);
+      #include <project_vertex>
+    `);
+    shader.fragmentShader = `
+      uniform sampler2D facadeWear;
+      varying vec3 facadePoint;
+      varying vec3 facadeNormal;
+      ${bay ? 'varying vec4 facadeRunoff;' : ''}
+      float runoffBelow(float drop, float length) {
+        return smoothstep(0., .07, drop) * (1. - smoothstep(.10, length, drop));
+      }
+    ` + shader.fragmentShader.replace('#include <color_fragment>', `
+      #include <color_fragment>
+      vec3 n = normalize(facadeNormal);
+      float vertical = 1. - abs(n.y);
+      float height = facadePoint.y;
+      vec2 acrossWall = vec2(n.z, -n.x);
+      float alongWall = dot(facadePoint.xz, acrossWall) + facadePoint.x * (1. - vertical);
+      vec3 washes = texture2D(facadeWear, facadePoint.xz * .064 + vec2(height * .047, -height * .092)).rgb;
+      vec3 plaster = texture2D(facadeWear, vec2(alongWall, mix(facadePoint.z, height, vertical)) * .72).rgb;
+      float dampHeight = .70 + .95 * washes.g + .22 * (plaster.b - .5);
+      float damp = (1. - smoothstep(.16, dampHeight, height)) * (.64 + .27 * washes.r);
+      diffuseColor.rgb *= .95 + .11 * washes.b + .065 * (plaster.g - .5);
+      diffuseColor.rgb *= mix(vec3(1.), vec3(.42, .49, .37), damp);
+
+      ${runoff === 'none' ? '' : `
+        // Weather trails broaden and break up as they run away from an edge.
+        vec3 trail = texture2D(facadeWear, vec2(alongWall * 1.22 + .036 * plaster.g, height * .13)).rgb;
+        float channels = smoothstep(.44, .77, trail.r * .72 + trail.g * .28);
+        ${bay ? `
+          float cornice = facadeRunoff.x;
+          float sill = facadeRunoff.y;
+          float sillSpan = facadeRunoff.z;
+          float underSill = smoothstep(.0, .13, sillSpan - abs(facadeRunoff.w));
+        ` : `
+          // Lower edges of the cornice and shaped sills in the baked arcade.
+          float cornice = 2.88;
+          float sill = .37;
+          float underSill = 1.;
+        `}
+        float corniceDrop = cornice - height;
+        float sillDrop = sill - height;
+        float corniceRunoff = runoffBelow(corniceDrop, .43 + 1.57 * washes.r);
+        float sillRunoff = runoffBelow(sillDrop, .30 + .69 * washes.g) * underSill;
+        float deposit = max(corniceRunoff * (.17 + .71 * channels),
+                            sillRunoff * (.26 + .74 * channels)) * vertical;
+        diffuseColor.rgb *= mix(vec3(1.), vec3(.56, .58, .49), deposit);
+      `}
+    `);
+  };
+  mat.customProgramCacheKey = () => key + '/facade/' + runoff;
+  return mat;
+}
+
 
 const materials=new Map();
 function material(meta){
-  if(materials.has(meta.material))return materials.get(meta.material);
+  const wall=meta.name?.startsWith('Continuous backing wall');
+  const materialKey=wall?meta.material+'/backing':meta.material;
+  if(materials.has(materialKey))return materials.get(materialKey);
   const plant=meta.kind==='06', glass=meta.material.startsWith('Old glass');
   const stone=/^(West|East) ·/.test(meta.material);
   const pigment=stone?new T.Color(meta.material.includes('trim')?0xbfc3a8:0xb7bb9e):new T.Color().setRGB(...meta.color);
@@ -109,7 +186,7 @@ function material(meta){
     s.fragmentShader='varying vec3 localPoint;\n'+s.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       float mottling=sin(localPoint.x*9.1+sin(localPoint.z*4.3+localPoint.y*5.3)*1.7)*sin(localPoint.y*8.4+localPoint.z*6.1);
-      diffuseColor.rgb *= ${(plant||glass)?'1.+.05*mottling':'.94+.085*mottling+.025*sin(localPoint.x*87.+localPoint.y*99.)'};
+      diffuseColor.rgb *= ${stone?'1.':(plant||glass)?'1.+.05*mottling':'.94+.085*mottling+.025*sin(localPoint.x*87.+localPoint.y*99.)'};
     `);
     if(wing){
       s.fragmentShader=s.fragmentShader.replace('#include <lights_fragment_end>',
@@ -117,10 +194,11 @@ function material(meta){
     }
   };
   m.customProgramCacheKey=()=>[plant?'foliage':glass?'glass':'ruin',wing].join('/');
-  if(stone || meta.material.includes('limestone'))finish(m,'plaster');
+  if(stone)finishFacade(m,wall?'wing':'none');
+  else if(meta.material.includes('limestone'))finish(m,'plaster');
   else if(glass)finish(m,'glass');
   else if(/^(Steel|Sash)/.test(meta.material))finish(m,'iron');
-  materials.set(meta.material,m);
+  materials.set(materialKey,m);
   return m;
 }
 
@@ -162,11 +240,11 @@ function buildRing(){
     v(15.5,0,14.59),v(21.15,0,9.75),v(23.65,0,3.65),v(23.33,0,-3.65),
     v(20.85,0,-10.55),v(17.93,0,-15.25),v(14.91,0,-18.04)
   ]);
-  const stone=surface(stoneColor,.78),trim=surface(0xbfc3a8,.78),sill=surface(0x949a7e);
+  const stone=finishFacade(surface(stoneColor,.78),'bay'), wallRunoff=new WeakMap();
+  const trim=finishFacade(surface(0xbfc3a8,.78)),sill=finishFacade(surface(0x949a7e));
   const dark=surface(0x263d3e,.89), frame=surface(0x535b4f,.64,.16);
   const glass=[surface(0x43616b,.27,.12),surface(0x546d75,.32,.12),surface(0x344e53,.38,.10)];
   const rust=surface(0x98724d,.66,.17);
-  for(const m of [stone,trim,sill])finish(m,'plaster');
   for(const m of glass)finish(m,'glass');
   for(const m of [frame,rust])finish(m,'iron');
   const pools=new Map();
@@ -199,15 +277,21 @@ function buildRing(){
     const passage=i===7||i===18;
     const hall=i<7?3.98:i<21?4.77:4.17;
     const d=2.95+(i%3)*.35;
+    const windowY=i%5===3?1.69:1.86, windowWidth=w*.93*.76;
+    const sillSpan=passage?0:(windowWidth+.24)*.5;
+    const frontRunoff=[3.28,windowY-1.05,sillSpan];
+    const rearRunoff=[hall-.16,windowY-.945,sillSpan];
     function point(l,depth){return center.clone().addScaledVector(tangent,l).addScaledVector(out,depth);}
-    function bar(m,x,y,z,sx,sy,sz,tilt=0){
+    function bar(m,x,y,z,sx,sy,sz,tilt=0,runoff){
       const p=point(x,z);
       proxy.position.set(p.x,y,p.z);
       proxy.rotation.set(0,angle,0);
       if(tilt)proxy.rotateZ(tilt);
       proxy.scale.set(sx,sy,sz);
       proxy.updateMatrix();
-      groupFor(m).push(proxy.matrix.clone());
+      const matrix=proxy.matrix.clone();
+      groupFor(m).push(matrix);
+      if(runoff)wallRunoff.set(matrix,runoff);
     }
     function block(x0,x1,depth,r){
       const q=point(x0,depth),p=point(x1,depth);
@@ -221,11 +305,11 @@ function buildRing(){
       }
     }
     // Each segment is a radial bay. Walls and thresholds share the same collision line.
-    const span=w*.93,half=w*.5;
+    const half=w*.5;
     if(passage){
       entryPassages.push({inner:point(0,-1.40).toArray(),outer:point(0,d+1.15).toArray()});
-      bar(stone,0,(hall+2.52)/2,.18,w+.1,hall-2.52,.52);
-      bar(stone,0,(hall+2.52)/2,d,w+.1,hall-2.52,.49);
+      bar(stone,0,(hall+2.52)/2,.18,w+.1,hall-2.52,.52,0,frontRunoff);
+      bar(stone,0,(hall+2.52)/2,d,w+.1,hall-2.52,.49,0,rearRunoff);
       arch(w*.37,2.30,-.09,trim);arch(w*.37,2.30,d+.17,trim);
       for(const sign of [-1,1]){
         const x=sign*w*.446;
@@ -234,10 +318,10 @@ function buildRing(){
         block(sign*w*.36,sign*half,.12,.40);block(sign*w*.36,sign*half,d,.36);
       }
     }else{
-      bar(stone,0,hall*.5-.03,.2,w+.045,hall+.06,.54);
-      bar(stone,0,hall*.47,d,w+.08,hall*.94,.45);
+      bar(stone,0,hall*.5-.03,.2,w+.045,hall+.06,.54,0,frontRunoff);
+      bar(stone,0,hall*.47,d,w+.08,hall*.94,.45,0,rearRunoff);
       block(-half,half,.2,.52);block(-half,half,d,.47);
-      const y=i%5===3?1.69:1.86, ww=span*.76;
+      const y=windowY, ww=windowWidth;
       bar(dark,0,y,-.092,ww,1.95,.052);
       bar(dark,0,y,d+.237,ww,1.89,.042);
       for(let k=0;k<5;k++)for(let pane=0;pane<3;pane++){
@@ -299,15 +383,25 @@ function buildRing(){
     [[-2.54,-23.32],[-2.69,-27.73]],
     [[2.69,-27.73],[2.30,-23.75]]
   ];
+  const linkingStone=finishFacade(surface(stoneColor,.78));
   for(const [a,b] of links){
     const m=v((a[0]+b[0])/2,1.61,(a[1]+b[1])/2);
     const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
-    const o=box('Rear connecting wall',m.x,m.y,m.z,length,3.36,.46,stone);
+    const o=box('Rear connecting wall',m.x,m.y,m.z,length,3.36,.46,linkingStone);
     o.rotation.y=Math.atan2(a[1]-b[1],b[0]-a[0]);extraWalls.push([a,b,.49]);
   }
   const unit=new T.BoxGeometry(1,1,1);
   for(const [m,items] of pools){
-    const mesh=new T.InstancedMesh(unit,m,items.length);
+    const geometry=m===stone?unit.clone():unit;
+    if(m===stone){
+      const profile=new Float32Array(items.length*3);
+      items.forEach((matrix,i)=>{
+        const runoff=wallRunoff.get(matrix);
+        if(runoff)profile.set(runoff,i*3);
+      });
+      geometry.setAttribute('runoffProfile',new T.InstancedBufferAttribute(profile,3));
+    }
+    const mesh=new T.InstancedMesh(geometry,m,items.length);
     mesh.name='Roundhouse bays';mesh.castShadow=true;mesh.receiveShadow=true;
     items.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
     scene.add(mesh);
@@ -416,7 +510,7 @@ function growBanks() {
 }
 function restoreServiceBay() {
   const random=gardenRandom(78940);
-  const plaster=finish(surface(0xb7bb9e),'plaster'),iron=finish(surface(0x746951,.79,.14),'iron');
+  const plaster=finishFacade(surface(0xb7bb9e)),iron=finish(surface(0x746951,.79,.14),'iron');
   const zinc=finish(surface(0x89968b,.68,.21),'iron'), glass=surface(0x688684,.4,.08);
   const dark=surface(0x344441), stone=finish(surface(0x959886),'plaster');
   const groups=new Map(), tracer=new T.Object3D(), up=v(0,1,0);
