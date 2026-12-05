@@ -2,6 +2,12 @@
 
 Open the HTML at the root of this folder in Chrome. Choose **Start at the meadow** for the collapsed arcade. This is the current 3× version, with a shoreline of about 300 metres and a building ring of about 447 metres. Extend or remove bays to change the ring while keeping the building dimensions at walking scale.
 
+## Local music
+
+In the site, open **Sounds → Add songs** and assign a private audio file to **Flooded Courtyard**. Select **Music** in the walkthrough to loop it under the ambience. **Sound** mutes both tracks.
+
+For a standalone HTML or loopback build, place a private copy named `song.m4a` beside the HTML. The browser's Sounds slot takes priority when the walkthrough is open inside the site. Keep the song on your device.
+
 ## Edit and rebuild
 
 - `Source/Courtyard expansion/layout.mjs` sets the lake and ring layout.
