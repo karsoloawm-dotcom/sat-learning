@@ -703,6 +703,7 @@ export default {
       dispose() {
         for (const mesh of meshes) {
           mesh.removeFromParent();
+          mesh.dispose(); // frees the instance-matrix buffer
           mesh.geometry.dispose();
           mesh.material.dispose();
         }
