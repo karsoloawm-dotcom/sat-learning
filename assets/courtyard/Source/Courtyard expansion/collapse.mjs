@@ -148,6 +148,15 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
       masonryFace([x,base,z],foot,nextFoot,coreTint,v(0,-1,0));
     });
   }
+  const concrete=finish(new T.MeshStandardMaterial({vertexColors:true,roughness:.94}),'plaster');
+  function finishMasonry(name){
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(masonryPositions,3));
+    geometry.setAttribute('color',new T.Float32BufferAttribute(masonryColors,3));
+    geometry.computeVertexNormals();
+    rigid(geometry,concrete,name,0,0,0);
+    masonryPositions.length=0;masonryColors.length=0;
+  }
   fragment(left+1.22,-.02,.01,.43,[[-1.1,-.17],[.69,-.24],[1.18,.00],[.86,.28],[-1,.29]],-.11,0);
   fragment(right-1.03,.08,0,.34,[[-.93,-.23],[.96,-.22],[.96,.21],[-.65,.24]],.16,0);
   bound(left+.18,.08,left+1.24,.10,.45);
@@ -200,16 +209,17 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
   rebar([[right-1.18,3.47,.22],[right-1.81,3.5,.24],[right-1.97,3.49,.36]],.018);
   rebar([[-.75,.21,-1.28],[-1.07,.24,-1.44],[-1.25,.14,-1.68],[-1.46,.05,-1.78]],.019);
 
+  // Keep individual bounds for the fallen pieces so the shared lighting
+  // system can place contact shadows beneath each slab.
+  finishMasonry('Torn bearing walls and window sills');
   fragment(-.31,-1.32,.06,.28,[[-.96,-.10],[-.55,-.49],[.19,-.41],[.83,.01],[.48,.37],[-.47,.36]],.12,-.32);
+  finishMasonry('Fallen slab');
   fragment(.65,-.94,0,.38,[[-.56,-.24],[.12,-.39],[.83,-.12],[.63,.33],[-.27,.39]],-.21,.12);
+  finishMasonry('Fallen slab');
   fragment(.74,-1.90,0,.20,[[-.37,-.28],[.28,-.17],[.71,.12],[.14,.28],[-.53,.11]],-.09,.23);
+  finishMasonry('Fallen slab');
   fragment(-1.26,-2.24,0,.15,[[-.39,-.18],[.34,-.11],[.48,.09],[-.02,.27],[-.43,.08]],.14,-.09);
-  const masonry=new T.BufferGeometry();
-  masonry.setAttribute('position',new T.Float32BufferAttribute(masonryPositions,3));
-  masonry.setAttribute('color',new T.Float32BufferAttribute(masonryColors,3));
-  masonry.computeVertexNormals();
-  const concrete=finish(new T.MeshStandardMaterial({vertexColors:true,roughness:.94}),'plaster');
-  rigid(masonry,concrete,'Broken bearing walls and fallen slabs',0,0,0);
+  finishMasonry('Fallen slab');
   const steel=new T.BufferGeometry();
   steel.setAttribute('position',new T.Float32BufferAttribute(barVertices,3));
   steel.setAttribute('normal',new T.Float32BufferAttribute(barNormals,3));
