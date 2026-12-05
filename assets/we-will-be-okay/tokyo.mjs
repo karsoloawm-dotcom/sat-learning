@@ -416,25 +416,37 @@ export function createTokyoRenderer(redraw) {
     }
   }
 
+  let preparing = 0; // bumped by every prepare(); a superseded one settles with the newest instead
   const locations = {
+    ready: Promise.resolve(),
+    // Load the active quality tier, then warm it. A tier change re-runs this (see setQuality).
     prepare() {
-      return Promise.all([
+      const run = ++preparing, tier = ultra;
+      return locations.ready = Promise.all([
         trainReady,
-        loadOvergrownRooftop(ultra).ready,
-        ...['tabata', 'tokyo'].map(set => load(set, ultra).ready),
+        loadOvergrownRooftop(tier).ready,
+        ...['tabata', 'tokyo'].map(set => load(set, tier).ready),
       ]).then(() => {
-        // Draw every location once, tiny, so its shaders (shadowed and mirror variants included) compile
-        // now and no cut stalls on first use (the 5:04.6 dawn Tabata cut took 1.6 s at 4K).
-        const pen = document.createElement('canvas').getContext('2d');
-        const warm = [...Object.keys(SHOTS), ...Object.keys(ROOFTOP_SHOTS)].map(mode => [mode, 0]);
-        warm.push(['storm', 208], ['storm', 214]); // the bead and the puddle passes
-        for (const [mode, time] of warm) locations.draw(pen, { mode, time, local: 0, progress: 0, reduced: true, pulse: 0 }, 64, 36);
+        if (disposed) return;
+        if (run !== preparing) return locations.ready;
+        // Draw every location once, tiny, so its shaders (shadowed, mirror and fireworks variants included)
+        // compile now and no cut stalls on first use (the 5:04.6 dawn Tabata cut took 1.6 s at 4K). The
+        // aerials warm at a burst, unreduced, so the fireworks meshes are drawn too.
+        // Large enough that the browser GPU-composites it, so the overlays' blend modes warm up too.
+        const pen = Object.assign(document.createElement('canvas'), { width: 640, height: 360 }).getContext('2d');
+        const warm = [...Object.keys(SHOTS), ...Object.keys(ROOFTOP_SHOTS)].map(mode => [mode, 0, 0, 0]);
+        // [mode, film time, local time, progress]: the aerials mid-burst, with the 2:19 viaduct train out from
+        // under its first overpass (scenes.mjs places it by local time), so its shadowed cars compile too.
+        warm.push(['tokyoHigh', 146, 6.82, .43], ['tokyoLow', 253.4, 12, .8], ['storm', 208, 0, 0], ['storm', 214, 0, 0]);
+        for (const [mode, time, local, progress] of warm) locations.draw(pen, { mode, time, local, progress, reduced: false, pulse: 0 }, 64, 36);
       });
     },
     setQuality(value) {
+      const changed = value !== ultra;
       ultra = value;
       renderer.setPixelRatio(1);
       previousShot = undefined;
+      if (changed && preparing) locations.prepare();
     },
     draw(pen, frame, width, height) {
       if (failed || disposed) return false;
