@@ -850,10 +850,15 @@ try {
 }
 if (getImportedMusic || sidecarMusic) {
   let importedFile, importedURL;
+  const musicText = (key, fallback) => window.CourtyardStrings?.t(key, document.documentElement.lang) ?? fallback;
   musicButton.hidden = false;
+  musicButton.setAttribute('aria-label', musicText('musicLabel', 'Music'));
   const updateMusicButton = () => {
-    musicButton.setAttribute('aria-pressed', String(!musicTrack.paused && !musicTrack.error));
+    const on = !musicTrack.paused && !musicTrack.error;
+    musicButton.textContent = on ? musicText('musicOn', 'Music on') : musicText('musicOff', 'Music off');
+    musicButton.setAttribute('aria-pressed', String(on));
   };
+  updateMusicButton();
   const playMusic = (url, volume) => {
     musicTrack.volume = volume;
     if (musicTrack.src !== url || musicTrack.error) musicTrack.src = url;
@@ -889,9 +894,9 @@ if (getImportedMusic || sidecarMusic) {
 $('sound').addEventListener('click',()=>{
   startAudio();muted=!muted;
   if(bus)bus.gain.setTargetAtTime(muted?0:.64,audio.currentTime,.035);
-  musicTrack.muted=muted;
   $('sound').textContent=muted?'Sound off':'Sound on';
   $('sound').setAttribute('aria-pressed',String(muted));
+  musicTrack.muted=muted;
 });
 
 const keys=new Set();
