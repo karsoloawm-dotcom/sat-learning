@@ -7,8 +7,18 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
   const sash = finish(surface(0x575f50, .71, .21), 'iron');
   const glassMat=new T.MeshPhongMaterial({
     color:0x425451, specular:0xf7e4c3, shininess:95, side:T.DoubleSide,
-    combine:T.MixOperation, reflectivity:.36
+    combine:T.MixOperation, reflectivity:.52, transparent:true, depthWrite:false, forceSinglePass:true
   });
+
+  // Thin glazing shows the grass below it face-on and catches more of the sky
+  // at grazing angles. Keep a little body color for dirt on the cut surfaces.
+  glassMat.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <envmap_fragment>', `
+      float grazing=1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.);
+      specularStrength*=mix(.38,1.,grazing*grazing);
+      diffuseColor.a=mix(.38,.93,grazing);
+      #include <envmap_fragment>`);
+  };
 
   // Local X follows the bay, and positive Z points toward the outer side of the building.
   const fore = .164;
@@ -97,7 +107,11 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
       quad(a[2],a[3],b[3],b[2],coreTint,inward);
       quad(a[3],a[4],b[4],b[3],plasterTint,back);
       quad(a[4],a[0],b[0],b[4],plasterTint,inward.clone().negate());
-      if(a[1][1]<b[1][1] && sign*(a[1][0]-b[1][0])>.2) ledges.push(a[2]);
+      if(sign*(a[1][0]-b[1][0])>.2){
+        const seat=v(...a[2]).lerp(v(...b[2]),.32);
+        seat.x-=sign*.024;
+        ledges.push(seat.toArray());
+      }
     }
     const cap=rows[rows.length-1];
     masonryFace(cap[0],cap[1],cap[2],chippedTint,up);
@@ -131,14 +145,15 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
       masonryFace(crown,top,nextTop,plasterTint,up);
       quad(top,edge,nextEdge,nextTop,chippedTint,normal);
       quad(edge,foot,nextFoot,nextEdge,coreTint,normal);
+      masonryFace([x,base,z],foot,nextFoot,coreTint,v(0,-1,0));
     });
   }
   fragment(left+1.22,-.02,.01,.43,[[-1.1,-.17],[.69,-.24],[1.18,.00],[.86,.28],[-1,.29]],-.11,0);
   fragment(right-1.03,.08,0,.34,[[-.93,-.23],[.96,-.22],[.96,.21],[-.65,.24]],.16,0);
-  bound(left+.18,.15,left+.43,.19,.46);
-  bound(right-.24,.15,right-.46,.19,.46);
-  bound(left+.22,depth-.08,left+.78,depth-.08,.51);
-  bound(right-.25,depth-.08,right-.79,depth-.08,.51);
+  bound(left+.18,.08,left+1.24,.10,.45);
+  bound(right-.18,.08,right-.79,.10,.42);
+  bound(left+.22,depth-.10,left+1.34,depth-.10,.46);
+  bound(right-.22,depth-.10,right-1.24,depth-.10,.46);
 
   // What is left of the window is a real opening. Jagged pieces remain in the bent steel sash.
   piece(cube,sash,left+.94,.55,-.27,1.02,.086,.10);
@@ -247,7 +262,7 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
     [-1.25,.08,-2.31],[.67,.12,-1.90],[.54,.042,-3.93]]){
     for(let i=0;i<8;i++){
       const w=.036+.058*random();
-      piece(mossStone,moss,x+(random()-.5)*.20,y-.02+random()*.024,z+(random()-.5)*.13,
+      piece(mossStone,moss,x+(random()-.5)*.075,y-.012+random()*.012,z+(random()-.5)*.055,
         w*(1+random()),w*.47,w,random()*.4,random()*6,random()*.4);
     }
   }
@@ -258,7 +273,7 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
     for(const color of [root,root,tip]) plantC.push(color.r,color.g,color.b);
   }
   const dryColors=[0x825933,0xa47440,0x9a803f,0x6d6240,0xa08b5e].map(c=>new T.Color(c));
-  // Fold the leaf at the midrib so the low sun picks out one side.
+  // Fold the leaf at the midrib so directional light picks out one side.
   for(const [cx,cz,r,n] of [[left+1,-.52,.66,24],[right-.79,-.54,.69,29],
     [-.74,-1.65,.80,24],[-1.29,-2.24,.63,16],[.13,-4.32,.65,17]]){
     for(let i=0;i<n;i++){
@@ -307,7 +322,7 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
     const x=(random()-.5)*2.25 + Math.sin(a)*run*.72;
     const z=.18-Math.cos(a)*run;
     const size=.105+(1-run/8)*Math.pow(random(),2.1)*.56;
-    const y=Math.max(.035,size*.28);
+    const y=.012+size*.115;
     const mat=i%7===0?footing:(i%3===0?stone:fracture);
     piece(i%11===0?cube:angularStone,mat,x,y,z,size,size*(.44+random()*.33),size*(.63+random()*.6),
       random()*.73,random()*Math.PI*2,random()*.73);
@@ -368,7 +383,8 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
         #include <colorspace_fragment>
       }`
   });
-  group.add(new T.Points(glints,sparkle));
+  const glintPoints=new T.Points(glints,sparkle);
+  glintPoints.renderOrder=2;group.add(glintPoints);
 
   // A sky-only cubemap is six dome draws per lighting change. Reuse the target
   // and defer capture until the current render pass has finished.
