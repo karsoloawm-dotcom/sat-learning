@@ -22,7 +22,7 @@ node tools/courtyard-capture.mjs --out ./courtyard-capture
 
 Options:
 
-- `--out <dir>`: output directory (defaults to `<tmpdir>/courtyard-capture`)
+- `--out <dir>`: output directory (defaults to `D:\ao-scratch\courtyard-capture` on Windows when `D:\` exists, else `<tmpdir>/courtyard-capture`; temporary Chromium user-data-dir profiles are created under the scratch root and deleted automatically after each run)
 - `--variants <list>`: comma-separated `daytime,midnight` (default: `daytime,midnight`)
 - `--viewpoints <list>`: subset of `meadow-start,collapse,pipe-closeup,lake-arrival,door,overview`
 - `--frames <n>`: `requestAnimationFrame` samples per viewpoint (default: `30`)

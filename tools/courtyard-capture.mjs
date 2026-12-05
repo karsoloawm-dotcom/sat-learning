@@ -38,6 +38,14 @@ const VARIANT_ALIASES = {
   midnight: 'midnight',
 };
 
+function defaultScratchRoot() {
+  if (process.env.COURTYARD_SCRATCH_DIR) return path.resolve(process.env.COURTYARD_SCRATCH_DIR);
+  if (process.platform === 'win32' && fs.existsSync('D:\\')) {
+    return path.join('D:\\', 'ao-scratch', 'courtyard-capture');
+  }
+  return path.join(os.tmpdir(), 'courtyard-capture');
+}
+
 function help() {
   console.log(`Suzume flooded-courtyard capture & perf tool
 
@@ -46,7 +54,7 @@ Usage:
 
 Options:
   --out <dir>         Output directory for stills, contact sheet, and perf logs
-                      (default: <tmpdir>/courtyard-capture)
+                      (default: D:\\ao-scratch\\courtyard-capture on Windows if D:\\ exists, else <tmpdir>/courtyard-capture)
   --variants <list>   Comma-separated variants: daytime,midnight (default: daytime,midnight)
   --viewpoints <list> Comma-separated viewpoint IDs (default: all 6)
                       IDs: ${VIEWPOINTS.map((v) => v.id).join(', ')}
@@ -486,17 +494,15 @@ function formatPerfMarkdown(report) {
   return lines.join('\n');
 }
 
-async function makeContactSheet(browser, frames, output, meta) {
+async function makeContactSheet(context, frames, output, meta) {
   const columns = Math.min(3, Math.max(1, frames.length));
   const rows = Math.ceil(frames.length / columns);
   const thumbW = 640;
   const thumbH = 360;
   const labelH = 40;
   const headerH = 44;
-  const sheet = await browser.newPage({
-    viewport: { width: columns * thumbW, height: headerH + rows * (thumbH + labelH) },
-    deviceScaleFactor: 1,
-  });
+  const sheet = await context.newPage();
+  await sheet.setViewportSize({ width: columns * thumbW, height: headerH + rows * (thumbH + labelH) });
   try {
     await sheet.setContent('<!doctype html><html><body style="margin:0;background:#10131c;color:#f5f5f5;font:14px system-ui,sans-serif"></body></html>');
     const data = frames.map((frame) => ({
@@ -599,12 +605,15 @@ async function main() {
     return status;
   }
 
-  const outDir = path.resolve(process.cwd(), options.out || path.join(os.tmpdir(), 'courtyard-capture'));
+  const scratchRoot = defaultScratchRoot();
+  const outDir = path.resolve(process.cwd(), options.out || scratchRoot);
   fs.mkdirSync(outDir, { recursive: true });
   const errorFile = path.join(outDir, 'errors.json');
+  fs.mkdirSync(scratchRoot, { recursive: true });
+  const userDataDir = fs.mkdtempSync(path.join(scratchRoot, 'pw-profile-'));
 
   let server;
-  let browser;
+  let context;
   const errors = [];
   const entries = [];
   const frames = [];
@@ -627,14 +636,14 @@ async function main() {
       ? ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11']
       : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
-    browser = await playwright.chromium.launch({
+    context = await playwright.chromium.launchPersistentContext(userDataDir, {
       headless: true,
       ...(options.channel ? { channel: options.channel } : {}),
       args: launchArgs,
+      viewport: VIEWPORT,
+      deviceScaleFactor: 1,
     });
-
-    const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
-    const page = await context.newPage();
+    const page = context.pages()[0] || await context.newPage();
     page.on('console', (msg) => {
       if (msg.type() === 'error') errors.push({ type: 'console', text: msg.text(), location: msg.location() });
     });
@@ -721,8 +730,6 @@ async function main() {
       }
     }
 
-    await context.close();
-
     if (!frames.length) {
       throw new Error('No frames were captured.');
     }
@@ -740,8 +747,11 @@ async function main() {
       midnightStatus,
       entries,
     };
-    await makeContactSheet(browser, frames, contactSheetPath, report);
+    await makeContactSheet(context, frames, contactSheetPath, report);
     console.log(`Saved ${contactSheetPath}`);
+
+    await context.close();
+    context = null;
 
     const perfJsonPath = path.join(outDir, 'perf.json');
     const perfMdPath = path.join(outDir, 'perf.md');
@@ -750,8 +760,9 @@ async function main() {
     console.log(`Saved ${perfJsonPath}`);
     console.log(`Saved ${perfMdPath}`);
   } finally {
-    if (browser) await browser.close();
+    if (context) await context.close();
     if (server) await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userDataDir, { recursive: true, force: true });
     fs.writeFileSync(errorFile, `${JSON.stringify(errors, null, 2)}\n`);
   }
 
