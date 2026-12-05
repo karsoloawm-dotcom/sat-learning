@@ -1,0 +1,14 @@
+from pathlib import Path
+import sys,base64
+d=Path(sys.argv[1]);w=Path(sys.argv[2])
+base=(d/'template.html').read_text('utf-8-sig')
+lib=(w/'assets/we-will-be-okay/vendor/three.module.min.mjs').read_text(encoding='utf-8')
+license=(w/'assets/we-will-be-okay/vendor/THREE-LICENSE.txt').read_text(encoding='utf-8')
+lib='/*\n'+license+'\n*/\n'+lib
+assert '</script' not in lib.lower()
+packed=base.replace('@@THREE@@',lib).replace('@@APP@@',(d/'walk.mjs').read_text('utf-8-sig'))
+for name,code in [('atlas','sky.png'),('mesh','courtyard.bin.gz')]:
+    packed=packed.replace('@@'+name.upper()+'@@',base64.b64encode((d/code).read_bytes()).decode())
+(d/'Suzume - courtyard walkthrough.html').write_text(packed,encoding='utf-8')
+print('Offline HTML built',len(packed),'characters')
+
