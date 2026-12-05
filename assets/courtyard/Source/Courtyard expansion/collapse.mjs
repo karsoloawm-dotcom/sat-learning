@@ -5,12 +5,9 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
   const footing = finish(surface(0x8d8e75, .92), 'plaster');
   const iron = finish(surface(0x81694b, .83, .23), 'iron');
   const sash = finish(surface(0x575f50, .71, .21), 'iron');
-  const brightGlass = new T.MeshStandardMaterial({
-    color:0xa3d4cd, roughness:.18, metalness:.29, side:T.DoubleSide,
-    emissive:0x334f50, emissiveIntensity:.31
-  });
-  const deepGlass = new T.MeshStandardMaterial({
-    color:0x739f9e, roughness:.27, metalness:.17, side:T.DoubleSide
+  const glassMat=new T.MeshPhongMaterial({
+    color:0x425451, specular:0xf7e4c3, shininess:95, side:T.DoubleSide,
+    combine:T.MixOperation, reflectivity:.36
   });
 
   // Local X follows the bay, and positive Z points toward the outer side of the building.
@@ -154,15 +151,21 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
   piece(cube,sash,left+.22,hall-.26,-.28,.84,.12,.25,0,0,-.19);
   piece(cube,sash,right-.24,hall-.26,-.28,.93,.12,.25,0,0,.12);
 
-  const glassP=[[],[]];
-  function pane(ids, points) {
-    const n = points.length;
-    for(let i=1;i<n-1;i++) glassP[ids].push(...points[0],...points[i],...points[i+1]);
+  const glassP=[];
+  function pane(points){
+    // Even concave fragments of the hanging window must retain their cut edges.
+    const flat=points.map(([x,y])=>new T.Vector2(x,y));
+    for(const face of T.ShapeUtils.triangulateShape(flat,[]))
+      for(const index of face) glassP.push(...points[index]);
   }
-  pane(0,[[left+.73,.61,-.294],[-.46-glassOffset,.61,-.30],[-.74-glassOffset,.87,-.29],[-.91-glassOffset,.79,-.295],[-1.03-glassOffset,1.26,-.30],[left+.67,1.5,-.294]]);
-  pane(1,[[left+.67,1.51,-.28],[left+.76,2.52,-.28],[-.86-glassOffset,2.30,-.29],[-1.11-glassOffset,2.06,-.298],[-.91-glassOffset,1.94,-.28],[-1.13-glassOffset,1.59,-.28]]);
-  pane(0,[[right-.76,.61,-.30],[.50+glassOffset,.61,-.32],[.67+glassOffset,.94,-.31],[.77+glassOffset,.84,-.30],[1.03+glassOffset,1.33,-.31],[right-.67,1.24,-.30]]);
-  pane(1,[[right-.65,2.54,-.29],[.95+glassOffset,2.49,-.28],[.83+glassOffset,2.24,-.29],[1.10+glassOffset,2.30,-.29],[1.09+glassOffset,2.06,-.30],[right-.69,1.82,-.28]]);
+  pane([[left+.64,.61,-.294],[left+1.51,.61,-.31],[left+1.29,.80,-.31],
+    [left+1.14,.75,-.30],[left+1.01,1.17,-.30],[left+.68,1.45,-.294]]);
+  pane([[left+.72,1.62,-.26],[left+.62,2.51,-.28],[left+1.24,2.32,-.42],
+    [left+1.01,2.09,-.34],[left+1.11,1.91,-.33]]);
+  pane([[right-.76,.61,-.30],[right-1.49,.61,-.34],[right-1.31,.92,-.33],
+    [right-1.15,.82,-.32],[right-.98,1.26,-.31],[right-.68,1.18,-.30]]);
+  pane([[right-.65,2.54,-.29],[right-1.33,2.49,-.38],[right-1.49,2.28,-.42],
+    [right-1.15,2.32,-.34],[right-1.12,2.02,-.32],[right-.69,1.82,-.28]]);
 
   // Bent steel follows a few shared reinforcement courses. Each run has its
   // own tear length and deflects in depth as well as under gravity.
@@ -313,29 +316,75 @@ function buildCollapse({center, tangent, out, width, hall, depth}) {
     [-.71,-1.04,.76,28],[.8,-1.31,.52,19],[-1.44,-2.63,.58,24],
     [.47,-3.80,.64,31],[1.44,-5.08,.32,16]
   ];
+  const glintP=[],glintN=[];
   for(const [cx,cz,r,count] of clusters)for(let i=0;i<count;i++){
-    const a=random()*Math.PI*2,b=random()*Math.PI*2;
-    const dist=Math.sqrt(random())*r;
+    const a=random()*Math.PI*2, b=random()*Math.PI*2, dist=Math.sqrt(random())*r;
     const x=cx+Math.cos(a)*dist,z=cz+Math.sin(a)*dist*.82;
-    const big=i<4, length=big?.118+random()*.11:.033+random()*.087;
-    const wide=length*(.29+random()*.48);
+    const length=i<4?.12+random()*.12:.037+random()*.082;
+    const wide=length*(.22+random()*.4);
     const dx=Math.cos(b)*length,dz=Math.sin(b)*length;
     const sx=-Math.sin(b)*wide,sz=Math.cos(b)*wide;
-    const y=big?.073+random()*.043:.027+random()*.057;
-    pane((i+count)%2,[
-      [x-dx*.56,y*.85,z-dz*.56],
-      [x+sx*.77,y*.67,z+sz*.77],
-      [x+dx,y+wide*.18,z+dz],
-      [x-sx*.42+dx*.17,y*1.22,z-sz*.42+dz*.17]
-    ]);
+    // One edge touches the dirt. Most pieces lie flat, a few are wedged on end.
+    const lift=wide*(.2+random()*(i%4===0?2.4:.8));
+    const heel=[x-dx*.60,.019,z-dz*.60],cut=[x+sx*.81,.019+lift,z+sz*.81];
+    const tip=[x+dx,.022+lift*.52,z+dz],corner=[x-sx*.49,.020,z-sz*.49];
+    glassP.push(...heel,...cut,...tip,...heel,...tip,...corner);
+    if(i<15){
+      const normal=v(...cut).sub(v(...heel)).cross(v(...tip).sub(v(...heel))).normalize();
+      if(normal.y<0) normal.negate();
+      glintP.push(...cut);glintN.push(...normal.toArray());
+    }
   }
-  for(let i=0;i<glassP.length;i++){
-    const geometry=new T.BufferGeometry();
-    geometry.setAttribute('position',new T.Float32BufferAttribute(glassP[i],3));
-    geometry.computeVertexNormals();
-    const shards=rigid(geometry,i===0?brightGlass:deepGlass,'Shattered glazing and scattered glass',0,0,0);
-    shards.castShadow=false;
-  }
+  const glassGeo=new T.BufferGeometry();
+  glassGeo.setAttribute('position',new T.Float32BufferAttribute(glassP,3));
+  glassGeo.computeVertexNormals();
+  const shards=rigid(glassGeo,glassMat,'Shattered glazing and scattered glass',0,0,0);
+  shards.castShadow=false;
+
+  // The dome loads after the ring. Sample it once, outside the active render
+  // pass, without drawing the courtyard, updating its shadows, or loading art.
+  shards.onBeforeRender=()=>{
+    shards.onBeforeRender=()=>{};
+    queueMicrotask(()=>{
+      const probeScene=new T.Scene(), dome=sky.clone();
+      dome.position.set(0,0,0);probeScene.add(dome);
+      const earthGeometry=new T.PlaneGeometry(990,990);
+      const earthMaterial=new T.MeshBasicMaterial({color:0x424c37,fog:false});
+      const earth=new T.Mesh(earthGeometry,earthMaterial);
+      earth.rotation.x=-Math.PI/2;earth.position.y=-1;probeScene.add(earth);
+      const target=new T.WebGLCubeRenderTarget(128,{generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
+      const probe=new T.CubeCamera(.1,1000,target);
+      probe.update(renderer,probeScene);
+      glassMat.envMap=target.texture;glassMat.needsUpdate=true;
+      earthGeometry.dispose();earthMaterial.dispose();
+    });
+  };
+
+  const glints=new T.BufferGeometry();
+  glints.setAttribute('position',new T.Float32BufferAttribute(glintP,3));
+  glints.setAttribute('facetNormal',new T.Float32BufferAttribute(glintN,3));
+  const sparkle=new T.ShaderMaterial({
+    uniforms:{toSun:{value:sun.position.clone().sub(sun.target.position).normalize()}},
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    vertexShader:`attribute vec3 facetNormal;uniform vec3 toSun;varying float strength;
+      void main(){
+        vec4 world=modelMatrix*vec4(position,1.);
+        vec3 n=normalize(mat3(modelMatrix)*facetNormal);
+        vec3 halfVec=normalize(toSun+normalize(cameraPosition-world.xyz));
+        strength=smoothstep(.969,.999,dot(n,halfVec))*smoothstep(.02,.26,dot(n,toSun));
+        vec4 eye=modelViewMatrix*vec4(position,1.);
+        gl_PointSize=clamp(19./max(1.,-eye.z),1.,6.);
+        gl_Position=projectionMatrix*eye;
+      }`,
+    fragmentShader:`varying float strength;
+      void main(){
+        vec2 p=abs(gl_PointCoord*2.-1.);
+        float star=pow(max(0.,1.-min(p.x*5.+p.y,p.y*5.+p.x)),1.6);
+        gl_FragColor=vec4(1.,.83,.54,star*strength*.9);
+        #include <colorspace_fragment>
+      }`
+  });
+  group.add(new T.Points(glints,sparkle));
   for(const [geometry,byMat] of pools)for(const [material,matrices] of byMat){
     const mesh=new T.InstancedMesh(geometry,material,matrices.length);
     matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
