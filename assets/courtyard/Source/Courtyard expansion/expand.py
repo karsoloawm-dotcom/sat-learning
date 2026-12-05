@@ -122,6 +122,7 @@ edit('    if(i%6===2){',"""    if(!passage && (i%33===12 || i%33===13 || i%33===
     }
     if(i%6===2){""")
 span('const waveField =','const MAX_DROPS=',piece('lake'))
+edit('const cutAtWater=',piece('door-light')+'lightThreshold();\nconst cutAtWater=')
 if 'function updateMeadow(' in script:
     edit('  camera.updateMatrixWorld();','  camera.updateMatrixWorld();\n  updateMeadow(camera);')
 (stage/'walk.mjs').write_text(script,encoding='utf-8')
