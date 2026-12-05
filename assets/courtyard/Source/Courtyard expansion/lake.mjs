@@ -11,8 +11,9 @@ const waveField = `
   }
 `;
 const lakeSunDirection=sun.position.clone().sub(sun.target.position).normalize();
+const lakeNight={value:0};
 const waterMat=new T.ShaderMaterial({
-  uniforms:{sunDirection:{value:lakeSunDirection},clock:{value:0},driftTime:time,shadowDepth:{value:null},shadowTransform:{value:sun.shadow.matrix},bedMap:{value:floorMap},reflection:{value:reflectMap.texture},
+  uniforms:{night:lakeNight,sunDirection:{value:lakeSunDirection},clock:{value:0},driftTime:time,shadowDepth:{value:null},shadowTransform:{value:sun.shadow.matrix},bedMap:{value:floorMap},reflection:{value:reflectMap.texture},
     reflectionMatrix:{value:reflectMatrix},events:{value:events},basin:{value:new T.Vector3(COURT.waterX,COURT.cz,COURT.waterZ)}},
   vertexShader: waveField+`
     uniform mat4 reflectionMatrix;
@@ -41,7 +42,7 @@ const waterMat=new T.ShaderMaterial({
       }
       return sum*.25;
     }
-    varying float inland; uniform vec3 sunDirection;
+    varying float inland; uniform vec3 sunDirection; uniform float night;
     uniform float clock;uniform sampler2D bedMap,reflection;uniform vec3 events[14],basin;
     varying vec3 point;varying vec4 projected;
     void main(){
@@ -90,6 +91,7 @@ const waterMat=new T.ShaderMaterial({
       bed=mix(bed,bed*vec3(1.14,1.03,.76),shallow);
       vec3 trans=exp(-travel*vec3(2.26,1.21,1.06));
       vec3 through=bed*(1.07+sunlight*(.61+.61*light))*trans+vec3(.028,.137,.133)*(.84+.16*sunlight)*(1.-trans);
+      through*=mix(vec3(1.),vec3(.043,.077,.14),night);
       // Keep distant masonry legible as thin, broken reflections. Dampen high
       // spatial frequencies toward the horizon where many wavelets share a pixel.
       vec2 offset=slope*mix(vec2(.012,.029),vec2(.026,.060),small);
@@ -100,14 +102,22 @@ const waterMat=new T.ShaderMaterial({
       float spec=max(dot(n,halfVec),0.);
       float feather=pow(spec,86.);
       float sparks=pow(spec,600.+small*350.);
-      vec3 glitter=vec3(1.,.66,.27)*sunlight*(.22*feather+2.6*sparks);
-      vec3 result=mix(through,ref,fresnel)+glitter+vec3(.39,.56,.55)*foam*.44;
+      vec3 glitter=mix(vec3(1.,.90,.63),vec3(.35,.53,.86),night)*sunlight*(.22*feather+2.6*sparks);
+      float spill=exp(-dot(p-vec2(0.,basin.y),p-vec2(0.,basin.y))*.83);
+      vec3 result=mix(through,ref,fresnel)+glitter+night*spill*vec3(.065,.030,.009)
+        +mix(vec3(.39,.56,.55),vec3(.07,.13,.22),night)*foam*.44;
       gl_FragColor=vec4(result,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`
 });
 
+waterMat.userData.handlesCourtyardLighting=true;
+function setLakeLighting({mode,direction}){
+  lakeNight.value=mode==='midnight'?1:0;
+  lakeSunDirection.copy(direction).normalize();
+  reflectionTimer=Infinity;
+}
 
 // Interpolate the same sampled shoreline distance used by the walker and reeds.
 const waterGrid=new T.PlaneGeometry(COURT.waterX*2,COURT.waterZ*2,176,136);
@@ -122,6 +132,8 @@ scene.add(water);
 const cutAtWater=new T.Plane(v(0,1,0),-.012);
 const dir=new T.Vector3(),look=new T.Vector3();
 let reflectionTimer=Infinity;
+if(window.courtyardLighting)setLakeLighting(window.courtyardLighting);
+window.addEventListener('courtyard-lighting',event=>setLakeLighting(event.detail));
 function drawReflection(){
   camera.getWorldDirection(dir);
   reflected.position.copy(camera.position);reflected.position.y*=-1;

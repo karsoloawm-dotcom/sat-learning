@@ -8,13 +8,17 @@ function lightThreshold() {
   timber.onBeforeCompile=shader=>{
     previous(shader);
     shader.uniforms.thresholdSun={value:lakeSunDirection};
-    shader.fragmentShader='uniform vec3 thresholdSun;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+    shader.uniforms.thresholdNight=lakeNight;
+    shader.fragmentShader='uniform vec3 thresholdSun; uniform float thresholdNight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 nWorld=inverseTransformDirection(normal,viewMatrix);
       float side=sign(thresholdSun.x);
       float jamb=smoothstep(.47,.55,side*localPoint.x);
       float lintel=smoothstep(2.212,2.28,localPoint.y);
       float bevel=pow(max(0.,dot(nWorld,thresholdSun)),2.);
-      outgoingLight+=vec3(1.,.52,.13)*(.24*bevel+.60*max(jamb,lintel));
+      outgoingLight+=vec3(1.,.60,.27)*(.12*bevel+.28*max(jamb,lintel));
+      float seam=(1.-smoothstep(.004,.024,abs(abs(localPoint.x)-.435)))
+        *smoothstep(.12,.43,localPoint.y)*(1.-smoothstep(2.06,2.12,localPoint.y));
+      outgoingLight+=thresholdNight*vec3(1.,.48,.16)*(.043+.29*seam);
       #include <opaque_fragment>
     `);
   };
@@ -24,7 +28,7 @@ function lightThreshold() {
   const base=v(.24,.04,COURT.cz+.16);
   const geometry=new T.PlaneGeometry(1,1);
   const material=new T.ShaderMaterial({
-    uniforms:{foot:{value:base},toSun:{value:lakeSunDirection}},
+    uniforms:{foot:{value:base},toSun:{value:lakeSunDirection},night:lakeNight},
     transparent:true,depthWrite:false,side:T.DoubleSide,
     vertexShader:`
       uniform vec3 foot,toSun;
@@ -39,12 +43,14 @@ function lightThreshold() {
       }`,
     fragmentShader:`
       varying vec2 beamUv;
+      uniform float night;
       void main(){
         float x=beamUv.x*2.-1.;
         float drift=.09*sin(beamUv.y*4.);
         float mist=exp(-4.*x*x)+.38*exp(-70.*(x+.36-drift)*(x+.36-drift));
         float ends=smoothstep(0.,.10,beamUv.y)*(1.-smoothstep(.42,1.,beamUv.y));
-        gl_FragColor=vec4(1.,.74,.38,mist*ends*.106);
+        gl_FragColor=vec4(mix(vec3(1.,.90,.72),vec3(.48,.61,.86),night),
+          mist*ends*mix(.095,.054,night));
         #include <colorspace_fragment>
       }`
   });
