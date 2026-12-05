@@ -63,7 +63,8 @@ const waterMat=new T.ShaderMaterial({
       }
       vec3 n=normalize(vec3(-slope.x,1.,-slope.y)),view=normalize(cameraPosition-point);
       float ndv=clamp(dot(n,view),0.,1.);
-      float shallow=1.-smoothstep(.03,6.,-inland);
+      float shelf=3.7+1.6*sin(p.x*.19+p.y*.08)+1.2*cos(p.y*.31-p.x*.04);
+      float shallow=1.-smoothstep(.03,shelf,-inland);
       float depth=mix(1.38,.075,shallow);
       // The old south gate footway continues under the silt to the threshold.
       float along=p.y-basin.y;
@@ -71,7 +72,9 @@ const waterMat=new T.ShaderMaterial({
       float erosion=.12*sin(p.y*3.2+p.x)+.14*sin(p.x*4.1-p.y*.83);
       float path=(1.-smoothstep(.54,1.30,abs(p.x-trackX)+erosion))
         *smoothstep(-1.,.6,along);
-      depth=mix(depth,min(depth,.32),path*.84);
+      float deposit=texture2D(bedMap,p*.092+vec2(.12,.71)).g;
+      path*=.25+.66*smoothstep(.06,.34,deposit);
+      depth=mix(depth,min(depth,.52),path*.80);
       depth+=.045*sin(p.x*.51+p.y*.23)*sin(p.y*.36);
       vec3 bent=refract(-view,n,.750);
       float travel=depth/max(.33,-bent.y);
@@ -80,7 +83,7 @@ const waterMat=new T.ShaderMaterial({
       vec2 sedimentUv=vec2(.037*bottom.x+.019*bottom.y,.017*bottom.x-.028*bottom.y);
       vec3 sediment=texture2D(bedMap,sedimentUv).rgb;
       bed=mix(bed,sediment*.53+vec3(.066,.073,.041),smoothstep(.41,1.25,depth));
-      bed=mix(bed,vec3(.40,.32,.20)*(.60+sediment.g),path*.56);
+      bed=mix(bed,vec3(.34,.29,.21)*(.60+sediment.g),path*.43);
       float weed=texture2D(bedMap,bottom*.069+vec2(.19,.58)).g;
       bed*=mix(vec3(.91,.94,.71),vec3(1.12,1.12,.98),smoothstep(.08,.34,weed));
       float sunlight=sunAt(vec3(bottom.x,.054,bottom.y));
@@ -102,7 +105,7 @@ const waterMat=new T.ShaderMaterial({
       float spec=max(dot(n,halfVec),0.);
       float feather=pow(spec,86.);
       float sparks=pow(spec,600.+small*350.);
-      vec3 glitter=mix(vec3(1.,.90,.63),vec3(.35,.53,.86),night)*sunlight*(.22*feather+2.6*sparks);
+      vec3 glitter=mix(vec3(1.,.90,.63),vec3(.17,.27,.46),night)*sunlight*(.22*feather+2.6*sparks);
       float spill=exp(-dot(p-vec2(0.,basin.y),p-vec2(0.,basin.y))*.83);
       vec3 result=mix(through,ref,fresnel)+glitter+night*spill*vec3(.065,.030,.009)
         +mix(vec3(.39,.56,.55),vec3(.07,.13,.22),night)*foam*.44;

@@ -20,14 +20,14 @@ def piece(name):
     if os.environ.get('COURTYARD_LAYOUT_PREVIEW')!='1':raise FileNotFoundError(path)
     return {'meadow':'function buildMeadow(){}\n','collapse':'function buildCollapse(){}\n'}[name]
 
-span('const COURT=','function annulus(',piece('layout')+piece('shoreline'))
+span('const COURT=','function annulus(',piece('layout'))
 edit('const steps=96, p=[],f=[];', 'const steps=384, p=[],f=[];')
 span('function addCourtyardGround(){','function buildRing(){','''function addCourtyardGround(){
-  const bank=surface(dryTint),edge=surface(0x898b64);
-  for(const m of [bank,edge]){m.side=T.DoubleSide;finish(m,'plaster');}
+  const bank=surface(dryTint);
+  bank.side=T.DoubleSide;finish(bank,'plaster');
   const bed=box('Flood bed and outer earth',0,-.90,COURT.cz,357,.46,302,bank);
   bed.castShadow=false;
-  buildShoreline();
+  annulus('Soft waterline',COURT.waterX,COURT.waterZ,1,1.017,-.013,.164,edge);
   annulus('Earth under meadow',COURT.waterX,COURT.waterZ,1.017,2.08,.164,.164,bank);
 }
 
@@ -70,9 +70,7 @@ edit("    if(!passage && (i===9 || i===10 || i===13 || i===14 || i===22)){","   
 edit("const r=15.8;","const r=15.8;")
 edit("return [expandX(x+k*(r*Math.sin(x/r)-x)),expandZ(-y+k*r*(1-Math.cos(x/r)))];","return onNorthWing(expandX(x+k*(r*Math.sin(x/r)-x)),expandZ(-y+k*r*(1-Math.cos(x/r))));")
 edit("if(Math.hypot(x/31.8,(z+7)/32.8)>1)return true;","if(basinRadius(x,z)>1.72)return true;")
-edit("basinRadius(x,z)<1","shoreDistance(x,z)<0")
-edit("return T.MathUtils.clamp((basinRadius(x,z)-1)/.073,0,1)*.164;",
-     "return Math.max(0, bankHeight(shoreDistance(x,z)));")
+edit("(basinRadius(x,z)-1)/.073","(basinRadius(x,z)-1)/.017")
 span('function growBanks() {','function restoreServiceBay() {',piece('meadow')+piece('collapse'))
 edit('growBanks();','buildMeadow();')
 edit('r=33+row*10+random()*4;', 'r=1.50+row*.16+random()*.08;')
@@ -89,6 +87,9 @@ edit('sun.position.set(-6.5,14,22);sun.target.position.set(-1,0,-12);','sun.posi
 edit('left:-37,right:37,top:37,bottom:-35,near:1,far:107','left:-119,right:119,top:110,bottom:-112,near:5,far:340')
 edit('sun.shadow.mapSize.set(3072,3072);','sun.shadow.mapSize.set(4096,4096);')
 edit('sun.shadow.normalBias=.033','sun.shadow.normalBias=.055')
+span('      float shoal=','      depth+=','''      float shallow=smoothstep(.91,1.,shore);
+''')
+edit('new T.PlaneGeometry(COURT.waterX*2,COURT.waterZ*2,164,126)','new T.PlaneGeometry(COURT.waterX*2,COURT.waterZ*2,288,224)')
 edit("'ArrowLeft','ArrowRight']);","'ArrowLeft','ArrowRight','ShiftLeft','ShiftRight']);")
 edit('const speed=wet?1.92:2.55,scale=dt*speed/Math.hypot(f,r);','''const brisk=keys.has('ShiftLeft')||keys.has('ShiftRight');
   const speed=wet?(brisk?4.1:1.92):(brisk?5.8:2.55),scale=dt*speed/Math.hypot(f,r);''')
@@ -121,7 +122,13 @@ edit('    if(i%6===2){',"""    if(!passage && (i%33===12 || i%33===13 || i%33===
       bar(rust,-half+.55,hall+crown*.64,-.26,w*.48,.074,.115,.66);
     }
     if(i%6===2){""")
-span('const waveField =','const MAX_DROPS=',piece('lake'))
+# Replace the polish lake as a unit, after the ring and turf have been composed.
+edit("annulus('Soft waterline',COURT.waterX,COURT.waterZ,1,1.017,-.013,.164,edge);",
+     "buildShoreline();")
+edit("const wetAt=(x,z)=>basinRadius(x,z)<1;","const wetAt=(x,z)=>shoreDistance(x,z)<0;")
+span('function floorAt(x,z){','function canTurn(){',
+     'function floorAt(x,z){return Math.max(0,bankHeight(shoreDistance(x,z)));}\n')
+span('const waveField =','const MAX_DROPS=',piece('shoreline')+piece('lake'))
 edit('const cutAtWater=',piece('door-light')+'lightThreshold();\nconst cutAtWater=')
 if 'function updateMeadow(' in script:
     edit('  camera.updateMatrixWorld();','  camera.updateMatrixWorld();\n  updateMeadow(camera);')
