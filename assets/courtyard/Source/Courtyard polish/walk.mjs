@@ -209,7 +209,7 @@ function finishWindow(mat) {
         paneFilm = vec3(varied.xy, mix(.25, .96, varied.z));
       #endif
       panePoint = (modelMatrix * panePosition).xyz;
-      paneNormal = transpose(mat3(viewMatrix)) * transformedNormal;
+      paneNormal = transposeMat3(mat3(viewMatrix)) * transformedNormal;
       #include <project_vertex>
     `);
     shader.fragmentShader = `
