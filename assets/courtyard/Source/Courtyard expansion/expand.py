@@ -131,7 +131,7 @@ edit("const wetAt=(x,z)=>basinRadius(x,z)<1;","const wetAt=(x,z)=>shoreDistance(
 span('function floorAt(x,z){','function canTurn(){',
      'function floorAt(x,z){return Math.max(0,bankHeight(shoreDistance(x,z)));}\n')
 span('const waveField =','const MAX_DROPS=',piece('shoreline')+piece('lake'))
-edit('const cutAtWater=',piece('door-light')+'lightThreshold();\nconst cutAtWater=')
+edit('const cutAtWater=',piece('door-island')+piece('door-light')+'buildDoorFooting();\nlightThreshold();\nconst cutAtWater=')
 if 'function updateMeadow(' in script:
     edit('  camera.updateMatrixWorld();','  camera.updateMatrixWorld();\n  updateMeadow(camera);')
 (stage/'walk.mjs').write_text(script,encoding='utf-8')
