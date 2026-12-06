@@ -88,7 +88,10 @@ function plantHorizon(){
 }
 
 function buildSummerSky(atlas){
+  const derivatives=renderer.capabilities.isWebGL2 || renderer.extensions.has('OES_standard_derivatives');
   const material=new T.ShaderMaterial({
+    extensions:{derivatives},
+    defines:{SKY_DERIVATIVES:derivatives?1:0},
     uniforms:{clouds:{value:atlas},lightDir:{value:sunDirection},skyTime:time,night:midnight,moonDir:{value:moonDirection}},
     side:T.BackSide,depthWrite:false,
     vertexShader:`varying vec3 ray;
@@ -107,7 +110,10 @@ function buildSummerSky(atlas){
         vec2 cell=uv*frequency, id=floor(cell);
         vec2 center=.19+.62*vec2(starHash(id),starHash(id+13.7));
         float r=length(fract(cell)-center);
-        float width=clamp(length(fwidth(cell))*.45,.035,.26);
+        float width=.09;
+        #if SKY_DERIVATIVES
+          width=clamp(length(fwidth(cell))*.45,.035,.26);
+        #endif
         return (1.-smoothstep(.0,width+.046,r))*step(.925,starHash(id+23.4));
       }
       void main(){
