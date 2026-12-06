@@ -20,7 +20,8 @@ def piece(name):
     if os.environ.get('COURTYARD_LAYOUT_PREVIEW')!='1':raise FileNotFoundError(path)
     return {'meadow':'function buildMeadow(){}\n','collapse':'function buildCollapse(){}\n'}[name]
 
-span('const COURT=','function annulus(',piece('layout'))
+span('const COURT=','function annulus(',piece('layout')+piece('dome-ribs'))
+edit('buildRing();', 'buildRing();\nbuildDomeRibs();')
 edit('const steps=96, p=[],f=[];', 'const steps=384, p=[],f=[];')
 span('function addCourtyardGround(){','function buildRing(){','''function addCourtyardGround(){
   const bank=surface(dryTint);
