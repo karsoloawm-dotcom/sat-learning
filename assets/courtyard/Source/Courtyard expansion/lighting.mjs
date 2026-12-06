@@ -1,9 +1,11 @@
 // A stationary player reuses the same depth atlas. Switching the key light invalidates it.
 const lightAim=new T.Vector3(), shadowAnchor=new T.Vector2(Infinity,Infinity);
 function followLight(x,z,force=false){
-  if(!force && Math.hypot(x-shadowAnchor.x,z-shadowAnchor.y)<9)return;
-  shadowAnchor.set(x,z);
-  sun.target.position.set(Math.round(x*2)/2,1,Math.round(z*2)/2);
+  const grid=9;
+  const cellX=Math.round(x/grid),cellZ=Math.round(z/grid);
+  if(!force && cellX===shadowAnchor.x && cellZ===shadowAnchor.y)return;
+  shadowAnchor.set(cellX,cellZ);
+  sun.target.position.set(cellX*grid,1,cellZ*grid);
   sun.position.copy(sun.target.position).addScaledVector(lightAim,96);
   sun.updateMatrixWorld();sun.target.updateMatrixWorld();
   renderer.shadowMap.needsUpdate=true;

@@ -24,6 +24,6 @@ The Blender file is the original editable courtyard scene used for the baked mes
 
 Type **door** in the site Search field. Close the walkthrough to return to Search. The site build ships the playable HTML and reuses the shared Three.js module. The root HTML also runs offline by itself.
 
-Daytime is the default. Use the lighting button or press **T** while walking to switch to midnight. Both modes use the same geometry with reduced motion. The shadow map refreshes after nine metres of movement or a lighting change.
+Daytime is the default. Use the lighting button or press **T** while walking to switch to midnight. Both modes use the same geometry with reduced motion. The shadow map refreshes when the player crosses a nine-metre grid boundary or a lighting change.
 
 For scene integrations, listen for the window event `courtyard-lighting`. Its detail contains `mode` (day or midnight), `sky` (the sky mesh), and `direction` (normalized direction toward the sun or moon). The latest detail is available in `window.courtyardLighting`. Captures can call `window.setCourtyardLighting("midnight")` or open the page with `?time=midnight`.
