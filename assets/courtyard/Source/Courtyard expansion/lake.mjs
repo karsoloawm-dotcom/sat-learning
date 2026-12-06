@@ -38,7 +38,7 @@ const waterMat=new T.ShaderMaterial({
       if(any(lessThan(uv,vec3(0.)))||any(greaterThan(uv,vec3(1.))))return 1.;
       float sum=0.;
       for(int i=0;i<4;i++){
-        vec2 shift=vec2(float(i%2)-.5,float(i/2)-.5)*.00071;
+        vec2 shift=vec2(mod(float(i),2.)-.5,floor(float(i)*.5)-.5)*.00071;
         sum+=step(uv.z-.00041,unpackRGBAToDepth(texture2D(shadowDepth,uv.xy+shift)));
       }
       return sum*.25;
