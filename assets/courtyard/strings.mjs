@@ -18,12 +18,12 @@ export const COURTYARD_STRINGS = {
   // Title & intro
   title: [
     'The Flooded Courtyard',
-    'Sân trường ngập nước',
+    'Sân trong ngập nước',
     '水没した中庭',
   ],
   canvasAria: [
     'First-person view of the flooded courtyard',
-    'Góc nhìn thứ nhất trong sân trường ngập nước',
+    'Góc nhìn thứ nhất trong sân trong ngập nước',
     '水没した中庭の一人称視点',
   ],
   intro: [
@@ -40,12 +40,12 @@ export const COURTYARD_STRINGS = {
   // Start buttons & loading
   loading: [
     'Loading courtyard…',
-    'Đang tải sân trường…',
+    'Đang tải sân trong…',
     '中庭を読み込み中…',
   ],
   enter: [
     'Enter the courtyard',
-    'Vào sân trường',
+    'Vào sân trong',
     '中庭へ入る',
   ],
   startMeadow: [
@@ -61,9 +61,9 @@ export const COURTYARD_STRINGS = {
 
   // Controls help & touch navigation
   helpDesktop: [
-    'WASD to walk · Shift to move faster · Mouse to look · E to try the latch · Esc to pause',
-    'WASD để đi · Shift để đi nhanh · Chuột để nhìn quanh · E để thử mở chốt · Esc để tạm dừng',
-    'WASDで移動 · Shiftで速く歩く · マウスで視点移動 · Eでドアノブを試す · Escで一時停止',
+    'WASD to walk · Shift to move faster · Mouse to look · T to change light · E to try the latch · Esc to pause',
+    'WASD để đi · Shift để đi nhanh · Chuột để nhìn quanh · T để đổi ánh sáng · E để thử mở chốt · Esc để tạm dừng',
+    'WASDで移動 · Shiftで速く歩く · マウスで視点移動 · Tで時間帯を切替 · Eでドアノブを試す · Escで一時停止',
   ],
   moveForward: [
     'Forward',
@@ -183,6 +183,11 @@ export const COURTYARD_STRINGS = {
     'Đóng',
     '閉じる',
   ],
+  leaveCourtyard: [
+    'Leave courtyard',
+    'Rời sân trong',
+    '中庭を出る',
+  ],
 };
 
 function normalizeLang(value) {
@@ -195,13 +200,20 @@ function normalizeLang(value) {
 }
 
 /**
- * Resolve active language (`en`, `vi`, or `ja`) using the site's `LANG`
- * global when present, falling back to `kwd:lang` in localStorage,
- * `<html lang>`, or `navigator.language`.
+ * Resolve active language (`en`, `vi`, or `ja`) using an explicit argument,
+ * the `?lang=` query parameter, the site's `LANG` global when present,
+ * `kwd:lang` in localStorage, `<html lang>`, or `navigator.language`.
  */
 export function resolveLang(explicitLang) {
   const direct = normalizeLang(explicitLang);
   if (direct) return direct;
+
+  try {
+    if (typeof location !== 'undefined' && location.search) {
+      const paramLang = normalizeLang(new URLSearchParams(location.search).get('lang'));
+      if (paramLang) return paramLang;
+    }
+  } catch {}
 
   if (typeof globalThis !== 'undefined' && typeof globalThis.LANG === 'string') {
     const globalLang = normalizeLang(globalThis.LANG);
