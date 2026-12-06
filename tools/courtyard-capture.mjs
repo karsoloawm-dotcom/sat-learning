@@ -60,6 +60,7 @@ Options:
                       IDs: ${VIEWPOINTS.map((v) => v.id).join(', ')}
   --frames <n>        Frame samples per viewpoint for perf stats (default: 30)
   --warmup <n>        Warmup frames before measuring (default: 6)
+  --still-time <sec>  Fixed scene clock (seconds) pinned before each still (default: 0)
   --html <path>       Courtyard HTML path relative to repo root
                       (default: ${DEFAULT_HTML})
   --build-id <id>     Short source commit/build label for contact sheet and perf log
@@ -79,9 +80,10 @@ function parseArgs(argv) {
     else if (arg === '--gpu') args.gpu = true;
     else if (arg === '--keep-hud') args.keepHud = true;
     else if (arg === '--require-midnight') args.requireMidnight = true;
-    else if (['--out', '--variants', '--viewpoints', '--frames', '--warmup', '--html', '--build-id', '--channel'].includes(arg)) {
+    else if (['--out', '--variants', '--viewpoints', '--frames', '--warmup', '--still-time', '--html', '--build-id', '--channel'].includes(arg)) {
       if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`Missing value for ${arg}`);
-      const key = arg === '--build-id' ? 'buildId' : arg.slice(2);
+      const keyMap = { '--build-id': 'buildId', '--still-time': 'stillTime' };
+      const key = keyMap[arg] || arg.slice(2);
       args[key] = argv[++i];
     } else {
       throw new Error(`Unknown option: ${arg}`);
@@ -100,7 +102,7 @@ function npmCli() {
   return candidates.find((candidate) => fs.existsSync(candidate)) || null;
 }
 
-function bootstrapPlaywright(argv) {
+function bootstrapPlaywright(argv, env) {
   if (process.env.COURTYARD_PLAYWRIGHT_BOOTSTRAPPED === '1') return null;
   const cli = npmCli();
   if (!cli) throw new Error('npm was not found next to Node.js. Install Node.js with npm, then retry.');
@@ -116,7 +118,7 @@ function bootstrapPlaywright(argv) {
   ], {
     cwd: ROOT,
     stdio: 'inherit',
-    env: { ...process.env, COURTYARD_PLAYWRIGHT_BOOTSTRAPPED: '1' },
+    env: { ...env, COURTYARD_PLAYWRIGHT_BOOTSTRAPPED: '1' },
   });
   if (child.error) throw child.error;
   return child.status ?? 1;
@@ -229,6 +231,7 @@ function startServer() {
 
 const CAPTURE_HOOK = `
 window.__courtyardOverhead = false;
+window.__courtyardFrozenClock = null;
 
 function __courtyardPos(across, toward) {
   const c = collapseView.center;
@@ -370,6 +373,17 @@ window.__courtyardCapture = {
     // on ao/courtyard/base before A+B merges, only daytime is available.
     return { supported: variant === 'daytime', method: variant === 'daytime' ? 'default-daytime' : null };
   },
+  async freezeStill(clockSeconds = 0) {
+    window.__courtyardFrozenClock = clockSeconds;
+    elapsed = clockSeconds;
+    time.value = clockSeconds;
+    waterMat.uniforms.clock.value = clockSeconds;
+    if (typeof reflectionTimer !== 'undefined') reflectionTimer = Infinity;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  },
+  unfreezeClock() {
+    window.__courtyardFrozenClock = null;
+  },
   async measureFrames(sampleCount = 30, warmup = 6) {
     const samples = [];
     await new Promise((resolve) => {
@@ -406,6 +420,13 @@ window.__courtyardCapture = {
 `;
 
 function injectCaptureHook(html) {
+  const clockAnchor = /([ \t]*)time\.value=reduced\.matches\?0:elapsed;\r?\n[ \t]*waterMat\.uniforms\.clock\.value=elapsed;/;
+  const clockMatches = html.match(new RegExp(clockAnchor.source, 'g')) || [];
+  if (clockMatches.length !== 1) {
+    throw new Error(`Expected exactly 1 clock injection point, found ${clockMatches.length}`);
+  }
+  const clockPatch = `$1if(window.__courtyardFrozenClock!==null){\n$1  elapsed=window.__courtyardFrozenClock;\n$1  time.value=window.__courtyardFrozenClock;\n$1  waterMat.uniforms.clock.value=window.__courtyardFrozenClock;\n$1}else{\n$1  time.value=reduced.matches?0:elapsed;\n$1  waterMat.uniforms.clock.value=elapsed;\n$1}`;
+
   const cameraAnchor = '  camera.updateMatrixWorld();';
   const cameraCount = html.split(cameraAnchor).length - 1;
   if (cameraCount !== 1) {
@@ -415,7 +436,7 @@ function injectCaptureHook(html) {
     camera.position.set(0,149,93);camera.lookAt(0,0,-9);
   }
   camera.updateMatrixWorld();`;
-  let patched = html.replace(cameraAnchor, overviewPatch);
+  let patched = html.replace(clockAnchor, clockPatch).replace(cameraAnchor, overviewPatch);
   const scriptEnd = patched.lastIndexOf('</script>');
   if (scriptEnd === -1) throw new Error('Could not find closing </script> tag in courtyard HTML');
   patched = `${patched.slice(0, scriptEnd)}\n${CAPTURE_HOOK}\n${patched.slice(scriptEnd)}`;
@@ -595,21 +616,30 @@ async function main() {
 
   const frameSamples = options.frames ? Number(options.frames) : 30;
   const warmupFrames = options.warmup ? Number(options.warmup) : 6;
+  const stillTime = options.stillTime !== undefined ? Number(options.stillTime) : 0;
   if (!Number.isInteger(frameSamples) || frameSamples < 1) throw new Error('--frames must be a positive integer');
   if (!Number.isInteger(warmupFrames) || warmupFrames < 0) throw new Error('--warmup must be a non-negative integer');
+  if (!Number.isFinite(stillTime) || stillTime < 0) throw new Error('--still-time must be a non-negative number');
+
+  const scratchRoot = defaultScratchRoot();
+  fs.mkdirSync(scratchRoot, { recursive: true });
+  const scratchTemp = path.join(scratchRoot, 'tmp');
+  fs.mkdirSync(scratchTemp, { recursive: true });
+  process.env.TEMP = scratchTemp;
+  process.env.TMP = scratchTemp;
+  process.env.TMPDIR = scratchTemp;
+  const scratchEnv = { ...process.env, TEMP: scratchTemp, TMP: scratchTemp, TMPDIR: scratchTemp };
 
   const playwright = findPlaywright();
   if (!playwright) {
-    const status = bootstrapPlaywright(process.argv.slice(2));
+    const status = bootstrapPlaywright(process.argv.slice(2), scratchEnv);
     if (status === null) throw new Error('Playwright is unavailable. Run `npx playwright install chromium` and retry.');
     return status;
   }
 
-  const scratchRoot = defaultScratchRoot();
   const outDir = path.resolve(process.cwd(), options.out || scratchRoot);
   fs.mkdirSync(outDir, { recursive: true });
   const errorFile = path.join(outDir, 'errors.json');
-  fs.mkdirSync(scratchRoot, { recursive: true });
   const userDataDir = fs.mkdtempSync(path.join(scratchRoot, 'pw-profile-'));
 
   let server;
@@ -640,6 +670,7 @@ async function main() {
       headless: true,
       ...(options.channel ? { channel: options.channel } : {}),
       args: launchArgs,
+      env: scratchEnv,
       viewport: VIEWPORT,
       deviceScaleFactor: 1,
     });
@@ -703,7 +734,10 @@ async function main() {
       variantsCaptured.push(variant);
 
       for (const vp of selectedViewpoints) {
-        await page.evaluate((viewpoint) => window.__courtyardCapture.applyViewpoint(viewpoint), vp);
+        await page.evaluate((viewpoint) => {
+          window.__courtyardCapture.unfreezeClock();
+          window.__courtyardCapture.applyViewpoint(viewpoint);
+        }, vp);
         const perfRaw = await page.evaluate(
           ({ samples, warmup }) => window.__courtyardCapture.measureFrames(samples, warmup),
           { samples: frameSamples, warmup: warmupFrames },
@@ -713,7 +747,9 @@ async function main() {
 
         const stillName = `${variant}__${vp.id}.png`;
         const stillPath = path.join(outDir, stillName);
+        await page.evaluate((t) => window.__courtyardCapture.freezeStill(t), stillTime);
         await page.screenshot({ path: stillPath });
+        await page.evaluate(() => window.__courtyardCapture.unfreezeClock());
         console.log(`Saved ${stillPath} (median ${stats.medianMs} ms, p95 ${stats.p95Ms} ms)`);
 
         const entry = {
@@ -760,10 +796,24 @@ async function main() {
     console.log(`Saved ${perfJsonPath}`);
     console.log(`Saved ${perfMdPath}`);
   } finally {
-    if (context) await context.close();
-    if (server) await new Promise((resolve) => server.close(resolve));
-    fs.rmSync(userDataDir, { recursive: true, force: true });
-    fs.writeFileSync(errorFile, `${JSON.stringify(errors, null, 2)}\n`);
+    try {
+      if (context) await context.close();
+    } catch (closeErr) {
+      errors.push({ type: 'cleanup', text: closeErr?.stack || String(closeErr) });
+    }
+    try {
+      if (server) await new Promise((resolve) => server.close(resolve));
+    } catch (serverErr) {
+      errors.push({ type: 'cleanup', text: serverErr?.stack || String(serverErr) });
+    }
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true });
+    } catch (rmErr) {
+      errors.push({ type: 'cleanup', text: rmErr?.stack || String(rmErr) });
+    }
+    try {
+      fs.writeFileSync(errorFile, `${JSON.stringify(errors, null, 2)}\n`);
+    } catch {}
   }
 
   if (errors.length) {
