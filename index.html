@@ -1911,7 +1911,7 @@ window.addEventListener("DOMContentLoaded",()=>{const L=document.getElementById(
 const EggSound=(()=>{
   const hosted = false; // The static build ships without optional sound files.
   const SLOTS=[["egg","frieren","Sousou no Frieren"],["egg","yourname","Kimi No Na Wa"],["egg","zenzen","Kimi No Na Wa: the film (Zenzenzense)"],["egg","dreamlantern","Dream Lantern (RADWIMPS)"],["egg","weokay","Daijoubu: We will be okay (RADWIMPS)"],["egg","onevoice","One Voice (Rokudenashi)"],["egg","unmei","Seihantai na Kimi to Boku"],["egg","shelter","Shelter (Porter Robinson & Madeon)"],["egg","tojimari","Suzume: the film (RADWIMPS feat. Toaka)"],["egg","weathering","Tenki No Ko"],["egg","suzume","Suzume No Tojimari"],["egg","spirited","Sen To Chihiro No Kamikakushi"],["egg","violet","Violet Evergarden"],
-    ["egg","byosoku","Byousoku 5 Centimeter"],["egg","koe","Koe no Katachi"],["egg","totoro","Tonari no Totoro"],["egg","howl","Hauru no Ugoku Shiro"],["egg","glt","Shoujo Shuumatsu Ryokou"],["egg","neko","Nakitai Watashi wa Neko o Kaburu"],["egg","anohana","Ano Hana"],
+    ["egg","door","Flooded Courtyard"],["egg","byosoku","Byousoku 5 Centimeter"],["egg","koe","Koe no Katachi"],["egg","totoro","Tonari no Totoro"],["egg","howl","Hauru no Ugoku Shiro"],["egg","glt","Shoujo Shuumatsu Ryokou"],["egg","neko","Nakitai Watashi wa Neko o Kaburu"],["egg","anohana","Ano Hana"],
     ["day","k13","4 Oct 2013 · Kimi No Na Wa"],["day","totoro","16 Apr 1988 · Tonari no Totoro"],["day","spirited","20 Jul 2001 · Sen To Chihiro No Kamikakushi"],["day","howl","20 Nov 2004 · Hauru no Ugoku Shiro"],["day","byosoku","3 Mar 2007 · Byousoku 5 Centimeter"],["day","glt","6 Oct 2017 · Shoujo Shuumatsu Ryokou"],
     ["day","yourname","26 Aug 2016 · Kimi No Na Wa"],["day","koe","17 Sep 2016 · Koe no Katachi"],["day","violet","11 Jan 2018 · Violet Evergarden"],["day","weathering","19 Jul 2019 · Tenki No Ko"],["day","suzume","11 Nov 2022 · Suzume No Tojimari"],["day","frieren","29 Sep 2023 · Sousou no Frieren"],["day","nye","31 Dec · New Year's Eve"],["day","neko","18 Jun 2020 · Nakitai Watashi wa Neko o Kaburu"],["day","seihantai","5 Jul 2026 · Seihantai na Kimi to Boku (full song)"]];
   const cl=v=>Math.max(0,Math.min(1,v));
@@ -1928,10 +1928,13 @@ const EggSound=(()=>{
       forget:s=>tx("readwrite",st=>s?st.delete(s):st.clear(),"songs")}})();
   const BUILT={egg_glt:{asset:"c78cd91f9d067f776f68741aa2c0edea",wrap:"raw",type:"audio/mp4",file:"ugoku-ugoku.m4a",name:"Ugoku, Ugoku (opening)",size:1458178,vol:.85,loop:false,start:0,sync:"ugoku"}};
   const imports = new Map();
+  const courtyardSlot=slot=>slot.split("@")[0]==="egg_door";
+  const courtyardDefaults={vol:.15,loop:true,start:0};
   function merge(){
     cfg=Object.assign({},base,hosted?null:BUILT,loc);
+    for(const slot of Object.keys(cfg))if(courtyardSlot(slot))delete cfg[slot];
     for(const [slot,song] of imports){
-      const original=Object.assign({},DEFAULT_SOUNDS[slot],BUILT[slot],cfg[slot]);
+      const original=Object.assign({},courtyardSlot(slot)?courtyardDefaults:DEFAULT_SOUNDS[slot],BUILT[slot],cfg[slot]);
       cfg[slot]={...original,...song.settings,asset:null,file:"import:"+song.id,local:true,imported:true,type:song.file.type,name:song.file.name,size:song.file.size,
         start:song.settings?.start??(original.start<song.duration?original.start:0),loop:song.settings?.loop??original.loop??slot.startsWith("day_")};
     }
@@ -1961,6 +1964,11 @@ const EggSound=(()=>{
   addEventListener("pointerdown",()=>{const a=ch.day.a;if(a&&a.paused&&hintOn){a.play().catch(()=>{});hintOn=false}},{capture:true,passive:true});
   /* the sound for the language being shown; "every language" (the plain slot) fills in, then any other language */
   function pick(kind,k){const b=kind+"_"+k,L=[b+"@"+LANG,b,b+"@ja",b+"@en",b+"@vi"];return L.find(s=>cfg[s]?.imported)||L.find(s=>cfg[s])||null}
+  // The same-origin courtyard frame plays this browser-local file on demand.
+  window.getCourtyardMusic=()=>{
+    const slot=pick("egg","door"), song=imports.get(slot);
+    return song?{file:song.file,vol:cl(cfg[slot].vol??courtyardDefaults.vol)}:null;
+  };
   function egg(k,from){const s=k?pick("egg",k):null;if(s)start("egg",s,from===undefined?Sky.eggLen(k):0,from);else stop("egg",true)}
   function day(k){wantDay=k||null;const s=k?pick("day",k):null;if(s===ch.day.slot)return;if(s)start("day",s);else stop("day",true)}
   /* the shared table changed: drop stale files, follow the current day */
@@ -2069,18 +2077,17 @@ const EggSound=(()=>{
     songBusy=false;
     merge();
   }
-  function addSongs(files){
+  function addSongs(files,selectedSlot){
     return changeSongs(async()=>{
       const claimed=new Set();
       for(const file of files){
         const id=crypto.getRandomValues(new Uint32Array(4)).join("-");
         const supported=formats.test(file.name.normalize("NFKC"));
-        const slot=supported?matchName(file):null;
         const duration=supported?await mediaDuration(file):null;
         const song={id,file,duration};
         pending.set(id,song);
         if(duration===null){song.error="invalid";continue}
-        const target=slot||matchDuration(duration);
+        const target=selectedSlot||matchName(file)||matchDuration(duration);
         if(!target)continue;
         if(claimed.has(target)){song.error="duplicate";continue}
         await assignSong(song,target);
@@ -2164,7 +2171,7 @@ const EggSound=(()=>{
   function panel(){const m=document.getElementById("sndmenu");if(!m||m.hidden)return;const ae=document.activeElement,fo=ae&&ae.closest&&ae.closest(".sn-strip")&&ae.closest("[data-s]").dataset.s,lf=ae&&ae.matches&&ae.matches(".sn-lyr textarea")?[ae.selectionStart,ae.selectionEnd,ae.scrollTop]:null;
     const row=([kind,k,name])=>{const s=slotOf(kind,k),c=cfg[s],b=kind+"_"+k,cur=tab[b]||LANG;return `<div class="sn-row" data-s="${s}"><div class="sn-top"><b class="sn-name"></b><span class="sn-file"></span></div><div class="sn-langs" role="group" aria-label="${T("snd_lang")}">${LANGS.map(([l,lbl])=>`<button type="button" class="sn-lt" data-l="${l}" aria-pressed="${l===cur}">${l==="all"?T(lbl):lbl}${cfg[l==="all"?b:b+"@"+l]?'<i class="sn-has"></i>':""}</button>`).join("")}</div>
       <div class="sn-ctl"><label class="ghost sn-up">${c?"⟳ "+T("snd_rep"):"⬆ "+T("snd_up")}<input type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.oga,.opus,.flac,.aac,.webm,.mp4"${busy[s]?" disabled":""}></label>
-      ${c?`<button type="button" class="ghost sn-test">${testing===s?"■ "+T("snd_stop"):"▶ "+T("snd_test")}</button><label class="sn-vol">🔊<input type="range" min="0" max="1" step="0.05" value="${c.vol??.8}" aria-label="Volume"></label><label class="sn-loop"><input type="checkbox"${c.loop?" checked":""}> ${T("snd_loop")}</label><button type="button" class="ghost sn-del" aria-label="${T("snd_del")}">✕</button>`:""}</div>${c&&kind==="egg"?`<div class="sn-clip"><div class="sn-strip"><canvas aria-hidden="true"></canvas><input type="range" min="0" step="0.5" aria-label="${T("snd_clip")}"></div><span class="sn-ct" aria-live="polite"></span></div>`:""}${kind==="egg"&&k==="unmei"?`<details class="sn-lyr"${lyrOpen?" open":""}><summary>📝 ${T("snd_lyr")}</summary><p class="sn-note">${T("snd_lyr_tip")}</p><textarea rows="6" spellcheck="false" aria-label="${T("snd_lyr")}"></textarea><div class="sn-ctl"><button type="button" class="ghost sn-lsave">${T("snd_lyr_save")}</button><span class="sn-lmsg" aria-live="polite"></span></div></details>`:""}<div class="sn-msg" aria-live="polite"></div></div>`};
+      ${c?`<button type="button" class="ghost sn-test">${testing===s?"■ "+T("snd_stop"):"▶ "+T("snd_test")}</button><label class="sn-vol">🔊<input type="range" min="0" max="1" step="0.05" value="${c.vol??.8}" aria-label="Volume"></label>${courtyardSlot(s)?"":`<label class="sn-loop"><input type="checkbox"${c.loop?" checked":""}> ${T("snd_loop")}</label>`}<button type="button" class="ghost sn-del" aria-label="${T("snd_del")}">✕</button>`:""}</div>${c&&kind==="egg"&&!courtyardSlot(s)?`<div class="sn-clip"><div class="sn-strip"><canvas aria-hidden="true"></canvas><input type="range" min="0" step="0.5" aria-label="${T("snd_clip")}"></div><span class="sn-ct" aria-live="polite"></span></div>`:""}${kind==="egg"&&k==="unmei"?`<details class="sn-lyr"${lyrOpen?" open":""}><summary>📝 ${T("snd_lyr")}</summary><p class="sn-note">${T("snd_lyr_tip")}</p><textarea rows="6" spellcheck="false" aria-label="${T("snd_lyr")}"></textarea><div class="sn-ctl"><button type="button" class="ghost sn-lsave">${T("snd_lyr_save")}</button><span class="sn-lmsg" aria-live="polite"></span></div></details>`:""}<div class="sn-msg" aria-live="polite"></div></div>`};
     if(!m.firstChild){
       m.innerHTML='<b class="pm-h" id="snd-title"></b><div class="sn-settings"></div>';
       m.firstElementChild.after(songImporter());
@@ -2178,12 +2185,14 @@ const EggSound=(()=>{
         lz.querySelector(".sn-lmsg").textContent=lyrMsg||lyrInfo(ta.value);lz.querySelector(".sn-lsave").onclick=async()=>{const t=ta.value;lyrMsg=await saveLyr(t);if(lyrDraft===t)lyrDraft=null;panel()}}
       el.querySelector("input[type=file]").onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)upload(s,kind,f)};
       if(!c)return;
-      el.querySelector(".sn-test").onclick=()=>{if(testing===s){stop("egg",true);testing=null}else{testing=s;start("egg",s,Sky.eggLen(s.slice(4).split("@")[0]));const a0=()=>{if(ch.egg.slot!==s){testing=null;panel()}else setTimeout(a0,500)};setTimeout(a0,500)}panel()};
+      el.querySelector(".sn-test").onclick=()=>{if(testing===s){stop("egg",true);testing=null}else{testing=s;start("egg",s,courtyardSlot(s)?0:Sky.eggLen(s.slice(4).split("@")[0]));const a0=()=>{if(ch.egg.slot!==s){testing=null;panel()}else setTimeout(a0,500)};setTimeout(a0,500)}panel()};
       el.querySelector(".sn-vol input").onchange=e=>save(s,{vol:+e.target.value});
       el.querySelector(".sn-vol input").oninput=e=>{for(const c2 of ["egg","day"])if(ch[c2].slot===s&&ch[c2].a)ch[c2].a.volume=+e.target.value*(c2==="day"?dayVol:1)};
-      el.querySelector(".sn-loop input").onchange=e=>save(s,{loop:e.target.checked});
       el.querySelector(".sn-del").onclick=()=>remove(s);
-      if(kind==="egg")clipUi(el,s,k)});
+      if(!courtyardSlot(s)){
+        el.querySelector(".sn-loop input").onchange=e=>save(s,{loop:e.target.checked});
+        if(kind==="egg")clipUi(el,s,k);
+      }});
     if(fo){const r=m.querySelector(`[data-s="${fo}"] .sn-strip input`);if(r&&!r.hidden)r.focus()}
     if(lf){const t=m.querySelector(".sn-lyr textarea");if(t){t.focus();t.setSelectionRange(lf[0],lf[1]);t.scrollTop=lf[2]}}}
   const fmt=t=>Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0"),waves={};
@@ -2201,7 +2210,8 @@ const EggSound=(()=>{
     r.oninput=show;r.onchange=()=>{save(s,{start:+r.value});if(testing===s){cfg[s].start=+r.value;start("egg",s,len)}};show()}
   const keepLoc=()=>store.set("sndLocal",loc);
   async function save(s,patch){if(imports.has(s)){const song=imports.get(s);await changeSongs(()=>assignSong({...song,settings:{...song.settings,...patch}},s));return}if(cfg[s]&&cfg[s].local){Object.assign(loc[s],patch);keepLoc();merge();return}try{await db.doc("sounds/"+s).update(patch)}catch(e){msg[s]=T("snd_err")+" ("+(e&&e.code||"error")+")";panel()}}
-  async function upload(s,kind,f){const ext=(f.name.split(".").pop()||"").toLowerCase(),raw=/^(m4a|mp4|m4b|webm)$/.test(ext)||/^(audio\/(mp4|x-m4a|m4a|webm)|video\/(mp4|webm))$/.test(f.type);
+  async function upload(s,kind,f){if(courtyardSlot(s))return addSongs([f],s);
+    const ext=(f.name.split(".").pop()||"").toLowerCase(),raw=/^(m4a|mp4|m4b|webm)$/.test(ext)||/^(audio\/(mp4|x-m4a|m4a|webm)|video\/(mp4|webm))$/.test(f.type);
     const rawType=ext==="webm"||/webm/.test(f.type)?"video/webm":"video/mp4",lim=raw?20*1048576:14.5*1048576;msg[s]="";
     if(!shared){/* this device only */if(f.size>80*1048576){msg[s]=T("snd_big");panel();return}busy[s]=true;panel();
       try{await idb.put(s,f);const old=loc[s]||cfg[s],at=Date.now();loc[s]={local:true,file:"local:"+at,type:f.type,name:f.name.slice(0,120),size:f.size,vol:old&&old.vol!=null?old.vol:.8,loop:old&&old.loop!=null?old.loop:kind==="day",start:0,at};keepLoc();msg[s]="✓ "+T("snd_ok")}

@@ -859,11 +859,64 @@ function lockSound(){
     tone.connect(amp).connect(bus);tone.start(t);tone.stop(t+.074);
   }
 }
+const musicButton = $('music'), musicTrack = $('musicTrack');
+const localMusic = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const sidecarMusic = localMusic ? new URL('song.m4a', location.href).href : null;
+let getImportedMusic;
+try {
+  if (parent !== window) getImportedMusic = parent.getCourtyardMusic;
+} catch {
+  // A cross-origin parent cannot share this browser's Sounds slot.
+}
+if (getImportedMusic || sidecarMusic) {
+  let importedFile, importedURL;
+  const musicText = (key, fallback) => window.CourtyardStrings?.t(key, document.documentElement.lang) ?? fallback;
+  musicButton.hidden = false;
+  musicButton.setAttribute('aria-label', musicText('musicLabel', 'Music'));
+  const updateMusicButton = () => {
+    const on = !musicTrack.paused && !musicTrack.error;
+    musicButton.textContent = on ? musicText('musicOn', 'Music on') : musicText('musicOff', 'Music off');
+    musicButton.setAttribute('aria-pressed', String(on));
+  };
+  updateMusicButton();
+  const playMusic = (url, volume) => {
+    musicTrack.volume = volume;
+    if (musicTrack.src !== url || musicTrack.error) musicTrack.src = url;
+    musicTrack.play().catch(() => {});
+  };
+  musicTrack.addEventListener('playing', updateMusicButton);
+  musicTrack.addEventListener('pause', updateMusicButton);
+  musicTrack.addEventListener('error', () => {
+    const trySidecar = !musicTrack.paused && sidecarMusic && musicTrack.src === importedURL;
+    musicTrack.pause();
+    updateMusicButton();
+    if (trySidecar) playMusic(sidecarMusic, .15);
+  });
+  musicButton.addEventListener('click', () => {
+    if (!musicTrack.paused) {
+      musicTrack.pause();
+      return;
+    }
+    const song = getImportedMusic?.();
+    if (song?.file !== importedFile) {
+      if (importedURL) URL.revokeObjectURL(importedURL);
+      importedFile = song?.file;
+      importedURL = importedFile ? URL.createObjectURL(importedFile) : null;
+      if (!importedURL) {
+        musicTrack.removeAttribute('src');
+        musicTrack.load();
+      }
+    }
+    if (importedURL) playMusic(importedURL, song.vol);
+    else if (sidecarMusic) playMusic(sidecarMusic, .15);
+  });
+}
 $('sound').addEventListener('click',()=>{
   startAudio();muted=!muted;
   if(bus)bus.gain.setTargetAtTime(muted?0:.64,audio.currentTime,.035);
   $('sound').textContent=muted?labels.soundOff:labels.soundOn;
   $('sound').setAttribute('aria-pressed',String(muted));
+  musicTrack.muted=muted;
 });
 
 const keys=new Set();
