@@ -81,7 +81,7 @@ with sync_playwright() as p:
         page.keyboard.down('w')
         try:
             page.wait_for_function('courtStats().ripples>=3 && courtStats().sprays>0',timeout=18000)
-            page.wait_for_function("document.getElementById('hint').textContent.includes('Turn the knob') && !document.getElementById('hint').hidden",timeout=18000)
+            page.wait_for_function("document.getElementById('hint').textContent===window.CourtyardStrings.t('tryLatchKey','en') && !document.getElementById('hint').hidden",timeout=18000)
         finally:page.keyboard.up('w')
         page.keyboard.press('e')
         page.wait_for_function('courtStats().lockAge<.7')

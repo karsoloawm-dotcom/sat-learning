@@ -1,11 +1,31 @@
 
 const $=id=>document.getElementById(id), canvas=$('view'), entry=$('enter'), hint=$('hint');
-const moduleURL=URL.createObjectURL(new Blob([$('three').textContent],{type:'text/javascript'}));
-const T=await import(moduleURL).finally(()=>URL.revokeObjectURL(moduleURL));
+const language=CourtyardStrings.resolveLang(new URLSearchParams(location.search).get('lang'));
+const labels=CourtyardStrings.getCourtyardStrings(language);
+document.documentElement.lang=language;
+document.title=labels.title;
+document.querySelector('#veil h1').textContent=labels.title;
+canvas.setAttribute('aria-label',labels.canvasAria);
+entry.textContent=labels.loading;
+$('help').textContent=labels.helpDesktop;
+$('intro').textContent=labels.intro;
+$('meadowEntry').textContent=labels.startMeadow;
+$('sound').textContent=labels.soundOn;
+$('turn').textContent=labels.tryLatch;
+for(const [key,label] of Object.entries({KeyW:labels.moveForward,KeyA:labels.moveLeft,KeyS:labels.moveBack,KeyD:labels.moveRight})){
+  document.querySelector('[data-dir="'+key+'"]').setAttribute('aria-label',label);
+}
+const library=$('three');
+async function loadThree(){
+  if(library.dataset.module)return import(new URL(library.dataset.module,document.baseURI).href);
+  const url=URL.createObjectURL(new Blob([library.textContent],{type:'text/javascript'}));
+  try{return await import(url);}finally{URL.revokeObjectURL(url);}
+}
+const T=await loadThree();
 const scene=new T.Scene();
 scene.background=new T.Color(0x7bbfdf);
 scene.fog=new T.FogExp2(0xaed6db,.00385);
-const camera=new T.PerspectiveCamera(55,1,.075,560), reflected=camera.clone();
+const camera=new T.PerspectiveCamera(55,1,.075,1100), reflected=camera.clone();
 const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
 renderer.outputColorSpace=T.SRGBColorSpace;
 renderer.toneMapping=T.NeutralToneMapping;
@@ -14,9 +34,10 @@ renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=T.PCFShadowMap;
 const fill=new T.HemisphereLight(0xd4edff,0x6d8f82,1.65);
 const sun=new T.DirectionalLight(0xffe8bf,2.88);
-sun.position.set(-25,66,151);sun.target.position.set(1,0,-9);sun.castShadow=true;
-Object.assign(sun.shadow.camera,{left:-119,right:119,top:110,bottom:-112,near:5,far:340});
-sun.shadow.mapSize.set(4096,4096);sun.shadow.bias=-.00022;sun.shadow.normalBias=.055;
+sun.castShadow=true;
+renderer.shadowMap.autoUpdate=false;
+Object.assign(sun.shadow.camera,{left:-36,right:36,top:36,bottom:-36,near:1,far:184});
+sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00019;sun.shadow.normalBias=.026;
 scene.add(fill,sun,sun.target);
 const time={value:0}, reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const v=(x,y,z)=>new T.Vector3(x,y,z);
@@ -203,7 +224,7 @@ function addCourtyardGround(){
   const bed=box('Flood bed and outer earth',0,-.90,COURT.cz,357,.46,302,bank);
   bed.castShadow=false;
   annulus('Soft waterline',COURT.waterX,COURT.waterZ,1,1.017,-.013,.164,edge);
-  annulus('Earth under meadow',COURT.waterX,COURT.waterZ,1.017,2.08,.164,.164,bank);
+  annulus('Earth under meadow',COURT.waterX,COURT.waterZ,1.017,1.60,.164,.164,bank);
 }
 
 function buildRing(){
@@ -423,26 +444,6 @@ function buildMeadow() {
     const offset = .36*Math.sin(z*.23+x*.18) + .20*Math.sin(z*.89-x*.63);
     return Math.min(...gateAngles.map(gate => Math.abs(Math.atan2(Math.sin(angle-gate), Math.cos(angle-gate)))*46+offset));
   }
-  // The close texture is laid underneath the 3D blades, so changes in detail never expose bare ground.
-  const textureCanvas = document.createElement('canvas');
-  textureCanvas.width = textureCanvas.height = 512;
-  const context = textureCanvas.getContext('2d');
-  context.fillStyle = '#798c45';
-  context.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 19500; i++) {
-    const x = random()*512, y = random()*512;
-    const w = 1.2+random()*6, h = 1+random()*4.5;
-    const light = Math.floor(30+random()*31+9*Math.sin(x*Math.PI*2/512+y*Math.PI*8/512));
-    context.fillStyle = 'rgba('+Math.floor(light*1.20+31)+','+(light+70)+','+Math.floor(light*.76+18)+',.69)';
-    for (let j = x>504?-1:0; j<=0; j++)for(let k=y>504?-1:0;k<=0;k++) {
-      context.fillRect(x+j*512,y+k*512,w,h);
-    }
-  }
-  const texture = new T.CanvasTexture(textureCanvas);
-  texture.colorSpace = T.SRGBColorSpace;
-  texture.wrapS = texture.wrapT = T.RepeatWrapping;
-  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-
   const turfPositions = [], turfUV = [], turfIndex = [];
   const edges = [shore,1.055,1.105,1.18,1.27,1.35,1.42,1.50,turfOuter], sectors = 224;
   for (let j=0; j<edges.length; j++) {
@@ -459,12 +460,13 @@ function buildMeadow() {
   substrate.setAttribute('uv',new T.Float32BufferAttribute(turfUV,2));
   substrate.setIndex(turfIndex);
   substrate.computeVertexNormals();
-  const earth = new T.MeshStandardMaterial({map:texture,roughness:.97});
+  const earth = new T.MeshLambertMaterial();
   earth.onBeforeCompile = shader => {
+    shader.uniforms.grainMap = {value:wearMap};
     shader.uniforms.turfBasin = {value:new T.Vector3(COURT.waterX,COURT.cz,COURT.waterZ)};
     shader.vertexShader = 'varying vec2 turfXZ;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\nturfXZ=position.xz;');
-    shader.fragmentShader = `varying vec2 turfXZ;uniform vec3 turfBasin;
+    shader.fragmentShader = `varying vec2 turfXZ;uniform vec3 turfBasin; uniform sampler2D grainMap;
       float terrainHash(vec2 a){return fract(sin(dot(a,vec2(114.7,217.9)))*46218.33);}
       float terrainNoise(vec2 a){
         vec2 i=floor(a),f=fract(a);f=f*f*(3.-2.*f);
@@ -481,12 +483,18 @@ function buildMeadow() {
       path = min(path,abs(atan(sin(angle-3.05433),cos(angle-3.05433))));
       path = path*46.+.36*sin(turfXZ.y*.23+turfXZ.x*.18)+.20*sin(turfXZ.y*.89-turfXZ.x*.63);
       float fleck = sin(.43*q.x+.67*turfXZ.y)+.61*sin(1.3*q.x-.83*turfXZ.y)+.26*cos(3.1*q.x+1.8*turfXZ.y);
-      float field = .66+.35*terrainNoise(q*.23)+.19*terrainNoise(q*.073)+.09*terrainNoise(q*.88);
-      diffuseColor.rgb *= vec3(.84+fleck*.05,.94+fleck*.08,.87+fleck*.11)*field;
-      float track = 1.-smoothstep(.58,1.25,path+.18*fleck);
-      vec3 dryDust=mix(vec3(.16,.146,.080),vec3(.29,.264,.144),diffuseColor.g*3.);
-            float collapse = (1.-smoothstep(.050,.118,abs(angle-1.0821))) * smoothstep(1.33,1.41,length(u));
-      diffuseColor.rgb=mix(diffuseColor.rgb,dryDust,max(track*.81,collapse*.60));
+      float fieldTone=terrainNoise(q*.105+terrainNoise(q*.21)*1.4);
+      float small=terrainNoise(q*.81);
+      vec2 warped=q+vec2(fieldTone,small)*.43;
+      float grain=texture2D(grainMap,warped*.67).g;
+      float speck=texture2D(grainMap,mat2(.79,.61,-.61,.79)*warped*2.41).b;
+      vec3 grass=mix(vec3(.065,.115,.034),vec3(.22,.26,.071),fieldTone);
+      vec3 moss=mix(vec3(.069,.111,.046),vec3(.161,.205,.079),small);
+      vec3 soil=mix(vec3(.103,.077,.049),vec3(.23,.183,.105),grain);
+      float track=1.-smoothstep(.47,1.36,path+.48*(small-.5));
+      float breach=(1.-smoothstep(.03,.12,abs(angle-1.0821)))*smoothstep(1.33,1.41,length(u));
+      vec3 turf=mix(grass,moss,smoothstep(.23,.69,fieldTone+.22*fleck));
+      diffuseColor.rgb=mix(turf,soil,max(track*.94,breach*.69))*(.76+.24*grain+.28*speck);
       `);
   };
   const ground = new T.Mesh(substrate,earth);
@@ -590,6 +598,40 @@ function buildMeadow() {
       scene.add(lod);
     }
   }
+  // One instanced spray, with a slender stem and four irregular five-petal florets.
+  const bloomPoints=[],bloomColors=[];
+  function triangle(a,b,c,tint){
+    bloomPoints.push(...a,...b,...c);
+    const tone=new T.Color(tint);
+    for(let i=0;i<3;i++)bloomColors.push(tone.r,tone.g,tone.b);
+  }
+  triangle([-.008,0,0],[.008,0,0],[.025,.31,.016],0x64752c);
+  triangle([.013,.17,.007],[.087,.247,.026],[.021,.185,.018],0x759641);
+  for(let f=0;f<4;f++){
+    const a=f*2.4,x=.023+.023*Math.cos(a),z=.017+.023*Math.sin(a),y=.31-.009*f;
+    for(let i=0;i<5;i++){
+      const phi=i*tau/5,dx=Math.cos(phi),dz=Math.sin(phi);
+      triangle([x,y-.007,z],[x+.023*dx-.011*dz,y+.004,z+.023*dz+.011*dx],
+        [x+.023*dx+.011*dz,y+.007,z+.023*dz-.011*dx],0xfff4c6);
+    }
+  }
+  const spray=new T.BufferGeometry();
+  spray.setAttribute('position',new T.Float32BufferAttribute(bloomPoints,3));
+  spray.setAttribute('color',new T.Float32BufferAttribute(bloomColors,3));spray.computeVertexNormals();
+  const patches=[];
+  for(let patch=0;patch<390;patch++){
+    const a=random()*tau,r=1.06+.36*random();
+    const x=COURT.waterX*r*Math.sin(a),z=COURT.cz-COURT.waterZ*r*Math.cos(a);
+    for(let j=0;j<8+patch%13;j++){
+      const px=x+(random()-.5)*3.4,pz=z+(random()-.5)*2.3;
+      if(pathWidth(px,pz,grassAt(px,pz))<1.15)continue;
+      temp.position.set(px,.176,pz);temp.rotation.set(0,random()*tau,0);
+      temp.scale.setScalar(.72+random()*.72);temp.updateMatrix();patches.push(temp.matrix.clone());
+    }
+  }
+  const flowers=new T.InstancedMesh(spray,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),patches.length);
+  patches.forEach((matrix,i)=>flowers.setMatrixAt(i,matrix));
+  flowers.name='Wildflower patches';flowers.receiveShadow=true;scene.add(flowers);
   plantBelt(1.021,1.155,8.9,1);
   plantBelt(1.155,1.28,8.1,1);
   plantBelt(1.28,1.445,7.4,.98);
@@ -866,29 +908,157 @@ function restoreServiceBay() {
     mesh.name='Service annex, drainpipes and shoreline masonry';mesh.receiveShadow=mesh.castShadow=true;northWing.add(mesh);
   }
 }
-function plantHorizon(){
-  const random=gardenRandom(28051),positions=[],uv=[],indices=[],colors=[];
-  const tint=new T.Color();
-  for(let row=0;row<2;row++)for(let i=0;i<265;i++){
-    const a=2*Math.PI*(i+random()*.77)/265, r=1.50+row*.16+random()*.08;
-    const x=r*COURT.waterX*Math.cos(a),z=COURT.cz+r*COURT.waterZ*Math.sin(a);
-    const h=8.1+row*2.7+2.0*Math.sin(a*4.0+.6)+1.23*Math.sin(a*8.0)+random()*2.4;
-    const w=h*(.72+.49*random()),dx=-Math.sin(a)*w*.5,dz=Math.cos(a)*w*.5;
-    const k=positions.length/3;
-    positions.push(x-dx,-.15,z-dz,x+dx,-.15,z+dz,x+dx,h,z+dz,x-dx,h,z-dz);
-    let col=Math.floor(random()*2)*.5, line=Math.floor(random()*2)*.5;
-    uv.push(col,line,col+.5,line,col+.5,line+.5,col,line+.5);
-    indices.push(k,k+1,k+2,k,k+2,k+3);
-    tint.setRGB(.93+.19*random(),.95+.18*random(),.85+.21*random());
-    for(let j=0;j<4;j++)colors.push(tint.r,tint.g,tint.b);
-  }
-  const g=new T.BufferGeometry();
-  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.setIndex(indices);
-  const mat=new T.MeshBasicMaterial({map:canopyMap,vertexColors:true,alphaTest:.45,side:T.DoubleSide,fog:true});
-  const mesh=new T.Mesh(g,mat);mesh.name='Sunlit trees beyond the roundhouse';scene.add(mesh);
+// The apron starts under the meadow. Beyond it, sample a single continuous height field.
+const sunDirection = new T.Vector3(-.48,.94,.53).normalize();
+const moonDirection = new T.Vector3(.58,.31,-.75).normalize();
+const midnight = {value:0};
+// Parallel wooded folds leave connected ribbons of open hillside between tree stands.
+function forestCover(x,z){
+  return .50+.26*Math.sin(.047*x+.026*z+1.9*Math.sin(z*.03))+.24*Math.cos(.018*x-.052*z);
 }
+function landHeight(x,z){
+  const outer = Math.hypot(x/COURT.waterX,(z-COURT.cz)/COURT.waterZ);
+  const rise = T.MathUtils.smoothstep(outer,1.73,3.1);
+  const foothills = 12 + 8*Math.sin(x*.039+z*.019) + 5*Math.cos(z*.049-x*.014);
+  const ridge = 36 + 20*Math.sin(x*.017-z*.010) + 15*Math.cos(z*.023+x*.007);
+  // A table-topped distant summit gives the broad skyline a recognizable break.
+  const mesa=1-T.MathUtils.smoothstep(Math.hypot((x+92)/80,(z+222)/52),.42,1.);
+  const saddle=18*Math.exp(-((x-4+.16*(z+175))**2/670+(z+175)**2/3200));
+  const spur=13*Math.exp(-((x-43)**2/890+(z+160)**2/1350));
+  return .158 + 23*mesa + rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge-saddle+spur);
+}
+function plantHorizon(){
+  const positions=[], colors=[], indices=[];
+  const soil=new T.Color(0x425b37),sunGrass=new T.Color(0x828a54),pine=new T.Color(0x304c40);
+  const tint=new T.Color();
+  const segments=256, rows=76;
+  for(let j=0;j<=rows;j++)for(let i=0;i<=segments;i++){
+    const a=i*2*Math.PI/segments;
+    const distance=2.6*j+.088*j*j;
+    const x=(COURT.waterX*1.57+distance)*Math.cos(a);
+    const z=COURT.cz+(COURT.waterZ*1.57+distance)*Math.sin(a);
+    const h=landHeight(x,z);
+    const brush=.48+.24*Math.sin(.088*x+.043*z+2*Math.cos(x*.051))
+                    +.18*Math.sin(.134*z-.035*x)+.10*Math.cos(.039*x-.064*z);
+    tint.copy(soil).lerp(sunGrass,brush).lerp(pine,forestCover(x,z)*.77*T.MathUtils.smoothstep(h,3,16));
+    positions.push(x,h,z);colors.push(tint.r,tint.g,tint.b);
+    const k=j*(segments+1)+i;
+    if(j<rows && i<segments) indices.push(k,k+1,k+segments+1,k+1,k+segments+2,k+segments+1);
+  }
+  const terrain=new T.BufferGeometry();
+  terrain.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  terrain.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  terrain.setIndex(indices);terrain.computeVertexNormals();
+  const hills=new T.Mesh(terrain,new T.MeshLambertMaterial({vertexColors:true}));
+  hills.name='Wooded foothills and distant ridges';hills.receiveShadow=true;scene.add(hills);
+
+  // Crossed painted crowns keep their volume when seen from the gate or from above.
+  const random=gardenRandom(28051), points=[], uv=[], faces=[], foliage=[];
+  function crown(x,z,y,h,w,angle,lean,swatch,color){
+    const start=points.length/3,dx=Math.cos(angle)*w*.5,dz=Math.sin(angle)*w*.5;
+    points.push(x-dx,y,z-dz,x+dx,y,z+dz,x+dx+lean,y+h,z+dz,x-dx+lean,y+h,z-dz);
+    const s=(swatch%2)*.5+.002,t=Math.floor(swatch/2)*.5+.002;
+    uv.push(s,t,s+.496,t,s+.496,t+.496,s,t+.496);
+    faces.push(start,start+1,start+2,start,start+2,start+3);
+    for(const shade of [.61,.66,1,1]) foliage.push(color.r*shade,color.g*shade,color.b*shade);
+  }
+  for(let stand=0; stand<730;stand++){
+    const a=random()*2*Math.PI, outer=stand<150?1.64+random()*.67:2.05+random()**1.3*4.3;
+    const cx=COURT.waterX*outer*Math.cos(a),cz=COURT.cz+COURT.waterZ*outer*Math.sin(a);
+    const cover=forestCover(cx,cz);
+    if(outer>2.1 && cover<.49)continue;
+    const mature=5+random()*7, density=4+Math.floor(cover*12);
+    for(let j=0;j<density;j++){
+      const x=cx+(random()-.5)*17,z=cz+(random()-.5)*16;
+      if(basinRadius(x,z)<1.56)continue;
+      const shrub=j%3===0, h=shrub?1.7+random()*3.3:mature*(.63+random()*.68);
+      const w=h*(shrub?1.38:.74+random()*.41), lean=(random()-.5)*h*.38;
+      const y=landHeight(x,z)-(shrub?h*.24:.35), angle=a+1.57+(random()-.5)*1.1;
+      const swatch=Math.floor(random()*4);
+      tint.setRGB(.82+random()*.43,.83+random()*.26,.80+random()*.25);
+      crown(x,z,y,h,w,angle,lean,swatch,tint);
+      crown(x,z,y,h,w*.88,angle+1.57,lean,swatch,tint);
+    }
+  }
+  const trees=new T.BufferGeometry();
+  trees.setAttribute('position',new T.Float32BufferAttribute(points,3));
+  trees.setAttribute('color',new T.Float32BufferAttribute(foliage,3));
+  trees.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  trees.setIndex(faces);
+  const leaves=new T.MeshBasicMaterial({map:canopyMap,vertexColors:true,alphaTest:.47,side:T.DoubleSide});
+  leaves.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
+      #include <fog_fragment>
+      #ifdef USE_FOG
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,.27*smoothstep(80.,252.,vFogDepth));
+      #endif`);
+  };
+  const forest=new T.Mesh(trees,leaves);
+  forest.name='Mixed woodland and undergrowth';forest.castShadow=true;scene.add(forest);
+}
+
+function buildSummerSky(atlas){
+  const material=new T.ShaderMaterial({
+    uniforms:{clouds:{value:atlas},lightDir:{value:sunDirection},skyTime:time,night:midnight,moonDir:{value:moonDirection}},
+    side:T.BackSide,depthWrite:false,
+    vertexShader:`varying vec3 ray;
+      void main(){
+        ray=position;
+        vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
+        gl_Position=clip.xyww;
+      }`,
+    fragmentShader:`varying vec3 ray;
+      uniform sampler2D clouds;
+      uniform vec3 lightDir;
+      uniform float skyTime,night;
+      uniform vec3 moonDir;
+      float starHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.55);}
+      float stars(vec2 uv,float frequency){
+        vec2 cell=uv*frequency, id=floor(cell);
+        vec2 center=.19+.62*vec2(starHash(id),starHash(id+13.7));
+        float r=length(fract(cell)-center);
+        float width=clamp(length(fwidth(cell))*.45,.035,.26);
+        return (1.-smoothstep(.0,width+.046,r))*step(.925,starHash(id+23.4));
+      }
+      void main(){
+        vec3 d=normalize(ray);
+        float height=d.y, towards=max(dot(d,lightDir),0.);
+        vec3 horizon=mix(vec3(.53,.65,.73),vec3(.72,.84,.92),pow(towards,5.));
+        vec3 clear=mix(horizon,vec3(.024,.295,.68),smoothstep(-.04,.66,height));
+        clear=mix(clear,vec3(.025,.14,.36),smoothstep(.60,1.,height));
+        float angle=atan(d.z,d.x)+skyTime*.00055;
+        float panel=angle*3./6.2831853+.30;
+        float crest=.92+.20*sin(angle*2.-.64)+.10*cos(angle*3.);
+        vec2 uv=vec2(fract(panel),(height+.065+.056*sin(angle*3.))/crest);
+        vec3 paint=texture2D(clouds,clamp(uv,.001,.999)).rgb;
+        // The red channel isolates the original white pigment from its cyan ground.
+        float pigment=smoothstep(.095,.68,paint.r)*smoothstep(.0,.075,min(uv.x,1.-uv.x))
+             *smoothstep(.02,.16,uv.y)*(1.-smoothstep(.83,.98,uv.y));
+        float sunward=dot(d.xz,lightDir.xz)*.5+.5;
+        vec3 shade=mix(vec3(.39,.49,.65),vec3(.58,.67,.76),sunward);
+        vec3 cloud=mix(shade,vec3(1.,.985,.91),smoothstep(.42,.96,paint.r));
+        vec3 sky=mix(clear,cloud,pigment);
+        sky+=vec3(.53,.32,.13)*pow(towards,150.)*(1.-.7*pigment);
+        sky=mix(sky,vec3(1.,.94,.76),smoothstep(.99987,.99997,towards)*(1.-pigment));
+        if(night>.5){
+          vec2 starUV=vec2(atan(d.z,d.x)/6.2831853+.5,asin(clamp(height,-1.,1.))/6.2831853);
+          float field=stars(starUV,540.)+.64*stars(starUV+.179,320.);
+          float sep=length(d-moonDir);
+          float disk=1.-smoothstep(.012,.014,sep);
+          float glow=exp(-sep*22.);
+          vec3 dark=mix(vec3(.033,.052,.091),vec3(.004,.009,.031),smoothstep(-.04,.52,height));
+          dark+=vec3(.68,.80,1.)*field*smoothstep(.015,.21,height);
+          dark=mix(dark,vec3(.052,.075,.117)+.06*glow,pigment*.71);
+          sky=dark+vec3(.19,.27,.47)*glow+vec3(.74,.83,1.)*disk*(1.-.55*pigment);
+        }
+        gl_FragColor=vec4(sky,1.);
+        #include <colorspace_fragment>
+      }`
+  });
+  const dome=new T.Mesh(new T.SphereGeometry(1,64,40),material);
+  dome.name='Painted summer sky';dome.frustumCulled=false;dome.renderOrder=100;scene.add(dome);return dome;
+}
+
 
 function drapeVines(){
   const random=gardenRandom(61192);
@@ -954,58 +1124,9 @@ buildMeadow();
 restoreServiceBay();
 plantHorizon();
 drapeVines();
-for(let row=0;row<2;row++){
-  const p=[],faces=[];
-  for(let i=0;i<=96;i++){
-    const a=i*Math.PI*2/96,r=1.78+row*.28+.055*Math.sin(a*6);
-    const x=Math.cos(a)*r*COURT.waterX,z=COURT.cz+Math.sin(a)*r*COURT.waterZ;
-    const h=4+row*3+2*Math.sin(a*3+row)+1.65*Math.cos(a*7+row);
-    p.push(x,-3,z,x,h,z);
-    if(i<96)faces.push(i*2,i*2+1,i*2+3,i*2,i*2+3,i*2+2);
-  }
-  const g=new T.BufferGeometry();
-  g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(faces);g.computeVertexNormals();
-  const m=surface(row===0?0x779681:0x85a5a1);m.side=T.DoubleSide;
-  scene.add(new T.Mesh(g,m));
-}
 const atlas=await new T.TextureLoader().loadAsync('data:image/png;base64,'+$('atlas').textContent.trim());
 atlas.colorSpace=T.SRGBColorSpace;
-const sky=new T.Mesh(new T.SphereGeometry(370,48,32),new T.ShaderMaterial({
-  uniforms:{atlas:{value:atlas},breezeClock:time},side:T.BackSide,depthWrite:false,toneMapped:false,
-  vertexShader:`varying vec3 direction;
-    void main(){direction=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
-  `,
-  fragmentShader:`varying vec3 direction;uniform sampler2D atlas;uniform float breezeClock;
-    float hash(vec2 p){return fract(sin(dot(p,vec2(123.4,536.2)))*13518.5);}
-    float noise(vec2 p){
-      vec2 f=fract(p),i=floor(p);f=f*f*(3.-2.*f);
-      return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
-    }
-    void main(){
-      vec3 d=normalize(direction);
-      float h=max(.045,d.y);
-      vec3 incident=mix(vec3(.34,.67,.77),vec3(.025,.34,.64),smoothstep(0.,.78,h));
-      // Rotate the cloud field at a steady angular rate so the panorama and its reflection agree.
-      float turn=breezeClock*.0016;
-      float cs=cos(turn),sn=sin(turn);
-      vec2 drift=mat2(cs,-sn,sn,cs)*d.xz;
-      vec2 p=drift/(h+.18)*2.15;
-      float c=noise(p)*.61+noise(p*2.11)*.26+noise(p*5.57)*.13;
-      incident=mix(incident,mix(vec3(.42,.58,.66),vec3(.95,.96,.94),smoothstep(.53,.79,c)),smoothstep(.55,.68,c)*smoothstep(.018,.16,h));
-      vec2 uv=vec2(.5+d.x*119./max(.01,-d.z)/210.,(35.+d.y*119./max(.01,-d.z))/140.);
-      vec2 edge=min(uv,1.-uv);
-      float front=smoothstep(.015,.17,min(edge.x,edge.y))*smoothstep(.21,.52,-d.z);
-      vec2 cloudUV=vec2(.5+drift.x*119./max(.01,-drift.y)/210.,(35.+d.y*119./max(.01,-drift.y))/140.);
-      vec2 cloudEdge=min(cloudUV,1.-cloudUV);
-      front*=smoothstep(.012,.09,min(cloudEdge.x,cloudEdge.y));
-      vec3 blue=mix(incident,texture2D(atlas,clamp(cloudUV,0.,1.)).rgb,front);
-      blue=mix(vec3(.54,.74,.78),blue,smoothstep(-.055,.195,d.y));
-      gl_FragColor=vec4(blue,1.);
-      #include <colorspace_fragment>
-    }
-  `
-}));
-sky.position.z=-10;sky.renderOrder=-10;scene.add(sky);
+const sky=buildSummerSky(atlas);
 const knobMat=surface(0xba8c46,.39,.6),knobBase=surface(0x916d39,.53,.39),knobs=[];
 for(const z of [-8.884,-9.137]){
   const pivot=new T.Group();pivot.position.set(-.39,1.073,z);scene.add(pivot);
@@ -1234,7 +1355,7 @@ function lockSound(){
 $('sound').addEventListener('click',()=>{
   startAudio();muted=!muted;
   if(bus)bus.gain.setTargetAtTime(muted?0:.64,audio.currentTime,.035);
-  $('sound').textContent=muted?'Sound off':'Sound on';
+  $('sound').textContent=muted?labels.soundOff:labels.soundOn;
   $('sound').setAttribute('aria-pressed',String(muted));
 });
 
@@ -1243,7 +1364,7 @@ const eye=new T.Vector3(0,1.62,.77);
 const candidate=new T.Vector3(), aim=new T.Vector3();
 const pitchMax=Math.PI*.47;
 let yaw=0,pitch=-.054,playing=false,drag=null,elapsed=0,last=0,step=0,foot=1,lockedAt=-10,lastWind=0;
-const basinRadius=(x,z)=>Math.hypot((x-COURT.cx)/COURT.waterX,(z-COURT.cz)/COURT.waterZ);
+function basinRadius(x,z){return Math.hypot((x-COURT.cx)/COURT.waterX,(z-COURT.cz)/COURT.waterZ);}
 const wetAt=(x,z)=>basinRadius(x,z)<1;
 // Use the same arc as the Blender export to trace the solid walls.
 function mapPoint(x,y){
@@ -1298,7 +1419,7 @@ function showPlay(on){
   $('help').hidden=!on;
   $('reticle').hidden=!on;
   hint.hidden=true;
-  if(!on){entry.textContent='Continue exploring';keys.clear();drag=null;}
+  if(!on){entry.textContent=labels.continueExploring;keys.clear();drag=null;}
 }
 function enterCourtyard(){
   startAudio();showPlay(true);canvas.focus({preventScroll:true});
@@ -1394,6 +1515,113 @@ function resize(){
 }
 addEventListener('resize',resize);
 resize();
+// A stationary player reuses the same depth atlas. Switching the key light invalidates it.
+const lightAim=new T.Vector3(), shadowAnchor=new T.Vector2(Infinity,Infinity);
+function followLight(x,z,force=false){
+  if(!force && Math.hypot(x-shadowAnchor.x,z-shadowAnchor.y)<9)return;
+  shadowAnchor.set(x,z);
+  sun.target.position.set(Math.round(x*2)/2,1,Math.round(z*2)/2);
+  sun.position.copy(sun.target.position).addScaledVector(lightAim,96);
+  sun.updateMatrixWorld();sun.target.updateMatrixWorld();
+  renderer.shadowMap.needsUpdate=true;
+}
+function groundContacts(){
+  const footprints=[],matrix=new T.Matrix4();
+  const group=scene.getObjectByName('Collapsed glazed bay');
+  // Project each oriented rubble bounding box onto the turf, including instanced stones.
+  function project(mesh,world){
+    const geometry=mesh.geometry;
+    if(!geometry.boundingBox)geometry.computeBoundingBox();
+    const bounds=geometry.boundingBox,center=bounds.getCenter(new T.Vector3()).applyMatrix4(world);
+    const size=bounds.getSize(new T.Vector3());
+    if(center.y>1.12 || size.lengthSq()===0)return;
+    const e=world.elements;
+    let xx=0,xz=0,zz=0;
+    for(const [i,length] of [[0,size.x],[4,size.y],[8,size.z]]){
+      const dx=e[i]*length,dz=e[i+2]*length;
+      xx+=dx*dx;xz+=dx*dz;zz+=dz*dz;
+    }
+    const spread=Math.hypot(xx-zz,2*xz);
+    const major=Math.sqrt(Math.max(0,(xx+zz+spread)*.5));
+    const minor=Math.sqrt(Math.max(0,(xx+zz-spread)*.5));
+    if(major>4.2 || minor<.028)return;
+    footprints.push([center.x,.183,center.z,major*1.27+.09,minor*1.36+.09,.5*Math.atan2(2*xz,xx-zz)]);
+  }
+  if(group){
+    group.updateWorldMatrix(true,true);
+    group.traverse(mesh=>{
+      if(!mesh.isMesh || !mesh.castShadow)return;
+      if(!mesh.isInstancedMesh){project(mesh,mesh.matrixWorld);return;}
+      for(let i=0;i<mesh.count;i++){
+        mesh.getMatrixAt(i,matrix);
+        matrix.premultiply(mesh.matrixWorld);project(mesh,matrix);
+      }
+    });
+  }
+  footprints.push([0,.043,-9.05,2.35,.86,0]);
+  const geo=new T.PlaneGeometry(1,1);geo.rotateX(-Math.PI/2);
+  const mat=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    vertexShader:`varying vec2 p;
+      void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec2 p;
+      void main(){float a=1.-smoothstep(.06,1.,dot(p,p));gl_FragColor=vec4(0.,0.,0.,a*.41);
+        #include <colorspace_fragment>
+      }`
+  });
+  const contacts=new T.InstancedMesh(geo,mat,footprints.length),pose=new T.Object3D();
+  footprints.forEach(([x,y,z,w,d,angle],i)=>{
+    pose.position.set(x,y,z);pose.scale.set(w,1,d);pose.rotation.y=-angle;
+    pose.updateMatrix();contacts.setMatrixAt(i,pose.matrix);
+  });
+  contacts.name='Contact shade beneath masonry, pipes and threshold';scene.add(contacts);
+}
+groundContacts();
+const woodland=scene.getObjectByName('Mixed woodland and undergrowth');
+const thresholdLight=new T.PointLight(0xffbb72,0,3.1,2);
+thresholdLight.position.set(-.27,.8,-8.46);scene.add(thresholdLight);
+// The detailed lake module supplies its own uniforms when present.
+if(!waterMat.userData.handlesCourtyardLighting){
+  waterMat.uniforms.lightAim={value:lightAim};
+  waterMat.uniforms.night=midnight;
+  waterMat.fragmentShader='uniform vec3 lightAim;uniform float night;\n'+waterMat.fragmentShader
+    .replace('normalize(vec3(-.18,.38,.91))','lightAim')
+    .replace('gl_FragColor=vec4(result,1.);',`
+      vec3 moonWater=mix(through*vec3(.029,.046,.083),ref,.23+.72*pow(1.-ndv,3.))
+        +vec3(.45,.62,.83)*glint+.064*foam;
+      gl_FragColor=vec4(mix(result,moonWater,night),1.);`);
+}
+function setCourtyardLighting(mode){
+  if(mode!=='day' && mode!=='midnight')return;
+  const night=mode==='midnight';
+  midnight.value=night?1:0;
+  lightAim.copy(night?moonDirection:sunDirection);
+  sun.color.setHex(night?0xa3c1ff:0xffedcc);sun.intensity=night?.72:2.75;
+  sun.shadow.radius=night?2.5:1;
+  fill.color.setHex(night?0x819dcd:0xc5dfff);
+  fill.groundColor.setHex(night?0x3d4762:0x758568);fill.intensity=night?.39:1.23;
+  scene.fog.color.setHex(night?0x34445c:0xbad3df);scene.fog.density=night?.0041:.0037;
+  woodland.material.color.setHex(night?0x586e92:0xffffff);
+  thresholdLight.intensity=night && !scene.userData.hasThresholdSeam ? 1.15 : 0;
+  followLight(eye.x,eye.z,true);
+  reflectionTimer=Infinity;
+  $('timeMode').textContent=night?labels.midnight:labels.daytime;
+  $('timeMode').setAttribute('aria-label',labels.midnight);
+  $('timeMode').title=night?labels.switchToDaytime:labels.switchToMidnight;
+  $('intro').textContent=night?labels.introMidnight:labels.intro;
+  $('timeMode').setAttribute('aria-pressed',String(night));
+  document.body.dataset.time=mode;
+  const detail={mode,sky,direction:lightAim.clone()};
+  window.courtyardLighting=detail;
+  window.dispatchEvent(new CustomEvent('courtyard-lighting',{detail}));
+}
+window.setCourtyardLighting=setCourtyardLighting;
+function toggleTime(){setCourtyardLighting(midnight.value?'day':'midnight');}
+$('timeMode').addEventListener('click',toggleTime);
+window.addEventListener('keydown',e=>{if(playing && !e.repeat && e.code==='KeyT')toggleTime();});
+setCourtyardLighting(new URLSearchParams(location.search).get('time')==='midnight'?'midnight':'day');
+
+
 function frame(ms){
   requestAnimationFrame(frame);
   const dt=Math.min(.05,(ms-last)/1000)||0;last=ms;
@@ -1406,13 +1634,14 @@ function frame(ms){
   camera.position.copy(eye);
   camera.rotation.set(pitch,yaw,0,'YXZ');
   camera.updateMatrixWorld();
+  followLight(eye.x,eye.z);
   const lockAge=elapsed-lockedAt;
   const twist=lockAge>=0&&lockAge<.49?Math.sin(lockAge*27)*Math.pow(1-lockAge/.49,1.5)*.60:0;
   for(const knob of knobs)knob.rotation.z=twist;
   if(playing){
     const near=canTurn();
     hint.hidden=!(near||lockAge<1.75);
-    hint.textContent=lockAge<1.75?'The door is locked.':matchMedia('(pointer:coarse)').matches?'Turn the knob':'E · Turn the knob';
+    hint.textContent=lockAge<1.75?labels.doorLocked:matchMedia('(pointer:coarse)').matches?labels.tryLatch:labels.tryLatchKey;
   }
   if(wind&&elapsed-lastWind>.12){
     lastWind=elapsed;
@@ -1424,9 +1653,9 @@ function frame(ms){
   reflectionTimer+=dt;
   if(reflectionTimer>=.033){drawReflection();reflectionTimer=0;}
   renderer.render(scene,camera);
-  renderer.shadowMap.autoUpdate=false;
+
 }
 
-$('meadowEntry').disabled=false;entry.disabled=false;entry.textContent='Enter the courtyard';
+$('meadowEntry').disabled=false;entry.disabled=false;entry.textContent=labels.enter;
 requestAnimationFrame(frame);
 

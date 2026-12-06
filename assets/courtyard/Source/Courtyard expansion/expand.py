@@ -23,12 +23,12 @@ def piece(name):
 span('const COURT=','function annulus(',piece('layout'))
 edit('const steps=96, p=[],f=[];', 'const steps=384, p=[],f=[];')
 span('function addCourtyardGround(){','function buildRing(){','''function addCourtyardGround(){
-  const bank=surface(dryTint),edge=surface(0x898b64);
-  for(const m of [bank,edge]){m.side=T.DoubleSide;finish(m,'plaster');}
+  const bank=surface(dryTint);
+  bank.side=T.DoubleSide;finish(bank,'plaster');
   const bed=box('Flood bed and outer earth',0,-.90,COURT.cz,357,.46,302,bank);
   bed.castShadow=false;
   annulus('Soft waterline',COURT.waterX,COURT.waterZ,1,1.017,-.013,.164,edge);
-  annulus('Earth under meadow',COURT.waterX,COURT.waterZ,1.017,2.08,.164,.164,bank);
+  annulus('Earth under meadow',COURT.waterX,COURT.waterZ,1.017,1.60,.164,.164,bank);
 }
 
 ''')
@@ -73,20 +73,22 @@ edit("if(Math.hypot(x/31.8,(z+7)/32.8)>1)return true;","if(basinRadius(x,z)>1.72
 edit("(basinRadius(x,z)-1)/.073","(basinRadius(x,z)-1)/.017")
 span('function growBanks() {','function restoreServiceBay() {',piece('meadow')+piece('collapse'))
 edit('growBanks();','buildMeadow();')
-edit('r=33+row*10+random()*4;', 'r=1.50+row*.16+random()*.08;')
-edit('const x=r*Math.cos(a),z=-9+r*Math.sin(a);','const x=r*COURT.waterX*Math.cos(a),z=COURT.cz+r*COURT.waterZ*Math.sin(a);')
-edit('const h=5.9+row*1.7+2.0*Math.sin','const h=8.1+row*2.7+2.0*Math.sin')
-edit('i<145;i++','i<265;i++')
-edit('(i+random()*.77)/145','(i+random()*.77)/265')
-edit('r=52+row*20+3*Math.sin(a*6);','r=1.78+row*.28+.055*Math.sin(a*6);')
-edit('const x=Math.cos(a)*r,z=-10+Math.sin(a)*r;','const x=Math.cos(a)*r*COURT.waterX,z=COURT.cz+Math.sin(a)*r*COURT.waterZ;')
-edit('new T.SphereGeometry(155,40,24)','new T.SphereGeometry(370,48,32)')
-edit('new T.PerspectiveCamera(55,1,.055,230)','new T.PerspectiveCamera(55,1,.075,560)')
+span('function plantHorizon(){','function drapeVines(){',piece('landscape'))
+span('drapeVines();', 'const knobMat=', '''drapeVines();
+const atlas=await new T.TextureLoader().loadAsync('data:image/png;base64,'+$('atlas').textContent.trim());
+atlas.colorSpace=T.SRGBColorSpace;
+const sky=buildSummerSky(atlas);
+''')
+edit('new T.PerspectiveCamera(55,1,.055,230)','new T.PerspectiveCamera(55,1,.075,1100)')
 edit('scene.fog=new T.FogExp2(0xaed6db,.009);','scene.fog=new T.FogExp2(0xaed6db,.00385);')
-edit('sun.position.set(-6.5,14,22);sun.target.position.set(-1,0,-12);','sun.position.set(-25,66,151);sun.target.position.set(1,0,-9);')
-edit('left:-37,right:37,top:37,bottom:-35,near:1,far:107','left:-119,right:119,top:110,bottom:-112,near:5,far:340')
-edit('sun.shadow.mapSize.set(3072,3072);','sun.shadow.mapSize.set(4096,4096);')
-edit('sun.shadow.normalBias=.033','sun.shadow.normalBias=.055')
+span('sun.position.set','scene.add(fill,sun,sun.target);','''sun.castShadow=true;
+renderer.shadowMap.autoUpdate=false;
+Object.assign(sun.shadow.camera,{left:-36,right:36,top:36,bottom:-36,near:1,far:184});
+sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00019;sun.shadow.normalBias=.026;
+''')
+edit('  camera.updateMatrixWorld();','  camera.updateMatrixWorld();\n  followLight(eye.x,eye.z);')
+edit('  renderer.shadowMap.autoUpdate=false;','')
+edit('resize();\nfunction frame', 'resize();\n'+piece('lighting')+'function frame')
 span('      float shoal=','      depth+=','''      float shallow=smoothstep(.91,1.,shore);
 ''')
 edit('new T.PlaneGeometry(COURT.waterX*2,COURT.waterZ*2,164,126)','new T.PlaneGeometry(COURT.waterX*2,COURT.waterZ*2,288,224)')
@@ -105,7 +107,7 @@ $('meadowEntry').addEventListener('click',()=>{
   enterCourtyard();
 });
 let hadLock=false;""")
-edit("entry.disabled=false;entry.textContent='Enter the courtyard';","$('meadowEntry').disabled=false;entry.disabled=false;entry.textContent='Enter the courtyard';")
+edit("entry.disabled=false;entry.textContent='Enter the courtyard';","$('meadowEntry').disabled=false;entry.disabled=false;entry.textContent=labels.enter;")
 # Keep the glazing subdued and let the shapes of each stretch break up the long arcade.
 edit('const m=glass[(k+pane+i)%glass.length];','const m=glass[rng()<.69 ? 0 : rng()<.55 ? 2 : 1];')
 edit('if(i%3!==2)arch(ww*.5,2.81,-.16,trim);',"""if(i%3!==2)arch(ww*.5,2.81,-.16,trim);
@@ -122,13 +124,14 @@ edit('    if(i%6===2){',"""    if(!passage && (i%33===12 || i%33===13 || i%33===
       bar(rust,-half+.55,hall+crown*.64,-.26,w*.48,.074,.115,.66);
     }
     if(i%6===2){""")
-edit("float depth=mix(.11,.69,1.-smoothstep(.66,1.,shore));",
-     "float depth=mix(.11,1.54,1.-smoothstep(.43,1.,shore));")
-edit("vec3 bed=texture2D(bedMap,bottom*.215).rgb;", """vec3 bed=texture2D(bedMap,bottom*.215).rgb;
-      vec2 sedimentUv=vec2(.037*bottom.x+.019*bottom.y,.017*bottom.x-.028*bottom.y);
-      vec3 sediment=texture2D(bedMap,sedimentUv).rgb;
-      bed=mix(bed,sediment*.53+vec3(.066,.073,.041),smoothstep(.41,1.25,depth));""")
-edit("vec3(2.26,.83,.65)", "vec3(2.26,1.21,1.06)")
+# Replace the polish lake as a unit, after the ring and turf have been composed.
+edit("annulus('Soft waterline',COURT.waterX,COURT.waterZ,1,1.017,-.013,.164,edge);",
+     "buildShoreline();")
+edit("const wetAt=(x,z)=>basinRadius(x,z)<1;","const wetAt=(x,z)=>shoreDistance(x,z)<0;")
+span('function floorAt(x,z){','function canTurn(){',
+     'function floorAt(x,z){return Math.max(0,bankHeight(shoreDistance(x,z)));}\n')
+span('const waveField =','const MAX_DROPS=',piece('shoreline')+piece('lake'))
+edit('const cutAtWater=',piece('door-light')+'lightThreshold();\nconst cutAtWater=')
 if 'function updateMeadow(' in script:
     edit('  camera.updateMatrixWorld();','  camera.updateMatrixWorld();\n  updateMeadow(camera);')
 (stage/'walk.mjs').write_text(script,encoding='utf-8')
@@ -138,9 +141,12 @@ import re
 template,n=re.subn(r'(<button id="enter"[^>]*>[^<]+</button>)',
     r'\1<button id="meadowEntry" type="button" disabled>Start at the meadow</button>',template)
 assert n==1
-template=template.replace('</style>', '''#meadowEntry{display:block;margin:.65rem auto 0;background:#e9f2ef;color:#204247;border:1px solid #aec6c1}
+template=template.replace('<button id="sound"', '<button id="timeMode" type="button" aria-label="Midnight lighting" aria-pressed="false">Daytime</button>\n<button id="sound"')
+template=template.replace('E to turn knob', 'T to change light \u00b7 E to turn knob')
+template=template.replace('</style>', '''#timeMode{position:fixed;left:max(14px,env(safe-area-inset-left));top:max(14px,env(safe-area-inset-top));z-index:2}
+#meadowEntry{display:block;margin:.65rem auto 0;background:#e9f2ef;color:#204247;border:1px solid #aec6c1}
 </style>''')
-template=template.replace('WASD to walk', 'WASD to walk · Shift to move faster')
+template=template.replace('WASD to walk', 'WASD to walk 路 Shift to move faster')
 (stage/'template.html').write_text(template,encoding='utf-8')
 subprocess.run([sys.executable,str(stage/'pack.py'),str(stage),sys.argv[1]],check=True)
 

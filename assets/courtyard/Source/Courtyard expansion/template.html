@@ -22,15 +22,17 @@ button:focus-visible{outline:2px solid #f7d988;outline-offset:3px}
 #touch div{display:grid;grid-template-columns:repeat(3,45px);grid-template-rows:repeat(2,45px);gap:5px}
 #touch button{touch-action:none;padding:0}#touch .forward{grid-column:2}#touch .left{grid-row:2;grid-column:1}#touch .back{grid-row:2;grid-column:2}#touch .right{grid-row:2;grid-column:3}#turn{min-width:105px;padding:12px!important}
 @media(pointer:coarse){body.playing #touch{display:flex}#help{display:none}#hint{bottom:24%}}
+#timeMode{position:fixed;left:max(14px,env(safe-area-inset-left));top:max(14px,env(safe-area-inset-top));z-index:2}
 #meadowEntry{display:block;margin:.65rem auto 0;background:#e9f2ef;color:#204247;border:1px solid #aec6c1}
 </style>
 </head>
 <body>
 <canvas id="view" aria-label="First-person view of the flooded courtyard" tabindex="0"></canvas>
+<button id="timeMode" type="button" aria-label="Midnight lighting" aria-pressed="false">Daytime</button>
 <button id="sound" type="button" aria-pressed="false">Sound on</button>
 <div id="reticle" hidden></div>
 <div id="hint" role="status" hidden></div>
-<p id="help" hidden>WASD to walk · Shift to move faster · Mouse to look · E to turn knob · Esc to pause</p>
+<p id="help" hidden>WASD to walk 路 Shift to move faster · Mouse to look · T to change light · E to turn knob · Esc to pause</p>
 <div id="touch"><div><button class="forward" data-dir="KeyW" aria-label="Forward">↑</button><button class="left" data-dir="KeyA" aria-label="Left">←</button><button class="back" data-dir="KeyS" aria-label="Back">↓</button><button class="right" data-dir="KeyD" aria-label="Right">→</button></div><button id="turn">Turn knob</button></div>
 <div id="veil"><div>
 <h1>The Flooded Courtyard</h1>

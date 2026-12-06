@@ -14,7 +14,8 @@ h1{font:400 clamp(44px,7vw,108px)/.94 Georgia,serif;letter-spacing:-.056em;margi
 p{margin:0 0 24px;color:#eee8d6}button{font:inherit;cursor:pointer;border:1px solid #f6edcf62;border-radius:5px;background:#0c2d3be0;color:#f9f4e1;padding:10px 15px;pointer-events:auto}
 #enter{font-weight:700;background:#f4e9cb;color:#172b31;border:0;padding:12px 23px}
 button:focus-visible{outline:2px solid #f7d988;outline-offset:3px}
-#sound{position:fixed;right:18px;top:18px;z-index:1}
+#audio-controls{position:fixed;right:18px;top:18px;z-index:1;display:flex;gap:8px}
+#music[aria-pressed="true"]{background:#f4e9cb;color:#172b31}
 #help{position:fixed;left:20px;bottom:18px;margin:0;font-size:12px;background:#102e3cdb;padding:6px 10px;border-radius:4px;pointer-events:none}
 #hint{position:fixed;left:50%;bottom:15%;transform:translateX(-50%);padding:9px 15px;border-radius:5px;background:#0b2433e8;color:#fff6dc;text-align:center;white-space:nowrap}
 #reticle{position:fixed;left:50%;top:50%;width:5px;height:5px;background:#fff9e1;box-shadow:0 0 0 2px #0b243380;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none}
@@ -26,7 +27,11 @@ button:focus-visible{outline:2px solid #f7d988;outline-offset:3px}
 </head>
 <body>
 <canvas id="view" aria-label="First-person view of the flooded courtyard" tabindex="0"></canvas>
-<button id="sound" type="button" aria-pressed="false">Sound on</button>
+<div id="audio-controls">
+  <button id="music" type="button" aria-pressed="false" hidden>Music</button>
+  <button id="sound" type="button" aria-pressed="false">Sound on</button>
+</div>
+<audio id="musicTrack" preload="none" loop hidden></audio>
 <div id="reticle" hidden></div>
 <div id="hint" role="status" hidden></div>
 <p id="help" hidden>WASD to walk · Mouse to look · E to turn knob · Esc to pause</p>
