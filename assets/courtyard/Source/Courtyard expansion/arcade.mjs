@@ -8,7 +8,7 @@ function buildArcadedRing() {
   const balcony = 3.55;
   const baysPerBatch = 14;
   const unit = new T.BoxGeometry(1, 1, 1);
-  const masonry = finishFacade(surface(0xcec4ad, .87));
+  const masonry = finishArcadeWall(surface(0xcec4ad, .87));
   const trim = finishFacade(surface(0xd9cfb5, .80));
   const recess = surface(0x393f3a, .97);
   const metal = finish(surface(0x626154, .77, .18), 'iron');
@@ -17,6 +17,27 @@ function buildArcadedRing() {
   const batches = new Map();
   const group = new T.Group();
   group.name = 'Two-storey flooded arcade';
+
+  function finishArcadeWall(material) {
+    finishFacade(material);
+    const compile = material.onBeforeCompile.bind(material);
+    const key = material.customProgramCacheKey();
+    material.onBeforeCompile = shader => {
+      compile(shader);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', [
+        'vec3 rain = texture2D(facadeWear, vec2(alongWall * 1.12, height * .16)).rgb;',
+        'float stream = smoothstep(.40, .76, rain.r * .75 + rain.g * .25);',
+        'float corniceRain = runoffBelow(6.56 - height, .43 + 1.05 * washes.r);',
+        'float sillRain = runoffBelow(4.08 - height, .30 + .68 * washes.g);',
+        'float balconyRain = runoffBelow(3.45 - height, .51 + 1.04 * washes.b);',
+        'float runoff = vertical * (.17 + .61 * stream) * max(corniceRain, max(sillRain * .54, balconyRain));',
+        'diffuseColor.rgb *= mix(vec3(1.), vec3(.58,.58,.51), runoff);',
+        '#include <roughnessmap_fragment>',
+      ].join('\n'));
+    };
+    material.customProgramCacheKey = () => key + '/arcade-rain';
+    return material;
+  }
 
   const compilePlinth = plinth.onBeforeCompile.bind(plinth);
   const plinthKey = plinth.customProgramCacheKey();
@@ -106,14 +127,21 @@ function buildArcadedRing() {
     door: {wall: panel(gate, lowerTop, 0, true), trim: archRing(gate, .037)},
     upper: {wall: panel(upper, upperTop, .56), trim: archRing(upper, .031), glass: archPane(upper, .56)},
   };
-  const solid = masonry.clone();
-  finishFacade(solid);
+  const solid = finishArcadeWall(surface(0xcec4ad, .87));
   solid.vertexColors = true;
   glazing.side = T.DoubleSide;
   const baluster = new T.LatheGeometry([
     [.125, 0], [.125, .095], [.076, .13], [.088, .25],
     [.055, .38], [.059, .48], [.10, .51], [.10, .58],
   ].map(([x, y]) => new T.Vector2(x, y)), 6);
+  const brokenReturns = [-1, 1].map(side => {
+    const outline = new T.Shape();
+    const points = [[-.5, 0], [.5, 0], [.38, .18], [.47, .32], [.21, .43],
+      [.28, .58], [.08, .66], [.15, .84], [-.17, .79], [-.26, 1], [-.5, .91]];
+    outline.setFromPoints(points.map(([x, y]) => new T.Vector2(side * x, y)));
+    outline.closePath();
+    return new T.ExtrudeGeometry(outline, {depth: .67, steps: 1, bevelEnabled: false});
+  });
   const pose = new T.Object3D();
   const tint = new T.Color();
   const random = gardenRandom(36183);
@@ -204,10 +232,11 @@ function buildArcadedRing() {
 
     if (brokenUpper) {
       // Two neighboring gaps break the parapet and reduce the storey to torn wall returns.
-      const fragmentHeight = i % 21 === 9 ? 1.02 : 1.77;
-      bar(masonry, -half + .27, balcony + fragmentHeight * .5, .14, .57, fragmentHeight, .72, tone);
-      bar(trim, -half + .26, balcony + fragmentHeight - .09, -.016, .47, .18, .49, tone);
-      bar(masonry, half - .33, balcony + .32, .18, .70, .64, .70, tone);
+      const first = i % 21 === 9;
+      place(brokenReturns[1], masonry, -half + width * .13, balcony, .04,
+        width * .26, first ? 2.21 : .68, 1, tone * .90);
+      place(brokenReturns[0], masonry, half - width * .16, balcony, .04,
+        width * .32, first ? .76 : 1.84, 1, tone * .86);
       continue;
     }
     storey(profiles.upper, upper, width, balcony, .56, tone, false, random() > .27);
