@@ -843,6 +843,10 @@ async function main() {
         const body = injectCaptureHook(rawHtml);
         return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body });
       }
+      if (!isInsideRoot && baseUrl === origin + '/we-will-be-okay/vendor/three.module.min.mjs') {
+        const vendor = path.resolve(path.dirname(htmlAbs), '../we-will-be-okay/vendor/three.module.min.mjs');
+        return route.fulfill({ path: vendor, contentType: 'text/javascript' });
+      }
       if (url.startsWith(`${origin}/`) || url.startsWith('data:') || url.startsWith('blob:')) {
         return route.continue();
       }
