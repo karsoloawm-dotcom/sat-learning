@@ -47,7 +47,10 @@ function buildArcadedRing() {
       shader.uniforms.arcadeNight=midnight;
       shader.fragmentShader='uniform float arcadeNight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
         float lowAir=exp(-max(0.,height)*.73)*smoothstep(6.,36.,length(vViewPosition));
-        outgoingLight+=mix(vec3(.024,.083,.072),vec3(.002,.004,.009),arcadeNight)*lowAir;
+        // Broken bands of green reflected light beneath the cornice and balcony.
+        float ledgeBounce=exp(-abs(height-6.55)*1.25)+.7*exp(-abs(height-3.30)*1.55);
+        outgoingLight+=(1.-arcadeNight)*ledgeBounce*vec3(.025,.13,.048)*(.65+.35*washes.g);
+        outgoingLight+=mix(vec3(.032,.105,.082),vec3(.002,.004,.009),arcadeNight)*lowAir;
         #include <opaque_fragment>`);
     };
     material.customProgramCacheKey = () => key + '/arcade-rain';
