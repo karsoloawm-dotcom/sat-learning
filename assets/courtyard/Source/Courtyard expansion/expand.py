@@ -23,12 +23,9 @@ def piece(name):
 span('const COURT=','function annulus(',piece('layout'))
 edit('const steps=96, p=[],f=[];', 'const steps=384, p=[],f=[];')
 span('function addCourtyardGround(){','function buildRing(){','''function addCourtyardGround(){
-  const bank=surface(dryTint);
-  bank.side=T.DoubleSide;finish(bank,'plaster');
-  const bed=box('Flood bed and outer earth',0,-.90,COURT.cz,357,.46,302,bank);
+  const bed=box('Flood bed and outer earth',0,-.68,COURT.cz,104,.22,87,surface(0x38514d));
   bed.castShadow=false;
-  annulus('Soft waterline',COURT.waterX,COURT.waterZ,1,1.017,-.013,.164,edge);
-  annulus('Earth under meadow',COURT.waterX,COURT.waterZ,1.017,1.60,.164,.164,bank);
+  annulus('Outer courtyard bank',COURT.waterX,COURT.waterZ,1.44,1.62,-.10,.164,surface(0x617148));
 }
 
 ''')
@@ -125,13 +122,22 @@ edit('    if(i%6===2){',"""    if(!passage && (i%33===12 || i%33===13 || i%33===
     }
     if(i%6===2){""")
 # Replace the polish lake as a unit, after the ring and turf have been composed.
-edit("annulus('Soft waterline',COURT.waterX,COURT.waterZ,1,1.017,-.013,.164,edge);",
-     "buildShoreline();")
-edit("const wetAt=(x,z)=>basinRadius(x,z)<1;","const wetAt=(x,z)=>shoreDistance(x,z)<0;")
-span('function floorAt(x,z){','function canTurn(){',
-     'function floorAt(x,z){return Math.max(0,bankHeight(shoreDistance(x,z)));}\n')
-span('const waveField =','const MAX_DROPS=',piece('shoreline')+piece('lake'))
+edit("const wetAt=(x,z)=>basinRadius(x,z)<1;","const wetAt=(x,z)=>basinRadius(x,z)<1.46 && floorAt(x,z)<0;")
+span('function floorAt(x,z){','function canTurn(){','''function floorAt(x,z){
+  const radius=basinRadius(x,z);
+  const floor=-.38+.54*T.MathUtils.smoothstep(radius,1.40,1.52);
+  const island=Math.hypot(x/1.25,(z+9.04)/.65);
+  return Math.max(floor,.14-.58*T.MathUtils.smoothstep(island,.61,1.15));
+}
+''')
+span('const waveField =','const MAX_DROPS=',piece('lake'))
 edit('const cutAtWater=',piece('door-island')+piece('door-light')+'buildDoorFooting();\nlightThreshold();\nconst cutAtWater=')
+edit('const eye=new T.Vector3(0,1.62,.77);','const eye=new T.Vector3(0,.78,-1.15);')
+edit('let yaw=0,pitch=-.054','let yaw=0,pitch=Math.atan2(1.24,7.89)')
+span('  const {center,out,tangent}=collapseView;', '  enterCourtyard();', '''  eye.set(3.5,1.28,COURT.cz+COURT.waterZ*1.32);
+  yaw=Math.atan2(eye.x,eye.z-COURT.cz);pitch=-.04;
+''')
+edit('  eye.y+=Math.min(dt*9,1)*(target-eye.y);','  if(playing)eye.y+=Math.min(dt*9,1)*(target-eye.y);')
 if 'function updateMeadow(' in script:
     edit('  camera.updateMatrixWorld();','  camera.updateMatrixWorld();\n  updateMeadow(camera);')
 (stage/'walk.mjs').write_text(script,encoding='utf-8')

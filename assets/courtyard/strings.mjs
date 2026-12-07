@@ -49,9 +49,9 @@ export const COURTYARD_STRINGS = {
     '中庭へ入る',
   ],
   startMeadow: [
-    'Start at the meadow',
-    'Bắt đầu từ đồng cỏ',
-    '草原から始める',
+    'Start at the arcade',
+    'Bắt đầu từ hành lang',
+    '回廊から始める',
   ],
   continueExploring: [
     'Continue exploring',

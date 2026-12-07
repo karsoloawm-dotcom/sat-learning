@@ -1,4 +1,4 @@
-const COURT={xScale:1.42,zScale:1.37,cx:0,cz:-9,waterX:54.6,waterZ:40.5,ringScale:1.44};
+const COURT={xScale:1.42,zScale:1.37,cx:0,cz:-9,waterX:25.8,waterZ:20.5,ringScale:1.44};
 const expandX=x=>COURT.cx+(x-COURT.cx)*COURT.xScale;
 const expandZ=z=>COURT.cz+(z-COURT.cz)*COURT.zScale;
 const extraWalls=[];
@@ -9,7 +9,7 @@ const northWing=new T.Group();
 northWing.name='Original north wing and canopy ruins';
 const oldJoints=[[-21.22,-8.27],[14.91,-18.04]];
 const oldChord=v(oldJoints[1][0]-oldJoints[0][0],0,oldJoints[1][1]-oldJoints[0][1]);
-const northOpening=Math.asin(oldChord.length()/(2*COURT.waterX*COURT.ringScale));
+const northOpening=0;
 northWing.rotation.y=Math.atan2(oldChord.z,oldChord.x);
 const northAnchor=v(0,0,COURT.cz-COURT.waterZ*COURT.ringScale*Math.cos(northOpening));
 const oldMidpoint=v((oldJoints[0][0]+oldJoints[1][0])/2,0,(oldJoints[0][1]+oldJoints[1][1])/2);

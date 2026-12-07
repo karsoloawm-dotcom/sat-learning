@@ -15,7 +15,8 @@ function landHeight(x,z){
   const mesa=1-T.MathUtils.smoothstep(Math.hypot((x+92)/80,(z+222)/52),.42,1.);
   const saddle=18*Math.exp(-((x-4+.16*(z+175))**2/670+(z+175)**2/3200));
   const spur=13*Math.exp(-((x-43)**2/890+(z+160)**2/1350));
-  return .158 + 23*mesa + rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge-saddle+spur);
+  const east=T.MathUtils.smoothstep(x+.2*z,-44,68);
+  return .158 + 12*mesa + (.26+.74*east)*rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge-saddle+spur);
 }
 function plantHorizon(){
   const positions=[], colors=[], indices=[];

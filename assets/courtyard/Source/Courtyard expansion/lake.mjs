@@ -5,9 +5,9 @@ const waveField = `
     return amplitude*vec3(sin(phase),k*cos(phase));
   }
   vec3 windWaves(vec2 p) {
-    return wave(p,vec2(1.29,2.13),1.42,.022)
+    return .16*(wave(p,vec2(1.29,2.13),1.42,.022)
          + wave(p,vec2(-1.85,3.94),-1.69,.010)
-         + wave(p,vec2(3.76,5.28),2.07,.006);
+         + wave(p,vec2(3.76,5.28),2.07,.006));
   }
 `;
 const lakeSunDirection=sun.position.clone().sub(sun.target.position).normalize();
@@ -17,13 +17,13 @@ const waterMat=new T.ShaderMaterial({
     reflectionMatrix:{value:reflectMatrix},events:{value:events},basin:{value:new T.Vector3(COURT.waterX,COURT.cz,COURT.waterZ)}},
   vertexShader: waveField+`
     uniform mat4 reflectionMatrix;
-    attribute vec2 bankProfile;
+    
     varying float inland,bankMud;
     varying vec3 point; varying vec4 projected;
     void main(){
       vec4 world=modelMatrix*vec4(position,1.);
-      inland=bankProfile.x;
-      bankMud=bankProfile.y;
+      inland=-1.;
+      bankMud=0.;
       projected=reflectionMatrix*world;
       world.y+=windWaves(world.xz).x;
       point=world.xyz;
@@ -54,10 +54,10 @@ const waterMat=new T.ShaderMaterial({
     }
     void main(){
       vec2 p=point.xz;
-      if(inland>.34) discard;
+      
       vec2 slope=windWaves(p).yz;
       float small=1.-smoothstep(11.,43.,distance(cameraPosition,point));
-      slope+=small*(wave(p,vec2(3.3,12.1),2.07,.0028).yz+wave(p,vec2(-9.21,5.13),-2.84,.0023).yz);
+      slope+=.16*small*(wave(p,vec2(3.3,12.1),2.07,.0028).yz+wave(p,vec2(-9.21,5.13),-2.84,.0023).yz);
       vec2 sillXZ=p-vec2(0.,basin.y);
       if(abs(sillXZ.x)<1.6 && abs(sillXZ.y)<1.0){
         // Four exposed brick clusters around the baked plinth.
@@ -78,19 +78,9 @@ const waterMat=new T.ShaderMaterial({
       }
       vec3 n=normalize(vec3(-slope.x,1.,-slope.y)),view=normalize(cameraPosition-point);
       float ndv=clamp(dot(n,view),0.,1.);
-      float shelf=3.7+1.6*sin(p.x*.19+p.y*.08)+1.2*cos(p.y*.31-p.x*.04);
-      float shallow=1.-smoothstep(.03,shelf,-inland);
-      float depth=mix(1.38,.075,shallow);
-      // The old south gate footway continues under the silt to the threshold.
-      float along=p.y-basin.y;
-      float trackX=.082*along+.46*sin(along*.32)+.25*sin(along*.61);
-      float erosion=.12*sin(p.y*3.2+p.x)+.14*sin(p.x*4.1-p.y*.83);
-      float path=(1.-smoothstep(.54,1.30,abs(p.x-trackX)+erosion))
-        *smoothstep(-1.,.6,along);
-      float deposit=texture2D(bedMap,p*.092+vec2(.12,.71)).g;
-      path*=.25+.66*smoothstep(.06,.34,deposit);
-      depth=mix(depth,min(depth,.52),path*.80);
-      depth+=.045*sin(p.x*.51+p.y*.23)*sin(p.y*.36);
+      float shallow=1.;
+      float depth=.34+.07*sin(p.x*.19+p.y*.08)+.045*cos(p.y*.31-p.x*.04);
+      float path=0.;
       vec3 bent=refract(-view,n,.750);
       float travel=depth/max(.33,-bent.y);
       vec2 bottom=p+bent.xz*travel;
@@ -117,7 +107,7 @@ const waterMat=new T.ShaderMaterial({
       vec2 offset=slope*mix(vec2(.012,.029),vec2(.026,.060),small);
       vec2 uv=projected.xy/projected.w*.5+.5+offset;
       vec3 ref=texture2D(reflection,clamp(uv,vec2(.001),vec2(.999))).rgb;
-      float fresnel=.13+.83*pow(1.-ndv,2.7);
+      float fresnel=.23+.74*pow(1.-ndv,1.5);
       vec3 halfVec=normalize(view+sunDirection);
       float spec=max(dot(n,halfVec),0.);
       float feather=pow(spec,mix(86.,360.,night));
@@ -148,15 +138,9 @@ function setLakeLighting({mode,direction}){
   reflectionTimer=Infinity;
 }
 
-// Interpolate the same sampled shoreline distance used by the walker and reeds.
-const waterGrid=new T.PlaneGeometry(COURT.waterX*2,COURT.waterZ*2,176,136);
-const points=waterGrid.getAttribute('position'), profiles=new Float32Array(points.count*2);
-for(let i=0;i<points.count;i++){
-  const dx=points.getX(i), dz=-points.getY(i);
-  profiles[2*i]=shoreDistance(COURT.cx+dx,COURT.cz+dz);
-  profiles[2*i+1]=mudShelf(Math.atan2(dx/COURT.waterX,-dz/COURT.waterZ));
-}
-waterGrid.setAttribute('bankProfile',new T.BufferAttribute(profiles,2));
+// Extend the flood under the wall and into the three gate openings.
+const waterGrid=new T.CircleGeometry(1,192);
+waterGrid.scale(COURT.waterX*1.49,COURT.waterZ*1.49,1);
 const water=new T.Mesh(waterGrid,waterMat);
 water.name='Floodwater';water.rotation.x=-Math.PI/2;water.position.set(COURT.cx,0,COURT.cz);
 scene.add(water);

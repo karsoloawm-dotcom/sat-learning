@@ -1,7 +1,7 @@
 function buildMeadow() {
   const random = gardenRandom(27431);
   const gateAngles = [-100, 97, 175].map(degrees => degrees*Math.PI/180);
-  const shore = 1.017, turfOuter = 1.60;
+  const shore = 1.53, turfOuter = 1.62;
   const tau = Math.PI * 2;
   const saturate = value => Math.max(0, Math.min(1, value));
   const grassAt = (x,z) => Math.atan2(x/COURT.waterX, -(z-COURT.cz)/COURT.waterZ);
@@ -11,7 +11,7 @@ function buildMeadow() {
     return Math.min(...gateAngles.map(gate => Math.abs(Math.atan2(Math.sin(angle-gate), Math.cos(angle-gate)))*46+offset));
   }
   const turfPositions = [], turfUV = [], turfIndex = [];
-  const edges = [shore,1.055,1.105,1.18,1.27,1.35,1.42,1.50,turfOuter], sectors = 224;
+  const edges = [shore,1.57,turfOuter], sectors = 224;
   for (let j=0; j<edges.length; j++) {
     for (let i=0;i<=sectors;i++) {
       const a=i*tau/sectors, scale=edges[j];
@@ -186,7 +186,7 @@ function buildMeadow() {
   spray.setAttribute('color',new T.Float32BufferAttribute(bloomColors,3));spray.computeVertexNormals();
   const patches=[];
   for(let patch=0;patch<390;patch++){
-    const a=random()*tau,r=1.06+.36*random();
+    const a=random()*tau,r=1.545+.067*random();
     const x=COURT.waterX*r*Math.sin(a),z=COURT.cz-COURT.waterZ*r*Math.cos(a);
     for(let j=0;j<8+patch%13;j++){
       const px=x+(random()-.5)*3.4,pz=z+(random()-.5)*2.3;
@@ -198,10 +198,5 @@ function buildMeadow() {
   const flowers=new T.InstancedMesh(spray,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),patches.length);
   patches.forEach((matrix,i)=>flowers.setMatrixAt(i,matrix));
   flowers.name='Wildflower patches';flowers.receiveShadow=true;scene.add(flowers);
-  plantBelt(1.021,1.155,8.9,1);
-  plantBelt(1.155,1.28,8.1,1);
-  plantBelt(1.28,1.445,7.4,.98);
-  plantBelt(1.49,1.58,4.0,.94);
+  plantBelt(1.53,1.62,5.2,.96);
 }
-
-
