@@ -69,7 +69,7 @@ function buildDomeRibs(){
     const across=v(-outward.z,0,outward.x);
     function at(t){
       const phi=t*Math.PI*.5;
-      const radial=.90*Math.cos(phi)+.10*(1-t);
+      const radial=1-t*(.34+.66*t);
       const curl=Math.pow(T.MathUtils.clamp((t/end-.76)/.24,0,1),2);
       return center.clone().lerp(foot,radial).setY(seatHeight+rise*Math.sin(phi))
         .addScaledVector(across,curl*(index%3-1)*.72);
@@ -77,7 +77,9 @@ function buildDomeRibs(){
     const segments=Math.max(3,Math.ceil(end*24));
     const path=Array.from({length:segments+1},(_,i)=>at(end*i/segments));
     const tint=palette[index%palette.length];
-    member(path,across,iSection(.32,.56,.045),tint,.35+(index%3)*.13);
+    const primary=[6,7,10,11,14,17].includes(index);
+    member(path,across,primary?iSection(.43,.69,.053):iSection(.30,.50,.040),
+      tint,.35+(index%3)*.13);
     // Short bolted shoes and triangular knee braces seat each springer.
     const root=at(0);
     member([root.clone().addScaledVector(upAxis,-.55),root.clone().addScaledVector(upAxis,.10)],
@@ -118,6 +120,64 @@ function buildDomeRibs(){
     });
   }
 
+  // The inner springers stand in the plaza. Their lower sweeps frame the
+  // approach, while the perimeter ribs carry the surviving outer roof grid.
+  const xRadius=ringPoint(Math.PI/2).x-center.x;
+  const zRadius=center.z-ringPoint(0).z;
+  const innerProfiles=[
+    {side:-1,x:.402,z:.154,height:16.6,reach:.79},
+    {side:-1,x:.362,z:.421,height:14.4,reach:.87},
+    {side:1,x:.338,z:.196,height:17.7,reach:.86},
+    {side:1,x:.395,z:.480,height:14.8,reach:.78}
+  ];
+  const vines=[];
+  const innerRibs=innerProfiles.map(({side,x,z,height,reach},i)=>{
+    const foot=center.clone().add(v(side*x*xRadius,-.23,-z*zRadius));
+    const tint=palette[(i+1)%palette.length];
+    const end=.86+(i%2)*.10;
+    function at(t){
+      const bend=t*t;
+      const twist=Math.pow(T.MathUtils.clamp((t/end-.75)/.25,0,1),2);
+      return foot.clone().add(v(-side*(reach*x*xRadius*bend+twist*.32),
+        height*t,-(1.6*t+5.4*bend)));
+    }
+    const path=Array.from({length:25},(_,segment)=>at(end*segment/24));
+    member(path,v(0,0,1),iSection(.46,.78,.064),tint,.40+i*.045);
+    member([foot,foot.clone().add(v(0,.76,0))],v(0,0,1),rectangle(.72,1.02),tint);
+    extraWalls.push([[foot.x,foot.z-.35],[foot.x,foot.z+.35],.38]);
+    return {at,height,end,foot};
+  });
+
+  function crossbar(a,b,tint,broken=false){
+    const knee=a.clone().lerp(b,broken?.56:.50);
+    knee.y-=broken?.17:.072;
+    if(broken)b.y-=.29;
+    member([a,knee,b],upAxis,purlinSection,tint,broken?.22:0);
+    return knee;
+  }
+  for(const side of [0,1]){
+    const near=innerRibs[side*2],far=innerRibs[side*2+1];
+    const sideRib=ribs[side===0?7:10];
+    const highSide=ribs[side===0?6:11];
+    for(const [row,y] of [3.4,5.6,7.45,9.34,11.22,13.08].entries()){
+      const tint=purlinColors[(row+side)%3];
+      const a=near.at((y-near.foot.y)/near.height);
+      const b=far.at((y-far.foot.y)/far.height);
+      const torn=row===4-side || (y-far.foot.y)/far.height>far.end-.02;
+      const tip=torn?a.clone().lerp(b,.47+side*.10):b;
+      const middle=crossbar(a,tip,tint,torn);
+      if(row===1||row===3||row===5)vines.push({anchor:middle,length:.82+row*.15});
+      if(row<2||(y-far.foot.y)/far.height>far.end-.02)continue;
+      const roofT=2/Math.PI*Math.asin((y-seatHeight)/rise);
+      const support=row%3===0?highSide:sideRib;
+      if(roofT>support.end-.03)continue;
+      const target=support.at(roofT);
+      const endsShort=row===4+side;
+      crossbar(b,endsShort?b.clone().lerp(target,.34):target,tint,endsShort);
+      if(row===2||row===4)vines.push({anchor:b,length:1.48-side*.22});
+    }
+  }
+
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
@@ -148,4 +208,47 @@ function buildDomeRibs(){
   frame.name='Broken steel dome ribs and purlins';
   frame.castShadow=true;frame.receiveShadow=true;
   scene.add(frame);
+
+  const vinePoints=[],vineColors=[];
+  const growth=[0x4c6338,0x626e39,0x3d512b,0x77804a].map(rgb=>new T.Color(rgb));
+  const stalk=new T.Color(0x4f4b2c);
+  function leafTriangle(a,b,c,color){
+    for(const point of [a,b,c]){
+      vinePoints.push(point.x,point.y,point.z);
+      vineColors.push(color.r,color.g,color.b);
+    }
+  }
+  vines.forEach(({anchor,length},i)=>{
+    for(let strand=0;strand<2;strand++){
+      const sign=(i+strand)%2===0?1:-1;
+      const drop=length*(1-strand*.29);
+      function hanging(t){
+        return anchor.clone().add(v(.13*strand+.13*Math.sin(t*6+i)+t*.16*sign,
+          -drop*t,.12*t*Math.cos(t*5+strand)));
+      }
+      for(let j=0;j<9;j++){
+        const t=j/9,a=hanging(t),b=hanging(t+1/9);
+        const trim=v(.017*(1-t),0,.006);
+        leafTriangle(a,b,b.clone().add(trim),stalk);
+        leafTriangle(a,b.clone().add(trim),a.clone().add(trim),stalk);
+        const side=(j%2===0?sign:-sign);
+        const stem=a.clone().add(v(side*.075,-.041,.029));
+        const tip=stem.clone().add(v(side*(.14-.047*t),-.15,.07*Math.sin(i+j)));
+        const cross=v(.034,-.036,.037*side);
+        const color=growth[(i+j+strand)%growth.length];
+        leafTriangle(a,stem.clone().add(cross),tip,color);
+        leafTriangle(a,tip,stem.clone().sub(cross),color);
+      }
+    }
+  });
+  const foliage=new T.BufferGeometry();
+  foliage.setAttribute('position',new T.Float32BufferAttribute(vinePoints,3));
+  foliage.setAttribute('color',new T.Float32BufferAttribute(vineColors,3));
+  foliage.computeVertexNormals();
+  const hanging=new T.Mesh(foliage,new T.MeshStandardMaterial({
+    vertexColors:true,side:T.DoubleSide,roughness:.94
+  }));
+  hanging.name='Hanging vines on the steel dome';
+  hanging.castShadow=true;hanging.receiveShadow=true;
+  scene.add(hanging);
 }
