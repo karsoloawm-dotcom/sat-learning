@@ -1,6 +1,6 @@
 # Suzume courtyard | Orchestrator handoff
 
-Open the HTML at the root of this folder in Chrome. Choose **Start at the meadow** for the collapsed arcade. This is the current 3× version, with a shoreline of about 300 metres and a building ring of about 447 metres. Extend or remove bays to change the ring while keeping the building dimensions at walking scale.
+Open the root HTML in Chrome or type **door** in the site's Search field. Enter at the low door view or choose **Start at the arcade** to wade in from the perimeter.
 
 ## Local music
 
@@ -10,10 +10,7 @@ For a standalone HTML or loopback build, place a private copy named `song.m4a` b
 
 ## Edit and rebuild
 
-- `Source/Courtyard expansion/layout.mjs` sets the lake and ring layout.
-- `Source/Courtyard expansion/meadow.mjs` defines the grass and paths.
-- `Source/Courtyard expansion/collapse.mjs` defines the collapsed arcade, rusted pipes, and glass.
-- `Source/Courtyard expansion/expand.py` composes the playable module from those files and the baseline in `Source/Courtyard polish`. Apply lasting changes to that baseline, the composition script, or the three modules. The composer regenerates the expansion's `walk.mjs` and `template.html`.
+The editable modules live under `Source/Courtyard expansion`. The ring dimensions are in `layout.mjs`, arches and glazing in `arcade.mjs`, and roof steelwork in `dome-ribs.mjs`. Edit `lake.mjs` for mirror water and `door-island.mjs` for the rubble footing. The composer regenerates `walk.mjs` and `template.html` from these modules and the earlier polish source.
 
 Run from the extracted folder with Python 3:
 
@@ -23,8 +20,7 @@ The builder updates the root walkthrough and writes a second copy under `Source/
 
     python "Source/Courtyard expansion/check.py" full
 
-The Blender file is the original editable courtyard scene used for the baked meshes. The enlarged ring, meadow, collapse, and walk controls live in the browser source above.
-
+The Blender file preserves the original editable scene. The current build imports its door meshes. Run `node tools/courtyard-capture.mjs --gpu --channel chrome` from the site repository to capture the six fixed views in both lighting modes.
 
 ## App entry and lighting
 
