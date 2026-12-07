@@ -149,6 +149,11 @@ edit('  camera.updateMatrixWorld();','  applyCapturePose();\n  camera.updateMatr
 edit('  elapsed+=dt;','  elapsed=captureClock===null?elapsed+dt:captureClock;')
 edit("setCourtyardLighting(new URLSearchParams",piece('capture-controls')+"setCourtyardLighting(new URLSearchParams")
 edit("if(matchMedia('(pointer:fine)').matches&&canvas.requestPointerLock)", "if(!captureMode && matchMedia('(pointer:fine)').matches&&canvas.requestPointerLock)")
+# The procedural ring supersedes the old wing, service bay and collapse.
+span('function buildRing(){','for(const m of objects){','')
+span('function buildCollapse(', '// The apron starts under the meadow.', '')
+span('function drapeVines(){', 'addCourtyardGround();', '')
+span('// Use the same arc as the Blender export', 'const segments=', '')
 (stage/'walk.mjs').write_text(script,encoding='utf-8')
 
 template=(prior/'template.html').read_text(encoding='utf-8-sig')
