@@ -1646,7 +1646,7 @@ const waterMat=new T.ShaderMaterial({
     reflectionMatrix:{value:reflectMatrix},events:{value:events},basin:{value:new T.Vector3(COURT.waterX,COURT.cz,COURT.waterZ)}},
   vertexShader: waveField+`
     uniform mat4 reflectionMatrix;
-    
+
     varying float inland,bankMud;
     varying vec3 point; varying vec4 projected;
     void main(){
@@ -1683,7 +1683,7 @@ const waterMat=new T.ShaderMaterial({
     }
     void main(){
       vec2 p=point.xz;
-      
+
       vec2 slope=windWaves(p).yz;
       float small=1.-smoothstep(11.,43.,distance(cameraPosition,point));
       slope+=.16*small*(wave(p,vec2(3.3,12.1),2.07,.0028).yz+wave(p,vec2(-9.21,5.13),-2.84,.0023).yz);
