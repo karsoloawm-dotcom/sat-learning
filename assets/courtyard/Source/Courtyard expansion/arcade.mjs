@@ -18,6 +18,16 @@ function buildArcadedRing() {
   const group = new T.Group();
   group.name = 'Two-storey flooded arcade';
 
+  // Glass set well back in stone reveals sees less of the sky dome.
+  const compileGlazing = glazing.onBeforeCompile.bind(glazing);
+  const glazingKey = glazing.customProgramCacheKey();
+  glazing.onBeforeCompile = shader => {
+    compileGlazing(shader);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>',
+      'totalEmissiveRadiance *= .60;\n#include <lights_fragment_begin>');
+  };
+  glazing.customProgramCacheKey = () => glazingKey + '/arcade-reveal';
+
   function finishArcadeWall(material) {
     finishFacade(material);
     const compile = material.onBeforeCompile.bind(material);
