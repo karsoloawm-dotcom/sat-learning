@@ -57,9 +57,9 @@ edit('''    const tangent=line.normalize(),out=v(-tangent.z,0,tangent.x);
       i++;
       continue;
     }''')
-edit('groupFor(m).push(proxy.matrix.clone());','groupFor(m,Math.floor(i/12)).push(proxy.matrix.clone());')
+edit('groupFor(m).push(matrix);','groupFor(m,Math.floor(i/12)).push(matrix);')
 edit('for(const [m,items] of pools){','for(const mats of pools.values())for(const [m,items] of mats){')
-edit("    const o=box('Rear connecting wall',m.x,m.y,m.z,length,3.36,.46,stone);","    const o=box('Rear connecting wall',m.x,m.y,m.z,length,3.36,.46,stone);northWing.add(o);")
+edit("    const o=box('Rear connecting wall',m.x,m.y,m.z,length,3.36,.46,linkingStone);","    const o=box('Rear connecting wall',m.x,m.y,m.z,length,3.36,.46,linkingStone);northWing.add(o);")
 edit('o.rotation.y=Math.atan2(a[1]-b[1],b[0]-a[0]);extraWalls.push([a,b,.49]);','o.rotation.y=Math.atan2(a[1]-b[1],b[0]-a[0]);extraWalls.push([onNorthWing(...a),onNorthWing(...b),.49]);')
 edit("mesh.name=m.name;mesh.castShadow=m.kind!=='06';mesh.receiveShadow=true;scene.add(mesh);","mesh.name=m.name;mesh.castShadow=m.kind!=='06';mesh.receiveShadow=true;(m.kind==='01'?scene:northWing).add(mesh);")
 edit("mesh.name='Service annex, drainpipes and shoreline masonry';mesh.receiveShadow=mesh.castShadow=true;scene.add(mesh);","mesh.name='Service annex, drainpipes and shoreline masonry';mesh.receiveShadow=mesh.castShadow=true;northWing.add(mesh);")

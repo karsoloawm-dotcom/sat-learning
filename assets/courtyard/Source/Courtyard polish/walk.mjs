@@ -83,14 +83,7 @@ function finish(mat, kind) {
              + texture2D(wearMap, finishP.xy*vec2(.24,-.24)).rgb*w.z;
       float chips = smoothstep(.35,.71,h.r + .16*(h.b-.5));
       float damp = (1.-smoothstep(.16,1.04,finishP.y+.26*h.r)) * (.55+.45*h.b);
-      ` + (kind==='glass' ? `
-        vec3 viewDir=normalize(cameraPosition-finishP);
-        vec3 reflectedRay=reflect(-viewDir,normalize(finishN));
-        float skyLight=smoothstep(-.08,.41,reflectedRay.y+.035*(h.b-.5));
-        float dirt=smoothstep(.68,.96,h.r)*.42+.17*smoothstep(.65,.94,h.b);
-        diffuseColor.rgb=mix(diffuseColor.rgb*.64,diffuseColor.rgb*1.24+vec3(.035,.061,.072),skyLight);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.29,.28,.20),dirt);
-      ` : kind==='iron' ? `
+      ` + (kind==='iron' ? `
         float oxide=smoothstep(.12,.68,h.r*.84+.53*h.b);
         vec3 paint=diffuseColor.rgb*vec3(.67,.74,.74);
         vec3 rust=mix(vec3(.083,.032,.014),vec3(.36,.122,.031),h.g*.78+h.r*.22);
@@ -109,10 +102,177 @@ function finish(mat, kind) {
   return mat;
 }
 
+function finishFacade(mat, runoff = 'none') {
+  const compile = mat.onBeforeCompile.bind(mat);
+  const key = mat.customProgramCacheKey();
+  const bay = runoff === 'bay';
+  mat.onBeforeCompile = shader => {
+    compile(shader);
+    shader.uniforms.facadeWear = {value: wearMap};
+    shader.vertexShader = `
+      varying vec3 facadePoint;
+      varying vec3 facadeNormal;
+      ${bay ? 'attribute vec4 runoffProfile; varying vec4 facadeRunoff; varying float facadeBayX;' : ''}
+    ` + shader.vertexShader.replace('#include <project_vertex>', `
+      vec4 facadePosition = vec4(transformed, 1.);
+      vec3 facadeN = normal;
+      #ifdef USE_INSTANCING
+        facadePosition = instanceMatrix * facadePosition;
+        // These batches use box faces with axis-aligned local normals.
+        facadeN = mat3(instanceMatrix) * facadeN;
+        ${bay ? 'facadeRunoff = runoffProfile; facadeBayX = position.x * length(instanceMatrix[0].xyz);' : ''}
+      #endif
+      facadePoint = (modelMatrix * facadePosition).xyz;
+      facadeNormal = normalize(mat3(modelMatrix) * facadeN);
+      #include <project_vertex>
+    `);
+    shader.fragmentShader = `
+      uniform sampler2D facadeWear;
+      varying vec3 facadePoint;
+      varying vec3 facadeNormal;
+      ${bay ? 'varying vec4 facadeRunoff; varying float facadeBayX;' : ''}
+      float runoffBelow(float drop, float length) {
+        return smoothstep(0., .07, drop) * (1. - smoothstep(.10, length, drop));
+      }
+    ` + shader.fragmentShader.replace('#include <color_fragment>', `
+      #include <color_fragment>
+      vec3 n = normalize(facadeNormal);
+      float vertical = 1. - abs(n.y);
+      float height = facadePoint.y;
+      vec2 acrossWall = vec2(n.z, -n.x);
+      float alongWall = dot(facadePoint.xz, acrossWall) + facadePoint.x * (1. - vertical);
+      vec3 washes = texture2D(facadeWear, facadePoint.xz * .064 + vec2(height * .047, -height * .092)).rgb;
+      vec3 plaster = texture2D(facadeWear, vec2(alongWall, mix(facadePoint.z, height, vertical)) * .72).rgb;
+      float dampHeight = .70 + .95 * washes.g + .22 * (plaster.b - .5);
+      float damp = (1. - smoothstep(.16, dampHeight, height)) * (.64 + .27 * washes.r);
+      diffuseColor.rgb *= .95 + .11 * washes.b + .065 * (plaster.g - .5);
+      diffuseColor.rgb *= mix(vec3(1.), vec3(.42, .49, .37), damp);
+
+      ${runoff === 'none' ? '' : `
+        // Weather trails broaden and break up as they run away from an edge.
+        vec3 trail = texture2D(facadeWear, vec2(alongWall * 1.22 + .036 * plaster.g, height * .13)).rgb;
+        float channels = smoothstep(.44, .77, trail.r * .72 + trail.g * .28);
+        ${bay ? `
+          float cornice = facadeRunoff.x;
+          float sill = facadeRunoff.y;
+          float sillSpan = facadeRunoff.z;
+          float underSill = smoothstep(.0, .13, sillSpan - abs(facadeBayX));
+        ` : `
+          // Lower edges of the cornice and shaped sills in the baked arcade.
+          float cornice = 2.88;
+          float sill = .37;
+          float underSill = 1.;
+        `}
+        float corniceDrop = cornice - height;
+        float sillDrop = sill - height;
+        float corniceRunoff = runoffBelow(corniceDrop, .43 + 1.57 * washes.r);
+        float sillRunoff = runoffBelow(sillDrop, .30 + .69 * washes.g) * underSill;
+        float deposit = max(corniceRunoff * (.17 + .71 * channels),
+                            sillRunoff * (.26 + .74 * channels));
+        ${bay ? `
+          // Sill ends shed a thin trail onto the jamb. Canopy stays feed longer traces.
+          float trailX = abs(facadeBayX + .08 * (trail.g - .5));
+          float sillEnd = 1. - smoothstep(.018, .135, abs(trailX - sillSpan));
+          float sillTrail = step(.1, sillSpan) * sillEnd * runoffBelow(sillDrop, .55 + .56 * washes.b);
+          float bracket = facadeRunoff.w;
+          float bracketTrail = (1. - smoothstep(.015, .15, abs(trailX - bracket))) *
+                               step(.1, bracket) * runoffBelow(2.395 - height, .94 + .95 * washes.g);
+          deposit = max(deposit, max(sillTrail * .66, bracketTrail * .60) * (.43 + .57 * channels));
+        ` : ''}
+        diffuseColor.rgb *= mix(vec3(1.), vec3(.56, .58, .49), deposit * vertical);
+      `}
+    `);
+  };
+  mat.customProgramCacheKey = () => key + '/facade/' + runoff;
+  return mat;
+}
+
+const windowSky = new T.WebGLCubeRenderTarget(128, {
+  depthBuffer: false,
+  generateMipmaps: true,
+  minFilter: T.LinearMipmapLinearFilter,
+});
+const windowReflection = {value: .28};
+
+function updateWindowSky({sky: skyMesh, mode}) {
+  // Capture only the sky, once at startup and once per lighting change.
+  const captureScene = new T.Scene();
+  const shell = skyMesh.clone(false);
+  shell.position.set(0, 0, 0);
+  captureScene.add(shell);
+  const capture = new T.CubeCamera(.1, camera.far, windowSky);
+  capture.update(renderer, captureScene);
+  windowReflection.value = mode === 'midnight' ? .45 : .28;
+}
+
+window.addEventListener('courtyard-lighting', event => updateWindowSky(event.detail));
+
+function finishWindow(mat) {
+  const compile = mat.onBeforeCompile.bind(mat);
+  const key = mat.customProgramCacheKey();
+  mat.onBeforeCompile = shader => {
+    compile(shader);
+    shader.uniforms.windowWear = {value: wearMap};
+    shader.uniforms.windowSky = {value: windowSky.texture};
+    shader.uniforms.windowReflection = windowReflection;
+    shader.vertexShader = 'varying vec3 panePoint, paneNormal, paneFilm;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>', `
+      vec4 panePosition = vec4(transformed, 1.);
+      paneFilm = vec3(0., 0., .74);
+      #ifdef USE_INSTANCING
+        panePosition = instanceMatrix * panePosition;
+        // The pane center keeps film placement stable as the camera moves.
+        vec3 center = (modelMatrix * instanceMatrix[3]).xyz;
+        vec3 varied = fract(sin(vec3(dot(center, vec3(12.9, 78.2, 41.1)),
+                                     dot(center, vec3(39.3, 17.4, 63.5)),
+                                     dot(center, vec3(57.7, 93.1, 11.3)))) * 4375.85);
+        paneFilm = vec3(varied.xy, mix(.25, .96, varied.z));
+      #endif
+      panePoint = (modelMatrix * panePosition).xyz;
+      paneNormal = transposeMat3(mat3(viewMatrix)) * transformedNormal;
+      #include <project_vertex>
+    `);
+    shader.fragmentShader = `
+      varying vec3 panePoint, paneNormal, paneFilm;
+      uniform sampler2D windowWear;
+      uniform samplerCube windowSky;
+      uniform float windowReflection;
+    ` + shader.fragmentShader.replace('#include <color_fragment>', `
+      #include <color_fragment>
+      vec3 glassNormal = normalize(paneNormal);
+      float acrossPane = dot(panePoint.xz, vec2(glassNormal.z, -glassNormal.x));
+      vec2 filmUV = vec2(acrossPane, panePoint.y) * vec2(.81, .44) + paneFilm.xy;
+      vec3 film = texture2D(windowWear, filmUV).rgb;
+      float mineralFilm = smoothstep(.30, .86, .65 * film.r + .35 * film.g);
+      float dust = .10 + paneFilm.z * (.68 * mineralFilm + .13 * film.b);
+      diffuseColor.rgb *= mix(vec3(.35, .40, .43), vec3(.63, .57, .46), dust);
+    `).replace('#include <emissivemap_fragment>', `
+      #include <emissivemap_fragment>
+      vec3 viewToPane = normalize(panePoint - cameraPosition);
+      vec3 skyRay = reflect(viewToPane, glassNormal);
+      float facing = max(0., dot(-viewToPane, glassNormal));
+      float fresnel = pow(1. - facing, 3.);
+      float aboveHorizon = smoothstep(-.22, .13, skyRay.y);
+      vec3 reflectedSky = textureCube(windowSky, skyRay, .8 + 2.2 * dust).rgb;
+      // Mineral film softens the reflected shape and obscures its brighter parts.
+      totalEmissiveRadiance += reflectedSky * vec3(.76, .90, 1.) *
+        mix(.29, 1., aboveHorizon) *
+        (windowReflection + .28 * fresnel) * (1. - .62 * dust);
+    `).replace('#include <roughnessmap_fragment>', `
+      #include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor, .76, dust * .65);
+    `);
+  };
+  mat.customProgramCacheKey = () => key + '/sky-glazing';
+  return mat;
+}
+
 
 const materials=new Map();
 function material(meta){
-  if(materials.has(meta.material))return materials.get(meta.material);
+  const wall=meta.name?.startsWith('Continuous backing wall');
+  const materialKey=wall?meta.material+'/backing':meta.material;
+  if(materials.has(materialKey))return materials.get(materialKey);
   const plant=meta.kind==='06', glass=meta.material.startsWith('Old glass');
   const stone=/^(West|East) ·/.test(meta.material);
   const pigment=stone?new T.Color(meta.material.includes('trim')?0xbfc3a8:0xb7bb9e):new T.Color().setRGB(...meta.color);
@@ -129,7 +289,7 @@ function material(meta){
     s.fragmentShader='varying vec3 localPoint;\n'+s.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       float mottling=sin(localPoint.x*9.1+sin(localPoint.z*4.3+localPoint.y*5.3)*1.7)*sin(localPoint.y*8.4+localPoint.z*6.1);
-      diffuseColor.rgb *= ${(plant||glass)?'1.+.05*mottling':'.94+.085*mottling+.025*sin(localPoint.x*87.+localPoint.y*99.)'};
+      diffuseColor.rgb *= ${stone?'1.':(plant||glass)?'1.+.05*mottling':'.94+.085*mottling+.025*sin(localPoint.x*87.+localPoint.y*99.)'};
     `);
     if(wing){
       s.fragmentShader=s.fragmentShader.replace('#include <lights_fragment_end>',
@@ -137,10 +297,11 @@ function material(meta){
     }
   };
   m.customProgramCacheKey=()=>[plant?'foliage':glass?'glass':'ruin',wing].join('/');
-  if(stone || meta.material.includes('limestone'))finish(m,'plaster');
-  else if(glass)finish(m,'glass');
+  if(stone)finishFacade(m,wall?'wing':'none');
+  else if(meta.material.includes('limestone'))finish(m,'plaster');
+  else if(glass)finishWindow(m);
   else if(/^(Steel|Sash)/.test(meta.material))finish(m,'iron');
-  materials.set(meta.material,m);
+  materials.set(materialKey,m);
   return m;
 }
 
@@ -182,12 +343,12 @@ function buildRing(){
     v(15.5,0,14.59),v(21.15,0,9.75),v(23.65,0,3.65),v(23.33,0,-3.65),
     v(20.85,0,-10.55),v(17.93,0,-15.25),v(14.91,0,-18.04)
   ]);
-  const stone=surface(stoneColor,.78),trim=surface(0xbfc3a8,.78),sill=surface(0x949a7e);
+  const stone=finishFacade(surface(stoneColor,.78),'bay'), wallRunoff=new WeakMap();
+  const trim=finishFacade(surface(0xbfc3a8,.78)),sill=finishFacade(surface(0x949a7e));
   const dark=surface(0x263d3e,.89), frame=surface(0x535b4f,.64,.16);
   const glass=[surface(0x43616b,.27,.12),surface(0x546d75,.32,.12),surface(0x344e53,.38,.10)];
   const rust=surface(0x98724d,.66,.17);
-  for(const m of [stone,trim,sill])finish(m,'plaster');
-  for(const m of glass)finish(m,'glass');
+  for(const m of glass)finishWindow(m);
   for(const m of [frame,rust])finish(m,'iron');
   const pools=new Map();
   const proxy=new T.Object3D();
@@ -219,15 +380,23 @@ function buildRing(){
     const passage=i===7||i===18;
     const hall=i<7?3.98:i<21?4.77:4.17;
     const d=2.95+(i%3)*.35;
+    const windowY=i%5===3?1.69:1.86, windowWidth=w*.93*.76;
+    const sillSpan=passage?0:(windowWidth+.24)*.5;
+    const hasCanopy=!passage && (i%7===3 || i%7===4 || i%9===6);
+    const bracketOffset=hasCanopy?w*.36:0;
+    const frontRunoff=[3.28,windowY-1.05,sillSpan,bracketOffset];
+    const rearRunoff=[hall-.16,windowY-.945,sillSpan,0];
     function point(l,depth){return center.clone().addScaledVector(tangent,l).addScaledVector(out,depth);}
-    function bar(m,x,y,z,sx,sy,sz,tilt=0){
+    function bar(m,x,y,z,sx,sy,sz,tilt=0,runoff){
       const p=point(x,z);
       proxy.position.set(p.x,y,p.z);
       proxy.rotation.set(0,angle,0);
       if(tilt)proxy.rotateZ(tilt);
       proxy.scale.set(sx,sy,sz);
       proxy.updateMatrix();
-      groupFor(m).push(proxy.matrix.clone());
+      const matrix=proxy.matrix.clone();
+      groupFor(m).push(matrix);
+      if(runoff)wallRunoff.set(matrix,runoff);
     }
     function block(x0,x1,depth,r){
       const q=point(x0,depth),p=point(x1,depth);
@@ -241,11 +410,11 @@ function buildRing(){
       }
     }
     // Each segment is a radial bay. Walls and thresholds share the same collision line.
-    const span=w*.93,half=w*.5;
+    const half=w*.5;
     if(passage){
       entryPassages.push({inner:point(0,-1.40).toArray(),outer:point(0,d+1.15).toArray()});
-      bar(stone,0,(hall+2.52)/2,.18,w+.1,hall-2.52,.52);
-      bar(stone,0,(hall+2.52)/2,d,w+.1,hall-2.52,.49);
+      bar(stone,0,(hall+2.52)/2,.18,w+.1,hall-2.52,.52,0,frontRunoff);
+      bar(stone,0,(hall+2.52)/2,d,w+.1,hall-2.52,.49,0,rearRunoff);
       arch(w*.37,2.30,-.09,trim);arch(w*.37,2.30,d+.17,trim);
       for(const sign of [-1,1]){
         const x=sign*w*.446;
@@ -254,10 +423,10 @@ function buildRing(){
         block(sign*w*.36,sign*half,.12,.40);block(sign*w*.36,sign*half,d,.36);
       }
     }else{
-      bar(stone,0,hall*.5-.03,.2,w+.045,hall+.06,.54);
-      bar(stone,0,hall*.47,d,w+.08,hall*.94,.45);
+      bar(stone,0,hall*.5-.03,.2,w+.045,hall+.06,.54,0,frontRunoff);
+      bar(stone,0,hall*.47,d,w+.08,hall*.94,.45,0,rearRunoff);
       block(-half,half,.2,.52);block(-half,half,d,.47);
-      const y=i%5===3?1.69:1.86, ww=span*.76;
+      const y=windowY, ww=windowWidth;
       bar(dark,0,y,-.092,ww,1.95,.052);
       bar(dark,0,y,d+.237,ww,1.89,.042);
       for(let k=0;k<5;k++)for(let pane=0;pane<3;pane++){
@@ -287,7 +456,7 @@ function buildRing(){
       bar(sill,0,hall+.47,d*.68,w*.48,.74,.86);
       for(let j=0;j<4;j++)bar(frame,0,hall+.2+j*.11,d*.68-.46,w*.34,.035,.04);
     }
-    if(!passage && (i%7===3 || i%7===4 || i%9===6)){
+    if(hasCanopy){
       // A few arcade canopies still have their sheet-metal covering and cantilever stays.
       const length=w*.94;
       for(let sheet=0;sheet<6;sheet++){
@@ -297,8 +466,8 @@ function buildRing(){
         bar(frame,along-.05,3.026,-.70,.021,.024,1.14);
       }
       for(const side of [-1,1]){
-        bar(frame,side*w*.36,2.86,-.62,.044,.05,1.12);
-        bar(frame,side*w*.36,2.63,-.47,.053,.47,.055);
+        bar(frame,side*bracketOffset,2.86,-.62,.044,.05,1.12);
+        bar(frame,side*bracketOffset,2.63,-.47,.053,.47,.055);
       }
     }
     if(!passage && (i===9 || i===10 || i===13 || i===14 || i===22)){
@@ -319,15 +488,25 @@ function buildRing(){
     [[-2.54,-23.32],[-2.69,-27.73]],
     [[2.69,-27.73],[2.30,-23.75]]
   ];
+  const linkingStone=finishFacade(surface(stoneColor,.78));
   for(const [a,b] of links){
     const m=v((a[0]+b[0])/2,1.61,(a[1]+b[1])/2);
     const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
-    const o=box('Rear connecting wall',m.x,m.y,m.z,length,3.36,.46,stone);
+    const o=box('Rear connecting wall',m.x,m.y,m.z,length,3.36,.46,linkingStone);
     o.rotation.y=Math.atan2(a[1]-b[1],b[0]-a[0]);extraWalls.push([a,b,.49]);
   }
   const unit=new T.BoxGeometry(1,1,1);
   for(const [m,items] of pools){
-    const mesh=new T.InstancedMesh(unit,m,items.length);
+    const geometry=m===stone?unit.clone():unit;
+    if(m===stone){
+      const profile=new Float32Array(items.length*4);
+      items.forEach((matrix,i)=>{
+        const runoff=wallRunoff.get(matrix);
+        if(runoff)profile.set(runoff,i*4);
+      });
+      geometry.setAttribute('runoffProfile',new T.InstancedBufferAttribute(profile,4));
+    }
+    const mesh=new T.InstancedMesh(geometry,m,items.length);
     mesh.name='Roundhouse bays';mesh.castShadow=true;mesh.receiveShadow=true;
     items.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
     scene.add(mesh);
@@ -436,8 +615,8 @@ function growBanks() {
 }
 function restoreServiceBay() {
   const random=gardenRandom(78940);
-  const plaster=finish(surface(0xb7bb9e),'plaster'),iron=finish(surface(0x746951,.79,.14),'iron');
-  const zinc=finish(surface(0x89968b,.68,.21),'iron'), glass=surface(0x688684,.4,.08);
+  const plaster=finishFacade(surface(0xb7bb9e)),iron=finish(surface(0x746951,.79,.14),'iron');
+  const zinc=finish(surface(0x89968b,.68,.21),'iron'), glass=finishWindow(surface(0x688684,.4,.08));
   const dark=surface(0x344441), stone=finish(surface(0x959886),'plaster');
   const groups=new Map(), tracer=new T.Object3D(), up=v(0,1,0);
   const fragment=new T.DodecahedronGeometry(.62,0);
@@ -1098,6 +1277,7 @@ function frame(ms){
   renderer.shadowMap.autoUpdate=false;
 }
 
+if (!window.courtyardLighting) updateWindowSky({sky, mode: 'day'});
 entry.disabled=false;entry.textContent='Enter the courtyard';
 requestAnimationFrame(frame);
 
