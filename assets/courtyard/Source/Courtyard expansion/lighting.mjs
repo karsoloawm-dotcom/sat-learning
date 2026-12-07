@@ -81,11 +81,11 @@ function setCourtyardLighting(mode){
   const night=mode==='midnight';
   midnight.value=night?1:0;
   lightAim.copy(night?moonDirection:sunDirection);
-  sun.color.setHex(night?0xa3c1ff:0xffedcc);sun.intensity=night?.72:2.75;
+  sun.color.setHex(night?0xa3c1ff:0xffedcc);sun.intensity=night?.72:3.35;
   sun.shadow.radius=night?2.5:1;
   fill.color.setHex(night?0x819dcd:0xc5dfff);
-  fill.groundColor.setHex(night?0x3d4762:0x758568);fill.intensity=night?.39:1.23;
-  scene.fog.color.setHex(night?0x34445c:0xbad3df);scene.fog.density=night?.0041:.0037;
+  fill.groundColor.setHex(night?0x3d4762:0x6ba594);fill.intensity=night?.39:1.23;
+  scene.fog.color.setHex(night?0x34445c:0xb3e2dc);scene.fog.density=night?.0041:.0037;
   woodland.material.color.setHex(night?0x586e92:0xffffff);
   thresholdLight.intensity=night && !scene.userData.hasThresholdSeam ? 1.15 : 0;
   followLight(eye.x,eye.z,true);

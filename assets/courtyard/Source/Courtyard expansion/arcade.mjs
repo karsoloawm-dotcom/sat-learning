@@ -44,6 +44,11 @@ function buildArcadedRing() {
         'diffuseColor.rgb *= mix(vec3(1.), vec3(.58,.58,.51), runoff);',
         '#include <roughnessmap_fragment>',
       ].join('\n'));
+      shader.uniforms.arcadeNight=midnight;
+      shader.fragmentShader='uniform float arcadeNight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
+        float lowAir=exp(-max(0.,height)*.73)*smoothstep(6.,36.,length(vViewPosition));
+        outgoingLight+=mix(vec3(.024,.083,.072),vec3(.002,.004,.009),arcadeNight)*lowAir;
+        #include <opaque_fragment>`);
     };
     material.customProgramCacheKey = () => key + '/arcade-rain';
     return material;

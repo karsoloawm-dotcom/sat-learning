@@ -1002,7 +1002,7 @@ function buildMeadow() {
 
 
 // The apron starts under the meadow. Beyond it, sample a single continuous height field.
-const sunDirection = new T.Vector3(-.48,.94,.53).normalize();
+const sunDirection = new T.Vector3(-.82,.96,.32).normalize();
 const moonDirection = new T.Vector3(.43,.37,-.90).normalize();
 const midnight = {value:0};
 // Parallel wooded folds leave connected ribbons of open hillside between tree stands.
@@ -1124,7 +1124,7 @@ function buildSummerSky(atlas){
         vec3 d=normalize(ray);
         float height=d.y, towards=max(dot(d,lightDir),0.);
         vec3 horizon=mix(vec3(.53,.65,.73),vec3(.72,.84,.92),pow(towards,5.));
-        vec3 clear=mix(horizon,vec3(.024,.295,.68),smoothstep(-.04,.66,height));
+        vec3 clear=mix(horizon,vec3(.047,.37,.79),smoothstep(-.04,.66,height));
         clear=mix(clear,vec3(.025,.14,.36),smoothstep(.60,1.,height));
         float angle=atan(d.z,d.x)+skyTime*.00055;
         float panel=angle*3./6.2831853+.30;
@@ -1207,6 +1207,11 @@ function buildArcadedRing() {
         'diffuseColor.rgb *= mix(vec3(1.), vec3(.58,.58,.51), runoff);',
         '#include <roughnessmap_fragment>',
       ].join('\n'));
+      shader.uniforms.arcadeNight=midnight;
+      shader.fragmentShader='uniform float arcadeNight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
+        float lowAir=exp(-max(0.,height)*.73)*smoothstep(6.,36.,length(vViewPosition));
+        outgoingLight+=mix(vec3(.024,.083,.072),vec3(.002,.004,.009),arcadeNight)*lowAir;
+        #include <opaque_fragment>`);
     };
     material.customProgramCacheKey = () => key + '/arcade-rain';
     return material;
@@ -1600,7 +1605,42 @@ function buildDomeRibs(){
 }
 
 
+// One batch of leaf fans rooting in mortar and spilling over the surviving cornices.
+function plantArcadeLedges(){
+  const path=ringPath(),rand=gardenRandom(6031),positions=[],colors=[];
+  const shade=new T.Color(),base=new T.Color(0x437b37),tip=new T.Color(0xb1c855);
+  for(let i=0;i<path.length-1;i++){
+    const a=path[i],b=path[i+1],dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
+    const population=.5+.31*Math.sin(i*.53)+.19*Math.cos(i*1.7);
+    const broken=i%21===9||i%21===10;
+    for(let patch=0;patch<Math.floor(population*8);patch++){
+      const t=rand(),upper=!broken && rand()>.26,y=upper?7.02:3.69;
+      const drop=rand()>.5?rand()*.9:0,length=.47+rand()*.99;
+      for(let leaf=0;leaf<85;leaf++){
+        const u=t+(rand()-.5)*length/len, hang=rand()**1.7*drop;
+        const edge=.29+hang*.25+(rand()-.5)*.21;
+        const x=a.x+dx*u-dz/len*edge,z=a.z+dz*u+dx/len*edge;
+        const h=y-hang+rand()*.34,az=rand()*Math.PI*2;
+        const w=.04+rand()*.09,r=.12+rand()*.24;
+        const ex=x+Math.cos(az)*r,ez=z+Math.sin(az)*r,ey=h+.07+rand()*.20-hang*.23;
+        const mx=(x+ex)*.5,mz=(z+ez)*.5,my=(h+ey)*.5+.045;
+        const wx=Math.sin(az)*w,wz=-Math.cos(az)*w;
+        positions.push(x,h,z,mx+wx,my,mz+wz,ex,ey,ez, x,h,z,ex,ey,ez,mx-wx,my,mz-wz);
+        shade.copy(base).lerp(tip,rand()*.78);
+        for(const k of [.55,.85,1,.55,1,.82])colors.push(shade.r*k,shade.g*k,shade.b*k);
+      }
+    }
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));geometry.computeVertexNormals();
+  const foliage=new T.Mesh(geometry,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
+  foliage.receiveShadow=true;foliage.name='Sunlit roof and balcony growth';scene.add(foliage);
+}
+
+
 buildArcadedRing();
+plantArcadeLedges();
 buildDomeRibs();
 buildMeadow();
 plantHorizon();
@@ -1733,9 +1773,10 @@ const waterMat=new T.ShaderMaterial({
       through*=mix(vec3(1.),vec3(.043,.077,.14),night);
       // Keep distant masonry legible as thin, broken reflections. Dampen high
       // spatial frequencies toward the horizon where many wavelets share a pixel.
-      vec2 offset=slope*mix(vec2(.012,.029),vec2(.026,.060),small);
+      vec2 offset=slope*1.36*mix(vec2(.012,.029),vec2(.026,.060),small);
       vec2 uv=projected.xy/projected.w*.5+.5+offset;
-      vec3 ref=texture2D(reflection,clamp(uv,vec2(.001),vec2(.999))).rgb;
+      vec2 blur=vec2(.0015,.00065)*(1.+small);
+      vec3 ref=.52*texture2D(reflection,uv).rgb+.24*(texture2D(reflection,uv+blur).rgb+texture2D(reflection,uv-blur).rgb);
       float fresnel=.23+.74*pow(1.-ndv,1.5);
       vec3 halfVec=normalize(view+sunDirection);
       float spec=max(dot(n,halfVec),0.);
@@ -1752,10 +1793,13 @@ const waterMat=new T.ShaderMaterial({
       vec2 sill=p-vec2(-.38,basin.y+.31);
       float spill=exp(-dot(sill*vec2(4.,6.),sill*vec2(4.,6.)));
       // Daylight transmission gives the flooded floor a cool cast under the roof.
-      ref*=mix(vec3(.63,.91,.95),vec3(1.),night);
+      ref*=mix(vec3(.37,.90,1.06),vec3(1.),night);
       ref*=mix(.76,1.,sunAt(point));
       vec3 result=mix(through,ref,fresnel)+glitter+night*spill*vec3(.043,.019,.006)
         +mix(vec3(.39,.56,.55),vec3(.07,.13,.22),night)*foam*.44;
+      // The far waterline picks up foliage bounce through the shallow humid layer.
+      float mist=exp(-ndv*11.)*smoothstep(8.,36.,length(cameraPosition-point));
+      result+=mix(vec3(.022,.117,.104),vec3(.002,.006,.013),night)*mist;
       gl_FragColor=vec4(result,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -1946,6 +1990,9 @@ function lightThreshold() {
   settleThresholdMasonry();
   // Only the door's original painted timber uses this finish. The beveled
   // panels and the chips in the baked paint keep their relief on both faces.
+  // Chalky paint scatters more daylight than the exposed wood and chipped metal.
+  const whitePaint=scene.getObjectByName('Door painted field').material;
+  whitePaint.color.multiplyScalar(1.28);
   const timber=scene.getObjectByName('Framing jambs').material;
   const previous=timber.onBeforeCompile.bind(timber);
   const oldKey=timber.customProgramCacheKey();
@@ -1960,7 +2007,7 @@ function lightThreshold() {
       float jamb=smoothstep(.47,.55,side*localPoint.x);
       float lintel=smoothstep(2.212,2.28,localPoint.y);
       float bevel=pow(max(0.,dot(nWorld,thresholdSun)),2.);
-      outgoingLight+=vec3(1.,.60,.27)*(.12*bevel+.28*max(jamb,lintel))*mix(1.,.19,thresholdNight);
+      outgoingLight+=vec3(1.,.60,.27)*(.22*bevel+.44*max(jamb,lintel))*mix(1.,.19,thresholdNight);
       float latchEdge=abs(localPoint.x+.432);
       float height=smoothstep(.10,.29,localPoint.y)*(1.-smoothstep(1.55,1.98,localPoint.y));
       float seam=(1.-smoothstep(.010,.028,latchEdge))*height;
@@ -2330,12 +2377,78 @@ function movement(dt){
     stepSound(inWater);
   }
 }
+// A linear scene target preserves bright sun and moon samples for the final grade.
+// Gather the halo at quarter resolution; only the composite runs at display size.
+const litFrame=new T.WebGLRenderTarget(1,1,{
+  type:renderer.capabilities.isWebGL2 && renderer.extensions.has('EXT_color_buffer_float')
+    ? T.HalfFloatType : T.UnsignedByteType
+});
+const glowFrame=new T.WebGLRenderTarget(1,1,{depthBuffer:false});
+const pixelStep={value:new T.Vector2()};
+const postVertex=`varying vec2 screenUV;
+void main(){screenUV=uv;gl_Position=vec4(position.xy,0.,1.);}`;
+function screenMaterial(fragment,uniforms){
+  return new T.ShaderMaterial({vertexShader:postVertex,fragmentShader:fragment,
+    uniforms,depthTest:false,depthWrite:false,toneMapped:false});
+}
+const gatherGlow=screenMaterial(`
+  varying vec2 screenUV;uniform sampler2D source;uniform vec2 stepUV;uniform float night;
+  vec3 bright(vec2 uv){
+    vec3 c=texture2D(source,uv).rgb;
+    float l=dot(c,vec3(.2126,.7152,.0722));
+    return min(c,vec3(4.))*smoothstep(mix(.44,.14,night),mix(.96,.52,night),l);
+  }
+  void main(){
+    vec3 sum=vec3(0.);
+    for(int i=0;i<12;i++){
+      float fi=float(i)+.5,angle=fi*2.39996;
+      vec2 offset=vec2(cos(angle),sin(angle))*sqrt(fi/12.)*stepUV;
+      sum+=bright(screenUV+offset);
+    }
+    gl_FragColor=vec4(sum/12.,1.);
+  }`,{source:{value:litFrame.texture},stepUV:pixelStep,night:midnight});
+const grade=screenMaterial(`
+  varying vec2 screenUV;uniform sampler2D source,glow;uniform vec2 stepUV;uniform float night;
+  void main(){
+    vec3 c=texture2D(source,screenUV).rgb;
+    vec2 d=stepUV*.47;
+    vec3 halo=.36*texture2D(glow,screenUV).rgb+.16*(
+      texture2D(glow,screenUV+d).rgb+texture2D(glow,screenUV-d).rgb+
+      texture2D(glow,screenUV+vec2(d.x,-d.y)).rgb+texture2D(glow,screenUV+vec2(-d.x,d.y)).rgb);
+    c*=mix(vec3(1.28,1.32,1.29),vec3(1.01,1.04,1.10),night);
+    c+=halo*mix(vec3(.44,.43,.32),vec3(.18,.24,.36),night);
+    // Shoulder keeps detail in sunlit stucco while allowing the brightest cloud rims to clip.
+    c=c/(1.+.24*max(c-.58,0.));
+    gl_FragColor=vec4(c,1.);
+    #include <colorspace_fragment>
+  }`,{source:{value:litFrame.texture},glow:{value:glowFrame.texture},stepUV:pixelStep,night:midnight});
+const screenScene=new T.Scene(),screenCamera=new T.Camera();
+const screenQuad=new T.Mesh(new T.PlaneGeometry(2,2),gatherGlow);
+screenQuad.frustumCulled=false;screenScene.add(screenQuad);
+const frameStats={calls:0,triangles:0};
+function resizeGrade(){
+  const w=canvas.width,h=canvas.height;
+  litFrame.setSize(w,h);glowFrame.setSize(Math.max(1,w>>2),Math.max(1,h>>2));
+  pixelStep.value.set(.011*h/w,.011);
+}
+function renderGraded(){
+  renderer.setRenderTarget(litFrame);renderer.render(scene,camera);
+  frameStats.calls=renderer.info.render.calls+2;
+  frameStats.triangles=renderer.info.render.triangles+4;
+  screenQuad.material=gatherGlow;
+  renderer.setRenderTarget(glowFrame);renderer.render(screenScene,screenCamera);
+  screenQuad.material=grade;
+  renderer.setRenderTarget(null);renderer.render(screenScene,screenCamera);
+}
+
+
 function resize(){
   camera.aspect=canvas.clientWidth/canvas.clientHeight;
   camera.updateProjectionMatrix();
   reflected.aspect=camera.aspect;reflected.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(devicePixelRatio,1.45));
   renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);
+  resizeGrade();
   reflectMap.setSize(848,Math.max(230,Math.round(848/camera.aspect)));
   reflectionTimer=Infinity;
 }
@@ -2424,11 +2537,11 @@ function setCourtyardLighting(mode){
   const night=mode==='midnight';
   midnight.value=night?1:0;
   lightAim.copy(night?moonDirection:sunDirection);
-  sun.color.setHex(night?0xa3c1ff:0xffedcc);sun.intensity=night?.72:2.75;
+  sun.color.setHex(night?0xa3c1ff:0xffedcc);sun.intensity=night?.72:3.35;
   sun.shadow.radius=night?2.5:1;
   fill.color.setHex(night?0x819dcd:0xc5dfff);
-  fill.groundColor.setHex(night?0x3d4762:0x758568);fill.intensity=night?.39:1.23;
-  scene.fog.color.setHex(night?0x34445c:0xbad3df);scene.fog.density=night?.0041:.0037;
+  fill.groundColor.setHex(night?0x3d4762:0x6ba594);fill.intensity=night?.39:1.23;
+  scene.fog.color.setHex(night?0x34445c:0xb3e2dc);scene.fog.density=night?.0041:.0037;
   woodland.material.color.setHex(night?0x586e92:0xffffff);
   thresholdLight.intensity=night && !scene.userData.hasThresholdSeam ? 1.15 : 0;
   followLight(eye.x,eye.z,true);
@@ -2463,7 +2576,7 @@ if(captureMode){
     'ring-arcade':{pos:[16,1.46,-27],target:[21,2.8,-32]},
     'wading-ripple':{pos:[0,1.25,-4.4],target:[0,0,-6.2],ripples:[[0,-6.2,.35],[.18,-5.7,.7]]},
   };
-  Object.defineProperty(window,'courtyardRenderStats',{get:()=>renderer.info.render});
+  Object.defineProperty(window,'courtyardRenderStats',{get:()=>frameStats});
   window.courtyardReady=true;
   window.setCourtyardView=(position,target,opts={})=>{
     capturePose={position:new T.Vector3(...position),target:new T.Vector3(...target)};
@@ -2512,7 +2625,7 @@ function frame(ms){
   moveDrops(elapsed);
   reflectionTimer+=dt;
   if(reflectionTimer>=.033){drawReflection();reflectionTimer=0;}
-  renderer.render(scene,camera);
+  renderGraded();
 
 }
 

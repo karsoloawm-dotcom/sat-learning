@@ -1,5 +1,5 @@
 // The apron starts under the meadow. Beyond it, sample a single continuous height field.
-const sunDirection = new T.Vector3(-.48,.94,.53).normalize();
+const sunDirection = new T.Vector3(-.82,.96,.32).normalize();
 const moonDirection = new T.Vector3(.43,.37,-.90).normalize();
 const midnight = {value:0};
 // Parallel wooded folds leave connected ribbons of open hillside between tree stands.
@@ -121,7 +121,7 @@ function buildSummerSky(atlas){
         vec3 d=normalize(ray);
         float height=d.y, towards=max(dot(d,lightDir),0.);
         vec3 horizon=mix(vec3(.53,.65,.73),vec3(.72,.84,.92),pow(towards,5.));
-        vec3 clear=mix(horizon,vec3(.024,.295,.68),smoothstep(-.04,.66,height));
+        vec3 clear=mix(horizon,vec3(.047,.37,.79),smoothstep(-.04,.66,height));
         clear=mix(clear,vec3(.025,.14,.36),smoothstep(.60,1.,height));
         float angle=atan(d.z,d.x)+skyTime*.00055;
         float panel=angle*3./6.2831853+.30;

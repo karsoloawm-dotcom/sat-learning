@@ -28,6 +28,9 @@ function lightThreshold() {
   settleThresholdMasonry();
   // Only the door's original painted timber uses this finish. The beveled
   // panels and the chips in the baked paint keep their relief on both faces.
+  // Chalky paint scatters more daylight than the exposed wood and chipped metal.
+  const whitePaint=scene.getObjectByName('Door painted field').material;
+  whitePaint.color.multiplyScalar(1.28);
   const timber=scene.getObjectByName('Framing jambs').material;
   const previous=timber.onBeforeCompile.bind(timber);
   const oldKey=timber.customProgramCacheKey();
@@ -42,7 +45,7 @@ function lightThreshold() {
       float jamb=smoothstep(.47,.55,side*localPoint.x);
       float lintel=smoothstep(2.212,2.28,localPoint.y);
       float bevel=pow(max(0.,dot(nWorld,thresholdSun)),2.);
-      outgoingLight+=vec3(1.,.60,.27)*(.12*bevel+.28*max(jamb,lintel))*mix(1.,.19,thresholdNight);
+      outgoingLight+=vec3(1.,.60,.27)*(.22*bevel+.44*max(jamb,lintel))*mix(1.,.19,thresholdNight);
       float latchEdge=abs(localPoint.x+.432);
       float height=smoothstep(.10,.29,localPoint.y)*(1.-smoothstep(1.55,1.98,localPoint.y));
       float seam=(1.-smoothstep(.010,.028,latchEdge))*height;

@@ -14,7 +14,7 @@ if(captureMode){
     'ring-arcade':{pos:[16,1.46,-27],target:[21,2.8,-32]},
     'wading-ripple':{pos:[0,1.25,-4.4],target:[0,0,-6.2],ripples:[[0,-6.2,.35],[.18,-5.7,.7]]},
   };
-  Object.defineProperty(window,'courtyardRenderStats',{get:()=>renderer.info.render});
+  Object.defineProperty(window,'courtyardRenderStats',{get:()=>frameStats});
   window.courtyardReady=true;
   window.setCourtyardView=(position,target,opts={})=>{
     capturePose={position:new T.Vector3(...position),target:new T.Vector3(...target)};

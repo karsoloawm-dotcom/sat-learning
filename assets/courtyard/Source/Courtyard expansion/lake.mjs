@@ -104,9 +104,10 @@ const waterMat=new T.ShaderMaterial({
       through*=mix(vec3(1.),vec3(.043,.077,.14),night);
       // Keep distant masonry legible as thin, broken reflections. Dampen high
       // spatial frequencies toward the horizon where many wavelets share a pixel.
-      vec2 offset=slope*mix(vec2(.012,.029),vec2(.026,.060),small);
+      vec2 offset=slope*1.36*mix(vec2(.012,.029),vec2(.026,.060),small);
       vec2 uv=projected.xy/projected.w*.5+.5+offset;
-      vec3 ref=texture2D(reflection,clamp(uv,vec2(.001),vec2(.999))).rgb;
+      vec2 blur=vec2(.0015,.00065)*(1.+small);
+      vec3 ref=.52*texture2D(reflection,uv).rgb+.24*(texture2D(reflection,uv+blur).rgb+texture2D(reflection,uv-blur).rgb);
       float fresnel=.23+.74*pow(1.-ndv,1.5);
       vec3 halfVec=normalize(view+sunDirection);
       float spec=max(dot(n,halfVec),0.);
@@ -123,10 +124,13 @@ const waterMat=new T.ShaderMaterial({
       vec2 sill=p-vec2(-.38,basin.y+.31);
       float spill=exp(-dot(sill*vec2(4.,6.),sill*vec2(4.,6.)));
       // Daylight transmission gives the flooded floor a cool cast under the roof.
-      ref*=mix(vec3(.63,.91,.95),vec3(1.),night);
+      ref*=mix(vec3(.37,.90,1.06),vec3(1.),night);
       ref*=mix(.76,1.,sunAt(point));
       vec3 result=mix(through,ref,fresnel)+glitter+night*spill*vec3(.043,.019,.006)
         +mix(vec3(.39,.56,.55),vec3(.07,.13,.22),night)*foam*.44;
+      // The far waterline picks up foliage bounce through the shallow humid layer.
+      float mist=exp(-ndv*11.)*smoothstep(8.,36.,length(cameraPosition-point));
+      result+=mix(vec3(.022,.117,.104),vec3(.002,.006,.013),night)*mist;
       gl_FragColor=vec4(result,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
