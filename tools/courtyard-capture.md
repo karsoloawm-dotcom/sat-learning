@@ -24,7 +24,7 @@ Options:
 
 - `--out <dir>`: output directory (defaults to `D:\ao-scratch\courtyard-capture` on Windows when `D:\` exists, else `<tmpdir>/courtyard-capture`; `TEMP`/`TMP`/`TMPDIR` and temporary Chromium user-data-dir profiles are routed under the scratch root and the profile is deleted automatically after each run)
 - `--variants <list>`: comma-separated `daytime,midnight` (default: `daytime,midnight`)
-- `--viewpoints <list>`: subset of `meadow-start,collapse,pipe-closeup,lake-arrival,door,overview`
+- `--viewpoints <list>`: subset of `entry,hero,door-back,overview,ring-arcade,wading-ripple`
 - `--frames <n>`: `requestAnimationFrame` samples per viewpoint (default: `30`)
 - `--warmup <n>`: warmup frames before timing (default: `6`)
 - `--still-time <sec>`: fixed scene clock (seconds) pinned before capturing each still so wind/water/cloud phase is deterministic (default: `0`)
@@ -36,12 +36,14 @@ Options:
 
 ## Viewpoints
 
-1. `meadow-start` — arrival pose by the collapsed arcade (`Start at the meadow`)
-2. `collapse` — `Collapsed arcade` (`pos(2.8, -7.6)` looking toward `pos(-0.3, -3.3)`, `y=0.83` from `check.py`)
-3. `pipe-closeup` — `Pipe and glass` (`pos(1.6, -6.9)` looking toward `pos(0.7, -4.15)`, `y=0.25` from `check.py`)
-4. `lake-arrival` — across the lake toward the door (`[0, 0.77]` looking toward `[0, 1.03, -9]`)
-5. `door` — close-up at the door (`[1.1, -6.25]` looking toward `[0, 1.12, -9]`)
-6. `overview` — `Expanded courtyard overview` (`(0, 149, 93)` looking at `(0, 0, -9)` with runtime fog and ground preserved)
+1. `entry` — arrival / entry view
+2. `hero` — hero framing (low over the water, door centred, steel ribs arching across the top)
+3. `door-back` — view from the door looking back
+4. `overview` — overview under the ribs (runtime fog and ground preserved)
+5. `ring-arcade` — ring-arcade close-up
+6. `wading-ripple` — wading ripple close-up
+
+When the remake build exposes `window.courtyardViews` / `window.applyCourtyardView`, `window.setCourtyardView`, `window.setCourtyardClock`, and `window.triggerCourtyardRipple`, `courtyard-capture.mjs` uses those native hooks directly (plus `?capture=1`). On pre-remake `ao/courtyard/base` builds, it falls back to injected poses.
 
 ## Daytime / Midnight hook
 

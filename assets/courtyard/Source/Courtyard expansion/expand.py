@@ -140,6 +140,15 @@ span('  const {center,out,tangent}=collapseView;', '  enterCourtyard();', '''  e
 edit('  eye.y+=Math.min(dt*9,1)*(target-eye.y);','  if(playing)eye.y+=Math.min(dt*9,1)*(target-eye.y);')
 if 'function updateMeadow(' in script:
     edit('  camera.updateMatrixWorld();','  camera.updateMatrixWorld();\n  updateMeadow(camera);')
+# The remake retains the baked door only; the new arcade supplies the entire enclosing wall.
+edit('for(const m of objects){','for(const m of objects){\n  if(m.kind!=="01")continue;')
+span('function boundary(x0,x1,y,w){','function closeToSegment(', 'const feet=[];\n')
+span('buildRing();\nbuildMeadow();','plantHorizon();',piece('arcade')+piece('dome-ribs')+'buildArcadedRing();\nbuildDomeRibs();\nbuildMeadow();\n')
+edit('plantHorizon();\ndrapeVines();','plantHorizon();')
+edit('  camera.updateMatrixWorld();','  applyCapturePose();\n  camera.updateMatrixWorld();')
+edit('  elapsed+=dt;','  elapsed=captureClock===null?elapsed+dt:captureClock;')
+edit("setCourtyardLighting(new URLSearchParams",piece('capture-controls')+"setCourtyardLighting(new URLSearchParams")
+edit("if(matchMedia('(pointer:fine)').matches&&canvas.requestPointerLock)", "if(!captureMode && matchMedia('(pointer:fine)').matches&&canvas.requestPointerLock)")
 (stage/'walk.mjs').write_text(script,encoding='utf-8')
 
 template=(prior/'template.html').read_text(encoding='utf-8-sig')

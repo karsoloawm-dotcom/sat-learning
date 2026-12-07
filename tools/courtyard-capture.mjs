@@ -15,20 +15,25 @@ const SCRIPT = fileURLToPath(import.meta.url);
 const VIEWPORT = { width: 1920, height: 1080 };
 
 /**
- * Six fixed viewpoints:
- * - `door` and `lake-arrival` use the fixed courtyard poses requested by the A+B worker.
- * - `meadow-start`, `collapse`, `pipe-closeup`, and `overview` come from
- *   `assets/courtyard/Source/Courtyard expansion/check.py`.
- * `pos(across, toward)` is relative to `collapseView`:
- *   c = collapseView.center, o = collapseView.out, t = collapseView.tangent.
+ * Six remake viewpoints:
+ * When the remake build exposes `window.courtyardViews` / `window.applyCourtyardView`,
+ * those layout-computed camera poses are used directly. The fallback poses below
+ * keep the harness runnable on earlier `ao/courtyard/base` / `horizon-light` builds.
  */
 const VIEWPOINTS = [
-  { id: 'meadow-start', label: 'Meadow start', mode: 'meadow-start' },
-  { id: 'collapse', label: 'Collapse', mode: 'collapse-relative', from: [2.8, -7.6], target: [-0.3, -3.3], targetY: 0.83 },
-  { id: 'pipe-closeup', label: 'Pipe close-up', mode: 'collapse-relative', from: [1.6, -6.9], target: [0.7, -4.15], targetY: 0.25 },
-  { id: 'lake-arrival', label: 'Lake arrival', mode: 'world', from: [0, 0.77], target: [0, -9], targetY: 1.03 },
-  { id: 'door', label: 'Door', mode: 'world', from: [1.1, -6.25], target: [0, -9], targetY: 1.12 },
-  { id: 'overview', label: 'Overview', mode: 'overview' },
+  { id: 'entry', label: 'Entry view', fallbackMode: 'meadow-start' },
+  { id: 'hero', label: 'Hero view', fallbackMode: 'world', from: [0, 0.42, 0.77], target: [0, 1.35, -9] },
+  { id: 'door-back', label: 'Door looking back', fallbackMode: 'world', from: [0.65, 1.55, -8.3], target: [0, 1.35, 12] },
+  { id: 'overview', label: 'Overview under ribs', fallbackMode: 'overview' },
+  { id: 'ring-arcade', label: 'Ring-arcade close-up', fallbackMode: 'collapse-relative', from: [2.8, -7.6], target: [-0.3, -3.3], targetY: 0.83 },
+  {
+    id: 'wading-ripple',
+    label: 'Wading ripple close-up',
+    fallbackMode: 'world',
+    from: [0, 1.25, -4.4],
+    target: [0, 0.0, -6.2],
+    fallbackRipples: [[0, -6.2, 0.35], [0.18, -5.7, 0.7]],
+  },
 ];
 
 const VARIANT_ALIASES = {
@@ -229,8 +234,112 @@ function startServer() {
   });
 }
 
+const NATIVE_ADAPTER_HOOK = `
+window.__courtyardCapture = {
+  ready() {
+    if (window.courtyardReady === true) return true;
+    const enter = document.getElementById('enter');
+    return Boolean(
+      typeof window.setCourtyardView === 'function' &&
+      enter && !enter.disabled
+    );
+  },
+  isPlaying() {
+    return document.body.classList.contains('playing') || Boolean(window.courtyardPlaying);
+  },
+  hasNativeRemakeViews() {
+    return Boolean(typeof window.applyCourtyardView === 'function' || window.courtyardViews);
+  },
+  applyViewpoint(vp) {
+    this._currentView = vp;
+    if (typeof window.applyCourtyardView === 'function') {
+      window.applyCourtyardView(vp.id);
+      return;
+    }
+    const views = typeof window.getCourtyardViews === 'function'
+      ? window.getCourtyardViews()
+      : window.courtyardViews;
+    const preset = views && views[vp.id];
+    if (preset && typeof window.setCourtyardView === 'function') {
+      window.setCourtyardView(preset.pos, preset.target, preset);
+      this._currentPreset = preset;
+      return;
+    }
+    throw new Error('Remake viewpoint missing on window.courtyardViews: ' + vp.id);
+  },
+  hasVariantSwitch() {
+    return typeof window.setCourtyardLighting === 'function';
+  },
+  setVariant(variant) {
+    const lightingMode = variant === 'midnight' ? 'midnight' : 'day';
+    if (typeof window.setCourtyardLighting === 'function') {
+      window.setCourtyardLighting(lightingMode);
+      const confirmed = window.courtyardLighting?.mode;
+      if (confirmed && confirmed !== lightingMode) {
+        throw new Error('Expected courtyardLighting.mode=' + lightingMode + ', got ' + confirmed);
+      }
+      return { supported: true, method: 'window.setCourtyardLighting', confirmedMode: confirmed || lightingMode };
+    }
+    return { supported: variant === 'daytime', method: variant === 'daytime' ? 'default-daytime' : null };
+  },
+  async freezeStill(clockSeconds = 0) {
+    if (typeof window.setCourtyardClock === 'function') {
+      window.setCourtyardClock(clockSeconds);
+    }
+    const preset = this._currentPreset;
+    const ripples = preset?.ripples || this._currentView?.fallbackRipples;
+    if (ripples && typeof window.triggerCourtyardRipple === 'function') {
+      for (const [x, z, age] of ripples) {
+        window.triggerCourtyardRipple(x, z, age ?? 0.35);
+      }
+    }
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  },
+  unfreezeClock() {
+    if (typeof window.setCourtyardClock === 'function') {
+      window.setCourtyardClock(null);
+    }
+  },
+  async measureFrames(sampleCount = 30, warmup = 6) {
+    const samples = [];
+    await new Promise((resolve) => {
+      let remainingWarmup = warmup;
+      let prev = null;
+      function tick(now) {
+        if (remainingWarmup > 0) {
+          remainingWarmup--;
+          prev = now;
+          requestAnimationFrame(tick);
+          return;
+        }
+        if (prev !== null) samples.push(now - prev);
+        prev = now;
+        if (samples.length >= sampleCount) {
+          resolve();
+          return;
+        }
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    });
+    const canvas = document.getElementById('view') || document.querySelector('canvas');
+    const gl = canvas && (canvas.getContext('webgl2') || canvas.getContext('webgl'));
+    const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    const glRenderer = gl ? (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : 'unknown';
+    const info = window.courtyardRenderStats || {};
+    return {
+      samples,
+      calls: info.calls ?? 0,
+      triangles: info.triangles ?? 0,
+      glRenderer: String(glRenderer || 'unknown'),
+    };
+  },
+};
+`;
+
 const CAPTURE_HOOK = `
 window.__courtyardOverhead = false;
+window.__courtyardFreePos = null;
 window.__courtyardFrozenClock = null;
 
 function __courtyardPos(across, toward) {
@@ -276,20 +385,30 @@ window.__courtyardCapture = {
   isPlaying() {
     return typeof playing !== 'undefined' ? Boolean(playing) : false;
   },
+  hasNativeRemakeViews() {
+    return Boolean(typeof window.applyCourtyardView === 'function' || window.courtyardViews);
+  },
   setOverhead(on) {
     window.__courtyardOverhead = Boolean(on);
+    window.__courtyardFreePos = null;
+    if (typeof reflectionTimer !== 'undefined') reflectionTimer = Infinity;
+  },
+  setView3D(pos, target) {
+    window.__courtyardOverhead = false;
+    window.__courtyardFreePos = [pos[0], pos[1], pos[2]];
+    eye.set(pos[0], pos[1], pos[2]);
+    const vec = new T.Vector3(target[0], target[1], target[2]).sub(eye).normalize();
+    yaw = Math.atan2(-vec.x, -vec.z);
+    pitch = Math.asin(T.MathUtils.clamp(vec.y, -0.999, 0.999));
     if (typeof reflectionTimer !== 'undefined') reflectionTimer = Infinity;
   },
   setView(p, target) {
-    window.__courtyardOverhead = false;
-    eye.set(p[0], 1.62 + floorAt(p[0], p[1]), p[1]);
-    const vec = new T.Vector3(target[0], target[1], target[2]).sub(eye).normalize();
-    yaw = Math.atan2(-vec.x, -vec.z);
-    pitch = Math.asin(vec.y);
-    if (typeof reflectionTimer !== 'undefined') reflectionTimer = Infinity;
+    this.setView3D([p[0], 1.62 + floorAt(p[0], p[1]), p[1]], target);
+    window.__courtyardFreePos = null;
   },
   setMeadowStart() {
     window.__courtyardOverhead = false;
+    window.__courtyardFreePos = null;
     const { center, out, tangent } = collapseView;
     const start = center.clone().addScaledVector(out, -12).addScaledVector(tangent, 2.7);
     eye.set(start.x, 1.62 + floorAt(start.x, start.z), start.z);
@@ -299,29 +418,43 @@ window.__courtyardCapture = {
     if (typeof reflectionTimer !== 'undefined') reflectionTimer = Infinity;
   },
   applyViewpoint(vp) {
-    if (vp.mode === 'overview') {
+    this._currentView = vp;
+    if (typeof window.applyCourtyardView === 'function') {
+      window.applyCourtyardView(vp.id);
+      return;
+    }
+    const views = typeof window.getCourtyardViews === 'function'
+      ? window.getCourtyardViews()
+      : window.courtyardViews;
+    const preset = views && views[vp.id];
+    if (preset && typeof window.setCourtyardView === 'function') {
+      window.setCourtyardView(preset.pos, preset.target, preset);
+      this._currentPreset = preset;
+      return;
+    }
+    const mode = vp.fallbackMode || vp.mode;
+    if (mode === 'overview') {
       this.setOverhead(true);
       return;
     }
-    if (vp.mode === 'meadow-start') {
+    if (mode === 'meadow-start') {
       this.setMeadowStart();
       return;
     }
-    if (vp.mode === 'collapse-relative') {
+    if (mode === 'collapse-relative') {
       const from = __courtyardPos(vp.from[0], vp.from[1]);
       const to = __courtyardPos(vp.target[0], vp.target[1]);
       this.setView(from, [to[0], vp.targetY, to[1]]);
       return;
     }
-    if (vp.mode === 'world') {
-      this.setView(vp.from, [vp.target[0], vp.targetY, vp.target[1]]);
+    if (mode === 'world') {
+      this.setView3D(vp.from, vp.target);
       return;
     }
-    throw new Error('Unknown viewpoint mode: ' + vp.mode);
+    throw new Error('Unknown viewpoint mode: ' + mode);
   },
   hasVariantSwitch() {
     if (typeof window.setCourtyardLighting === 'function') return true;
-    // Fallback hooks / DOM controls
     if (typeof window.setCourtyardMode === 'function' ||
         typeof window.__courtyardSetMode === 'function' ||
         typeof window.Courtyard?.setVariant === 'function' ||
@@ -369,8 +502,6 @@ window.__courtyardCapture = {
       }
       return { supported: true, method: 'dom:' + (ctrl.el.id || ctrl.el.tagName) };
     }
-    // TODO(day-night-switch): A+B exposes window.setCourtyardLighting('day'|'midnight') / ?time=midnight;
-    // on ao/courtyard/base before A+B merges, only daytime is available.
     return { supported: variant === 'daytime', method: variant === 'daytime' ? 'default-daytime' : null };
   },
   async freezeStill(clockSeconds = 0) {
@@ -378,6 +509,17 @@ window.__courtyardCapture = {
     elapsed = clockSeconds;
     time.value = clockSeconds;
     waterMat.uniforms.clock.value = clockSeconds;
+    const ripples = this._currentPreset?.ripples || this._currentView?.fallbackRipples;
+    if (ripples) {
+      for (const [x, z, age] of ripples) {
+        if (typeof window.triggerCourtyardRipple === 'function') {
+          window.triggerCourtyardRipple(x, z, age ?? 0.35);
+        } else if (typeof splash === 'function') {
+          splash(x, z, clockSeconds - (age ?? 0.35));
+        }
+      }
+      if (typeof moveDrops === 'function') moveDrops(clockSeconds);
+    }
     if (typeof reflectionTimer !== 'undefined') reflectionTimer = Infinity;
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   },
@@ -420,6 +562,13 @@ window.__courtyardCapture = {
 `;
 
 function injectCaptureHook(html) {
+  const hasNativeHooks = html.includes('setCourtyardView') && html.includes('setCourtyardClock');
+  const scriptEnd = html.lastIndexOf('</script>');
+  if (scriptEnd === -1) throw new Error('Could not find closing </script> tag in courtyard HTML');
+  if (hasNativeHooks) {
+    return `${html.slice(0, scriptEnd)}\n${NATIVE_ADAPTER_HOOK}\n${html.slice(scriptEnd)}`;
+  }
+
   const clockAnchor = /([ \t]*)time\.value=reduced\.matches\?0:elapsed;\r?\n[ \t]*waterMat\.uniforms\.clock\.value=elapsed;/;
   const clockMatches = html.match(new RegExp(clockAnchor.source, 'g')) || [];
   if (clockMatches.length !== 1) {
@@ -434,13 +583,14 @@ function injectCaptureHook(html) {
   }
   const overviewPatch = `  if(window.__courtyardOverhead){
     camera.position.set(0,149,93);camera.lookAt(0,0,-9);
+  }else if(window.__courtyardFreePos){
+    eye.set(window.__courtyardFreePos[0],window.__courtyardFreePos[1],window.__courtyardFreePos[2]);
+    camera.position.copy(eye);
   }
   camera.updateMatrixWorld();`;
-  let patched = html.replace(clockAnchor, clockPatch).replace(cameraAnchor, overviewPatch);
-  const scriptEnd = patched.lastIndexOf('</script>');
-  if (scriptEnd === -1) throw new Error('Could not find closing </script> tag in courtyard HTML');
-  patched = `${patched.slice(0, scriptEnd)}\n${CAPTURE_HOOK}\n${patched.slice(scriptEnd)}`;
-  return patched;
+  const patched = html.replace(clockAnchor, clockPatch).replace(cameraAnchor, overviewPatch);
+  const patchedEnd = patched.lastIndexOf('</script>');
+  return `${patched.slice(0, patchedEnd)}\n${CAPTURE_HOOK}\n${patched.slice(patchedEnd)}`;
 }
 
 function quantile(sorted, q) {
@@ -661,6 +811,7 @@ async function main() {
       ? `/${htmlRel.replace(/^\/+/, '')}`.replace(/ /g, '%20')
       : '/__courtyard_target.html';
     const targetUrl = `${origin}${routePath}`;
+    const gotoUrl = `${targetUrl}?capture=1`;
 
     const launchArgs = options.gpu
       ? ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11']
@@ -684,7 +835,8 @@ async function main() {
 
     await page.route('**/*', async (route) => {
       const url = route.request().url();
-      if (url === targetUrl) {
+      const baseUrl = url.split('?')[0];
+      if (baseUrl === targetUrl) {
         const rawHtml = isInsideRoot
           ? await (await route.fetch()).text()
           : fs.readFileSync(htmlAbs, 'utf8');
@@ -698,11 +850,18 @@ async function main() {
       return route.abort();
     });
 
-    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+    await page.goto(gotoUrl, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await page.waitForFunction(() => window.__courtyardCapture?.ready(), undefined, { timeout: 120_000 });
 
-    await page.locator('#meadowEntry').click();
-    await page.waitForFunction(() => window.__courtyardCapture?.isPlaying(), undefined, { timeout: 30_000 });
+    const startBtn = page.locator('#meadowEntry, #enter').first();
+    if (!(await page.evaluate(() => window.__courtyardCapture?.isPlaying())) && await startBtn.isVisible()) {
+      await startBtn.click();
+      await page.waitForFunction(() => window.__courtyardCapture?.isPlaying(), undefined, { timeout: 30_000 });
+    }
+    const usingNativeViews = await page.evaluate(() => window.__courtyardCapture?.hasNativeRemakeViews());
+    if (!usingNativeViews) {
+      console.log('Remake window.courtyardViews not detected; using fallback poses for pre-remake build.');
+    }
 
     if (!options.keepHud) {
       await page.addStyleTag({
