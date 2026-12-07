@@ -71,4 +71,68 @@ function buildDoorFooting() {
   footing.position.z=COURT.cz;
   footing.castShadow=footing.receiveShadow=true;
   scene.add(footing);
+  growIslandVines();
+}
+
+function growIslandVines(){
+  const random=gardenRandom(41973), positions=[], colors=[];
+  const bark=new T.Color(0x615641);
+  const palette=[0x526242,0x71844b,0x8c935c,0x61794e,0x444e35,0x966d46].map(c=>new T.Color(c));
+  function face(a,b,c,tint,shade=1){
+    for(const p of [a,b,c]){
+      positions.push(p.x,p.y,p.z);
+      colors.push(tint.r*shade,tint.g*shade,tint.b*shade);
+    }
+  }
+  function stem(start,end,radius){
+    const axis=end.clone().sub(start).normalize();
+    const side=v(0,0,1).cross(axis);
+    if(side.lengthSq()<.001)side.set(1,0,0);
+    side.normalize().multiplyScalar(radius);
+    const cross=axis.clone().cross(side), section=[side,cross,side.clone().negate(),cross.clone().negate()];
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4;
+      const a=start.clone().add(section[i]), b=start.clone().add(section[j]);
+      const c=end.clone().add(section[j]), d=end.clone().add(section[i]);
+      face(a,b,c,bark);face(a,c,d,bark);
+    }
+  }
+  function leaf(root,side,size){
+    const stalk=root.clone().add(v(side*(.026+random()*.034),.018+random()*.021,.012+random()*.019));
+    stem(root,stalk,.0025);
+    const down=v(side*(.30+random()*.85),-.30-random()*.63,random()*.72).normalize().multiplyScalar(size);
+    const width=v(-down.y,down.x,.19*size).normalize().multiplyScalar(size*.55);
+    const vein=stalk.clone().addScaledVector(down,.40);vein.z+=size*.095;
+    const outline=[[0,0],[-.59,-.07],[-.54,.19],[-1,.24],[-.49,.56],[0,1],
+      [.53,.54],[.96,.20],[.52,.18],[.55,-.09]];
+    const points=outline.map(([x,y])=>stalk.clone().addScaledVector(width,x).addScaledVector(down,y));
+    const tint=palette[Math.floor(random()*palette.length)];
+    points.forEach((p,i)=>face(vein,p,points[(i+1)%points.length],tint,i<5?.90:1.08));
+  }
+  function runner(nodes,radius,spacing){
+    const curve=new T.CatmullRomCurve3(nodes.map(([x,y,z])=>v(x,y,z)));
+    const steps=Math.ceil(curve.getLength()/spacing);
+    const samples=curve.getSpacedPoints(steps);
+    for(let i=1;i<=steps;i++){
+      stem(samples[i-1],samples[i],radius*(1-.60*i/steps));
+      if(random()>.12)leaf(samples[i],i%2?1:-1,(.037+.049*random())*(1-.30*i/steps));
+    }
+  }
+  // Runners follow a mortar joint onto the outer jamb; the knob and keyhole stay clear.
+  runner([[-.98,.12,.24],[-.82,.21,.10],[-.61,.22,.17],[-.56,.34,.12],
+    [-.52,.52,.11],[-.55,.68,.12],[-.49,.84,.12],[-.53,1.02,.11]],.008,.041);
+  runner([[-.54,.55,.115],[-.59,.59,.09],[-.56,.68,.015],[-.56,.77,-.091]],.004,.052);
+  runner([[-.81,.20,.11],[-.94,.27,-.13],[-1.09,.17,-.27],[-1.23,.055,-.19]],.006,.048);
+  runner([[-.69,.13,.30],[-.56,.15,.34],[-.38,.12,.31],[-.22,.07,.41],[-.10,.049,.44]],.005,.050);
+  runner([[.48,.08,-.44],[.59,.16,-.39],[.77,.15,-.33],[.86,.095,-.18],[.99,.025,-.13]],.005,.053);
+
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  g.computeVertexNormals();
+  const ivy=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
+  ivy.name='Ivy on the door footing and jamb';
+  ivy.position.z=COURT.cz;
+  ivy.castShadow=ivy.receiveShadow=true;
+  scene.add(ivy);
 }

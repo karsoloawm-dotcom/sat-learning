@@ -49,7 +49,10 @@ function lightThreshold() {
       float bounce=exp(-latchEdge*17.)*height;
       float bottom=(1.-smoothstep(.012,.035,abs(localPoint.y-.125)))
         *(1.-smoothstep(.0,.51,abs(localPoint.x+.36)));
-      outgoingLight+=thresholdNight*(vec3(.031,.033,.035)
+      // A sliver of skylight on the far crown and stone-side edge separates the
+      // pale frame from the arcade. Warmth stays at the latch and foot.
+      float moonRim=max(smoothstep(2.240,2.282,localPoint.y),smoothstep(.522,.553,localPoint.x));
+      outgoingLight+=thresholdNight*(vec3(.031,.033,.035)+vec3(.065,.088,.12)*moonRim
         +vec3(1.,.47,.14)*(.17*bounce+2.15*seam+.70*bottom));
       #include <opaque_fragment>
     `);
