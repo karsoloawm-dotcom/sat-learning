@@ -122,6 +122,9 @@ const waterMat=new T.ShaderMaterial({
       ref=mix(ref,ref/(1.+2.8*max(ref.r,max(ref.g,ref.b))),disc);
       vec2 sill=p-vec2(-.38,basin.y+.31);
       float spill=exp(-dot(sill*vec2(4.,6.),sill*vec2(4.,6.)));
+      // Daylight transmission gives the flooded floor a cool cast under the roof.
+      ref*=mix(vec3(.63,.91,.95),vec3(1.),night);
+      ref*=mix(.76,1.,sunAt(point));
       vec3 result=mix(through,ref,fresnel)+glitter+night*spill*vec3(.043,.019,.006)
         +mix(vec3(.39,.56,.55),vec3(.07,.13,.22),night)*foam*.44;
       gl_FragColor=vec4(result,1.);

@@ -154,7 +154,7 @@ edit("if(matchMedia('(pointer:fine)').matches&&canvas.requestPointerLock)", "if(
 template=(prior/'template.html').read_text(encoding='utf-8-sig')
 import re
 template,n=re.subn(r'(<button id="enter"[^>]*>[^<]+</button>)',
-    r'\1<button id="meadowEntry" type="button" disabled>Start at the meadow</button>',template)
+    r'\1<button id="meadowEntry" type="button" disabled>Start at the arcade</button>',template)
 assert n==1
 template=template.replace('<button id="sound"', '<button id="timeMode" type="button" aria-label="Midnight lighting" aria-pressed="false">Daytime</button>\n<button id="sound"')
 template=template.replace('E to turn knob', 'T to change light \u00b7 E to turn knob')

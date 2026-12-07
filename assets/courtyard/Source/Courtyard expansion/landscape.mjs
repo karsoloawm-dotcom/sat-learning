@@ -1,6 +1,6 @@
 // The apron starts under the meadow. Beyond it, sample a single continuous height field.
 const sunDirection = new T.Vector3(-.48,.94,.53).normalize();
-const moonDirection = new T.Vector3(.58,.31,-.75).normalize();
+const moonDirection = new T.Vector3(.43,.37,-.90).normalize();
 const midnight = {value:0};
 // Parallel wooded folds leave connected ribbons of open hillside between tree stands.
 function forestCover(x,z){
@@ -16,7 +16,7 @@ function landHeight(x,z){
   const saddle=18*Math.exp(-((x-4+.16*(z+175))**2/670+(z+175)**2/3200));
   const spur=13*Math.exp(-((x-43)**2/890+(z+160)**2/1350));
   const east=T.MathUtils.smoothstep(x+.2*z,-44,68);
-  return .158 + 12*mesa + (.26+.74*east)*rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge-saddle+spur);
+  return .158 + 4*mesa + (.16+.28*east)*rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge-saddle+spur);
 }
 function plantHorizon(){
   const positions=[], colors=[], indices=[];
