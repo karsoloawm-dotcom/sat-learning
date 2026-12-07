@@ -104,7 +104,7 @@ const waterMat=new T.ShaderMaterial({
       through*=mix(vec3(1.),vec3(.043,.077,.14),night);
       // Keep distant masonry legible as thin, broken reflections. Dampen high
       // spatial frequencies toward the horizon where many wavelets share a pixel.
-      vec2 offset=slope*1.36*mix(vec2(.012,.029),vec2(.026,.060),small);
+      vec2 offset=slope*2.18*mix(vec2(.012,.029),vec2(.026,.060),small);
       vec2 uv=projected.xy/projected.w*.5+.5+offset;
       vec2 blur=vec2(.0015,.00065)*(1.+small);
       vec3 ref=.52*texture2D(reflection,uv).rgb+.24*(texture2D(reflection,uv+blur).rgb+texture2D(reflection,uv-blur).rgb);

@@ -126,6 +126,8 @@ function buildDomeRibs(){
   const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.76,metalness:.27});
   material.onBeforeCompile=shader=>{
     shader.uniforms.oxideMap={value:wearMap};
+    shader.uniforms.steelSun={value:sunDirection};
+    shader.uniforms.steelNight=midnight;
     shader.vertexShader='varying vec2 steelUV;\n'+shader.vertexShader.replace(
       '#include <uv_vertex>','#include <uv_vertex>\nsteelUV=uv;');
     shader.fragmentShader='uniform sampler2D oxideMap;varying vec2 steelUV;\n'+shader.fragmentShader.replace(
@@ -134,6 +136,13 @@ function buildDomeRibs(){
       diffuseColor.rgb*=.72+.43*oxidation.g;
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.29,.111,.051),
         .42*smoothstep(.48,.76,oxidation.r*.73+oxidation.b*.27));`);
+    shader.fragmentShader='uniform vec3 steelSun;uniform float steelNight;\n'+shader.fragmentShader.replace(
+      '#include <opaque_fragment>',`
+      vec3 steelNormal=inverseTransformDirection(normal,viewMatrix);
+      float grazing=pow(1.-abs(dot(normal,normalize(vViewPosition))),1.6);
+      float sunFace=smoothstep(-.15,.8,dot(steelNormal,steelSun));
+      outgoingLight+=vec3(1.,.79,.49)*(.12+.91*grazing)*sunFace*(1.-steelNight);
+      #include <opaque_fragment>`);
   };
   const frame=new T.Mesh(geometry,material);
   frame.name='Broken steel dome ribs and purlins';
