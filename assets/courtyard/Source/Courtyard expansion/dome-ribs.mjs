@@ -70,7 +70,7 @@ function buildDomeRibs(){
     function at(t){
       const phi=t*Math.PI*.5;
       const radial=.90*Math.cos(phi)+.10*(1-t);
-      const curl=Math.pow(Math.max(0,(t/end-.76)/.24),2);
+      const curl=Math.pow(T.MathUtils.clamp((t/end-.76)/.24,0,1),2);
       return center.clone().lerp(foot,radial).setY(seatHeight+rise*Math.sin(phi))
         .addScaledVector(across,curl*(index%3-1)*.72);
     }
@@ -86,6 +86,37 @@ function buildDomeRibs(){
     member([braceRoot,at(.048)],across,iSection(.16,.24,.03),tint);
     return {at,end};
   });
+
+  // Surviving purlins sit at roughly level courses. As the ribs shorten,
+  // leave open bays and short torn rails without rebuilding a continuous ring.
+  const levels=[.08,.175,.275,.38,.49,.605,.72];
+  const purlinSection=iSection(.14,.20,.024);
+  const purlinColors=[0x765139,0x855e46,0x634636].map(rgb=>new T.Color(rgb));
+  for(let i=0;i<ribs.length;i++){
+    const first=ribs[i], next=ribs[(i+1)%ribs.length];
+    levels.forEach((level,row)=>{
+      const firstAttached=level+.034<first.end;
+      const nextAttached=level+.034<next.end;
+      if(!firstAttached&&!nextAttached)return;
+      const a=first.at(level), b=next.at(level);
+      const tint=purlinColors[(i+row*2)%purlinColors.length];
+      const missingSpan=i===8||(i+row*3)%8===3;
+      const fullSpan=firstAttached&&nextAttached&&!missingSpan;
+      if(fullSpan){
+        const middle=a.clone().lerp(b,.5);
+        middle.y-=.043+(i+row)%3*.026;
+        member([a,middle,b],upAxis,purlinSection,tint);
+        return;
+      }
+      if((i*3+row)%4===1)return;
+      const fromFirst=firstAttached&&(!nextAttached||(i+row)%2===0);
+      const root=fromFirst?a:b;
+      const reach=.15+((i+row*2)%5)*.043;
+      const tip=root.clone().lerp(fromFirst?b:a,reach);
+      tip.y+=(i%3-1)*.16;
+      member([root,tip],upAxis,purlinSection,tint,.13+(row%3)*.035);
+    });
+  }
 
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
@@ -105,7 +136,7 @@ function buildDomeRibs(){
         .42*smoothstep(.48,.76,oxidation.r*.73+oxidation.b*.27));`);
   };
   const frame=new T.Mesh(geometry,material);
-  frame.name='Broken steel dome ribs';
+  frame.name='Broken steel dome ribs and purlins';
   frame.castShadow=true;frame.receiveShadow=true;
   scene.add(frame);
 }
