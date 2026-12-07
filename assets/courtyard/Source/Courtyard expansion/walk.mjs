@@ -306,7 +306,7 @@ function material(meta){
   return m;
 }
 
-const COURT={xScale:1.42,zScale:1.37,cx:0,cz:-9,waterX:54.6,waterZ:40.5,ringScale:1.44};
+const COURT={xScale:1.42,zScale:1.37,cx:0,cz:-9,waterX:25.8,waterZ:20.5,ringScale:1.44};
 const expandX=x=>COURT.cx+(x-COURT.cx)*COURT.xScale;
 const expandZ=z=>COURT.cz+(z-COURT.cz)*COURT.zScale;
 const extraWalls=[];
@@ -317,7 +317,7 @@ const northWing=new T.Group();
 northWing.name='Original north wing and canopy ruins';
 const oldJoints=[[-21.22,-8.27],[14.91,-18.04]];
 const oldChord=v(oldJoints[1][0]-oldJoints[0][0],0,oldJoints[1][1]-oldJoints[0][1]);
-const northOpening=Math.asin(oldChord.length()/(2*COURT.waterX*COURT.ringScale));
+const northOpening=0;
 northWing.rotation.y=Math.atan2(oldChord.z,oldChord.x);
 const northAnchor=v(0,0,COURT.cz-COURT.waterZ*COURT.ringScale*Math.cos(northOpening));
 const oldMidpoint=v((oldJoints[0][0]+oldJoints[1][0])/2,0,(oldJoints[0][1]+oldJoints[1][1])/2);
@@ -380,210 +380,13 @@ function annulus(name, rx, rz, from, to, innerY, outerY, mat) {
   obj.name=name;obj.receiveShadow=true;scene.add(obj);
 }
 function addCourtyardGround(){
-  const bank=surface(dryTint);
-  bank.side=T.DoubleSide;finish(bank,'plaster');
-  const bed=box('Flood bed and outer earth',0,-.90,COURT.cz,357,.46,302,bank);
+  const bed=box('Flood bed and outer earth',0,-.68,COURT.cz,104,.22,87,surface(0x38514d));
   bed.castShadow=false;
-  buildShoreline();
-  annulus('Earth under meadow',COURT.waterX,COURT.waterZ,1.017,1.60,.164,.164,bank);
+  annulus('Outer courtyard bank',COURT.waterX,COURT.waterZ,1.44,1.62,-.10,.164,surface(0x617148));
 }
-
-function buildRing(){
-  const path=ringPath(),count=path.length-1;
-  const gateBays=new Set(rimAngles.map(angle=>nearestBay(path,angle)));
-  const breakBay=nearestBay(path,breachAngle);
-  const stone=finishFacade(surface(stoneColor,.78),'bay'), wallRunoff=new WeakMap();
-  const trim=finishFacade(surface(0xbfc3a8,.78)),sill=finishFacade(surface(0x949a7e));
-  const dark=surface(0x263d3e,.89), frame=surface(0x535b4f,.64,.16);
-  const glass=[surface(0x43616b,.27,.12),surface(0x546d75,.32,.12),surface(0x344e53,.38,.10)];
-  const rust=surface(0x98724d,.66,.17);
-  for(const m of glass)finishWindow(m);
-  for(const m of [frame,rust])finish(m,'iron');
-  const pools=new Map(),proxy=new T.Object3D(),rng=gardenRandom(72611);
-  function groupFor(m,section){
-    if(!pools.has(section))pools.set(section,new Map());
-    const mats=pools.get(section);
-    if(!mats.has(m))mats.set(m,[]);
-    return mats.get(m);
-  }
-  const sprigs=[],stemFaces=[];
-  function clump(x,z,y){
-    for(let i=0;i<10;i++){
-      const a=rng()*6.283,r=rng()*.46,h=.12+rng()*.58;
-      const qx=x+r*Math.sin(a),qz=z+r*Math.cos(a);
-      const lean=(rng()-.5)*h*.85,w=.022+rng()*.058, j=sprigs.length/3;
-      sprigs.push(qx-w,y,qz,qx+w,y,qz,qx+lean+w*.38,y+h*.65,qz+.06,qx+lean-w*.38,y+h*.65,qz+.06,qx+lean*1.28,y+h,qz+.14);
-      stemFaces.push(j,j+1,j+2,j,j+2,j+3,j+3,j+2,j+4);
-    }
-  }
-  for(let i=0;i<count;i++){
-    const a=path[i],b=path[i+1],center=a.clone().lerp(b,.5);
-    const line=b.clone().sub(a),w=line.length(),angle=Math.atan2(-line.z,line.x);
-    const tangent=line.normalize(),out=v(tangent.z,0,-tangent.x);
-    const passage=gateBays.has(i);
-    const hall=[3.98,4.38,4.77,4.17,4.63][Math.floor(i/12)%5];
-    if(i===breakBay){
-      const edge=path[i+2],middle=a.clone().lerp(edge,.5);
-      const across=a.clone().sub(edge).normalize(),outside=v(-across.z,0,across.x);
-      buildCollapse({center:middle,tangent:across,out:outside,width:a.distanceTo(edge),hall,depth:3.1});
-      collapseView={center:middle,out:outside,tangent:across};
-      i++;
-      continue;
-    }
-    const d=2.95+(i%3)*.35;
-    const windowY=i%5===3?1.69:1.86, windowWidth=w*.93*.76;
-    const sillSpan=passage?0:(windowWidth+.24)*.5;
-    const hasCanopy=!passage && (i%7===3 || i%7===4 || i%9===6);
-    const bracketOffset=hasCanopy?w*.36:0;
-    const frontRunoff=[3.28,windowY-1.05,sillSpan,bracketOffset];
-    const rearRunoff=[hall-.16,windowY-.945,sillSpan,0];
-    function point(l,depth){return center.clone().addScaledVector(tangent,l).addScaledVector(out,depth);}
-    function bar(m,x,y,z,sx,sy,sz,tilt=0,runoff){
-      const p=point(x,z);
-      proxy.position.set(p.x,y,p.z);
-      proxy.rotation.set(0,angle,0);
-      if(tilt)proxy.rotateZ(tilt);
-      proxy.scale.set(sx,sy,sz);
-      proxy.updateMatrix();
-      const matrix=proxy.matrix.clone();
-      groupFor(m,Math.floor(i/12)).push(matrix);
-      if(runoff)wallRunoff.set(matrix,runoff);
-    }
-    function block(x0,x1,depth,r){
-      const q=point(x0,depth),p=point(x1,depth);
-      extraWalls.push([[q.x,q.z],[p.x,p.z],r]);
-    }
-    function arch(rad,y,z,m){
-      const steps=15;
-      for(let f=0;f<steps;f++){
-        const u=f*Math.PI/steps,g=(f+1)*Math.PI/steps,c=(u+g)/2;
-        bar(m,Math.cos(c)*rad,y+Math.sin(c)*rad,z,2*rad*Math.sin((g-u)/2)+.04,.152,.25,c+Math.PI/2);
-      }
-    }
-    // Each segment is a radial bay. Walls and thresholds share the same collision line.
-    const half=w*.5;
-    if(passage){
-      entryPassages.push({inner:point(0,-1.40).toArray(),outer:point(0,d+1.15).toArray()});
-      bar(stone,0,(hall+2.52)/2,.18,w+.1,hall-2.52,.52,0,frontRunoff);
-      bar(stone,0,(hall+2.52)/2,d,w+.1,hall-2.52,.49,0,rearRunoff);
-      arch(w*.37,2.30,-.09,trim);arch(w*.37,2.30,d+.17,trim);
-      for(const sign of [-1,1]){
-        const x=sign*w*.446;
-        bar(stone,x,1.28,.12,w*.17,2.56,.72);
-        bar(stone,x,1.28,d,w*.17,2.56,.60);
-        block(sign*w*.36,sign*half,.12,.40);block(sign*w*.36,sign*half,d,.36);
-      }
-    }else{
-      bar(stone,0,hall*.5-.03,.2,w+.045,hall+.06,.54,0,frontRunoff);
-      bar(stone,0,hall*.47,d,w+.08,hall*.94,.45,0,rearRunoff);
-      block(-half,half,.2,.52);block(-half,half,d,.47);
-      const y=windowY, ww=windowWidth;
-      bar(dark,0,y,-.092,ww,1.95,.052);
-      bar(dark,0,y,d+.237,ww,1.89,.042);
-      for(let k=0;k<5;k++)for(let pane=0;pane<3;pane++){
-        const x=ww*((k+.5)/5-.5),h=y+(.62*(pane-1));
-        if(rng()>.16){
-          const m=glass[rng()<.69 ? 0 : rng()<.55 ? 2 : 1];
-          bar(m,x,h,-.133,ww/5-.038,.595,.026);
-          bar(m,x,h,d+.256,ww/5-.038,.575,.023);
-        }
-      }
-      for(let k=0;k<=5;k++){
-        const x=ww*(k/5-.5);
-        bar(frame,x,y,-.171,.025,1.96,.053);bar(frame,x,y,d+.28,.026,1.89,.055);
-      }
-      bar(trim,0,y-.99,-.16,ww+.24,.12,.26);
-      if(i%3!==2)arch(ww*.5,2.81,-.16,trim);
-      for(const h of [y-.31,y+.31])bar(frame,0,h,-.172,ww+.025,.031,.047);
-      if(i%23===12 || i%23===13){
-        bar(frame,0,y-.08,-.218,ww*.69,1.73,.087);
-        for(let j=0;j<11;j++)bar(sill,0,y-.84+j*.144,-.271,ww*.68,.032,.03);
-      }
-      const root=point((rng()-.5)*w*.65,-.78);
-      if(i%5!==4)clump(root.x,root.z,.165);
-    }
-    bar(trim,-half,1.81,-.06,.28,3.53,.47);
-    bar(sill,-half,.28,-.16,.43,.32,.55);
-    bar(stone,0,hall-.06,d*.53,w+.08,.20,d+.72);
-    bar(trim,0,3.36,-.112,w+.1,.16,.56);
-    bar(trim,0,hall+.10,-.09,w+.09,.12,.56);
-    bar(stone,0,hall+.26,.03,w+.08,.22,.35);
-    if(i%4===1||i%7===0){
-      bar(sill,0,hall+.47,d*.68,w*.48,.74,.86);
-      for(let j=0;j<4;j++)bar(frame,0,hall+.2+j*.11,d*.68-.46,w*.34,.035,.04);
-    }
-    if(hasCanopy){
-      // A few arcade canopies still have their sheet-metal covering and cantilever stays.
-      const length=w*.94;
-      for(let sheet=0;sheet<6;sheet++){
-        if(sheet===3 && i%2===0)continue;
-        const along=length*((sheet+.5)/6-.5);
-        bar(rust,along,2.99,-.70,length/6-.023,.056,1.14);
-        bar(frame,along-.05,3.026,-.70,.021,.024,1.14);
-      }
-      for(const side of [-1,1]){
-        bar(frame,side*bracketOffset,2.86,-.62,.044,.05,1.12);
-        bar(frame,side*bracketOffset,2.63,-.47,.053,.47,.055);
-      }
-    }
-    if(!passage && (i%21===9 || i%21===10 || i%27===22)){
-      const y=hall+.25;
-      bar(sill,0,y+.38,d*.50,w*.85,.76,1.46);
-      bar(dark,0,y+.43,d*.50-.75,w*.78,.42,.042);
-      for(let l=0;l<8;l++)bar(frame,w*.76*(l/7-.5),y+.44,d*.50-.79,.04,.46,.055);
-      bar(rust,0,y+.83,d*.50,w*.92,.11,1.83);
-    }
-    if(!passage && (i%33===12 || i%33===13 || i%33===21)){
-      const crown=i%33===21?2.22:3.45;
-      bar(rust,-half+.18,hall+crown*.5,-.21,.185,crown,.21,-.14);
-      bar(frame,-half+.21,hall+crown*.5,-.34,.218,crown,.046,-.14);
-      bar(rust,-half+.47,hall+crown-.13,-.24,w*.57,.122,.156,-.18);
-      bar(rust,-half+.55,hall+crown*.64,-.26,w*.48,.074,.115,.66);
-    }
-    if(i%6===2){
-      const q=point(-half+.20,-.32);
-      clump(q.x,q.z,3.35);
-      bar(rust,-half+.14,4.22,-.19,.061,1.72,.11,.08);
-    }
-  }
-  // Stone jambs complete the joins to the curved wings and the deeper rear wing.
-  const links=[
-    [[-2.54,-23.32],[-2.69,-27.73]],
-    [[2.69,-27.73],[2.30,-23.75]]
-  ];
-  const linkingStone=finishFacade(surface(stoneColor,.78));
-  for(const [a,b] of links){
-    const m=v((a[0]+b[0])/2,1.61,(a[1]+b[1])/2);
-    const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
-    const o=box('Rear connecting wall',m.x,m.y,m.z,length,3.36,.46,linkingStone);northWing.add(o);
-    o.rotation.y=Math.atan2(a[1]-b[1],b[0]-a[0]);extraWalls.push([onNorthWing(...a),onNorthWing(...b),.49]);
-  }
-  const unit=new T.BoxGeometry(1,1,1);
-  for(const mats of pools.values())for(const [m,items] of mats){
-    const geometry=m===stone?unit.clone():unit;
-    if(m===stone){
-      const profile=new Float32Array(items.length*4);
-      items.forEach((matrix,i)=>{
-        const runoff=wallRunoff.get(matrix);
-        if(runoff)profile.set(runoff,i*4);
-      });
-      geometry.setAttribute('runoffProfile',new T.InstancedBufferAttribute(profile,4));
-    }
-    const mesh=new T.InstancedMesh(geometry,m,items.length);
-    mesh.name='Roundhouse bays';mesh.castShadow=true;mesh.receiveShadow=true;
-    items.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
-    scene.add(mesh);
-  }
-  if(sprigs.length){
-    const geo=new T.BufferGeometry();
-    geo.setAttribute('position',new T.Float32BufferAttribute(sprigs,3));geo.setIndex(stemFaces);geo.computeVertexNormals();
-    const m=material({kind:'06',material:'Grass at stair edges',color:[.20,.34,.055],rough:.78,metal:0});
-    const grass=new T.Mesh(geo,m);grass.receiveShadow=true;grass.name='Grass beside the roundhouse';scene.add(grass);
-  }
-}
-
 
 for(const m of objects){
+  if(m.kind!=="01")continue;
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.BufferAttribute(new Float32Array(bytes,start+m.p,m.count),3));
   g.setAttribute('normal',new T.BufferAttribute(new Float32Array(bytes,start+m.n,m.count),3));
@@ -614,7 +417,7 @@ function gardenRandom(seed) {
 function buildMeadow() {
   const random = gardenRandom(27431);
   const gateAngles = [-100, 97, 175].map(degrees => degrees*Math.PI/180);
-  const shore = 1.017, turfOuter = 1.60;
+  const shore = 1.53, turfOuter = 1.62;
   const tau = Math.PI * 2;
   const saturate = value => Math.max(0, Math.min(1, value));
   const grassAt = (x,z) => Math.atan2(x/COURT.waterX, -(z-COURT.cz)/COURT.waterZ);
@@ -624,7 +427,7 @@ function buildMeadow() {
     return Math.min(...gateAngles.map(gate => Math.abs(Math.atan2(Math.sin(angle-gate), Math.cos(angle-gate)))*46+offset));
   }
   const turfPositions = [], turfUV = [], turfIndex = [];
-  const edges = [shore,1.055,1.105,1.18,1.27,1.35,1.42,1.50,turfOuter], sectors = 224;
+  const edges = [shore,1.57,turfOuter], sectors = 224;
   for (let j=0; j<edges.length; j++) {
     for (let i=0;i<=sectors;i++) {
       const a=i*tau/sectors, scale=edges[j];
@@ -799,7 +602,7 @@ function buildMeadow() {
   spray.setAttribute('color',new T.Float32BufferAttribute(bloomColors,3));spray.computeVertexNormals();
   const patches=[];
   for(let patch=0;patch<390;patch++){
-    const a=random()*tau,r=1.06+.36*random();
+    const a=random()*tau,r=1.545+.067*random();
     const x=COURT.waterX*r*Math.sin(a),z=COURT.cz-COURT.waterZ*r*Math.cos(a);
     for(let j=0;j<8+patch%13;j++){
       const px=x+(random()-.5)*3.4,pz=z+(random()-.5)*2.3;
@@ -811,578 +614,13 @@ function buildMeadow() {
   const flowers=new T.InstancedMesh(spray,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),patches.length);
   patches.forEach((matrix,i)=>flowers.setMatrixAt(i,matrix));
   flowers.name='Wildflower patches';flowers.receiveShadow=true;scene.add(flowers);
-  plantBelt(1.021,1.155,8.9,1);
-  plantBelt(1.155,1.28,8.1,1);
-  plantBelt(1.28,1.445,7.4,.98);
-  plantBelt(1.49,1.58,4.0,.94);
+  plantBelt(1.53,1.62,5.2,.96);
 }
 
 
-
-
-function buildCollapse({center, tangent, out, width, hall, depth}) {
-  const random = gardenRandom(126973);
-  const stone = finish(surface(0xb7bb9e, .88), 'plaster');
-  const fracture = finish(surface(0xa29c82, .94), 'plaster');
-  const footing = finish(surface(0x8d8e75, .92), 'plaster');
-  const iron = finish(surface(0x81694b, .83, .23), 'iron');
-  const sash = finish(surface(0x575f50, .71, .21), 'iron');
-  const glassMat=new T.MeshPhongMaterial({
-    color:0x425451, specular:0xf7e4c3, shininess:95, side:T.DoubleSide,
-    combine:T.MixOperation, reflectivity:.52, transparent:true, depthWrite:false, forceSinglePass:true
-  });
-
-  // Thin glazing shows the grass below it face-on and catches more of the sky
-  // at grazing angles. Keep a little body color for dirt on the cut surfaces.
-  glassMat.onBeforeCompile=shader=>{
-    shader.fragmentShader=shader.fragmentShader.replace('#include <envmap_fragment>', `
-      float grazing=1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.);
-      specularStrength*=mix(.38,1.,grazing*grazing);
-      diffuseColor.a=mix(.38,.93,grazing);
-      #include <envmap_fragment>`);
-  };
-
-  // Local X follows the bay, and positive Z points toward the outer side of the building.
-  const fore = .164;
-  function point(x, y, z) {
-    return new T.Vector3(center.x + tangent.x*x + out.x*z, fore+y, center.z + tangent.z*x + out.z*z);
-  }
-  const group = new T.Group();
-  group.name = 'Collapsed glazed bay';
-  group.position.copy(point(0, 0, 0));
-  group.rotation.y = Math.atan2(-tangent.z, tangent.x);
-  scene.add(group);
-
-  function rigid(geo, mat, name, x, y, z) {
-    const mesh = new T.Mesh(geo, mat);
-    mesh.name = name;
-    mesh.position.set(x,y,z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    return mesh;
-  }
-
-  function bound(x1,z1,x2,z2,radius) {
-    const a=point(x1,0,z1), b=point(x2,0,z2);
-    extraWalls.push([[a.x,a.z],[b.x,b.z],radius]);
-  }
-
-  const cube = new T.BoxGeometry(1,1,1);
-  const angularStone = new T.DodecahedronGeometry(.63,0);
-  const pools = new Map();
-  const pose = new T.Object3D();
-
-  function piece(geo, mat, x, y, z, sx, sy, sz, rx=0, ry=0, rz=0) {
-    let byMat=pools.get(geo);
-    if(!byMat) pools.set(geo,byMat=new Map());
-    let matrices=byMat.get(mat);
-    if(!matrices) byMat.set(mat,matrices=[]);
-    pose.position.set(x,y,z);
-    pose.rotation.set(rx,ry,rz);
-    pose.scale.set(sx,sy,sz);
-    pose.updateMatrix();
-    matrices.push(pose.matrix.clone());
-  }
-
-  function rod(localA, localB, radius, geo, mat, name) {
-    const a=v(...localA), b=v(...localB), direction=b.clone().sub(a);
-    const mesh=rigid(geo,mat,name,0,0,0);
-    mesh.position.copy(a).lerp(b,.5);
-    mesh.quaternion.setFromUnitVectors(v(0,1,0),direction.clone().normalize());
-    mesh.scale.set(radius,direction.length(),radius);
-    return mesh;
-  }
-
-  const left=-width*.5, right=width*.5;
-  const glassOffset=(width-3.7)*.5;
-  // A continuous plaster skin splits around a recessed, faceted aggregate core.
-  // Each course has a different break at the front, middle and back of the wall.
-  const masonryPositions=[], masonryColors=[];
-  const plasterTint=new T.Color(0xbcb8a4), coreTint=new T.Color(0x887a65);
-  const chippedTint=new T.Color(0xa5987c);
-  function masonryFace(a,b,c,tint,outward,shade=random) {
-    const ab=v(...b).sub(v(...a)), ac=v(...c).sub(v(...a));
-    if(ab.cross(ac).dot(outward)<0) [b,c]=[c,b];
-    masonryPositions.push(...a,...b,...c);
-    const tone=tint.clone().multiplyScalar(.94+.09*shade());
-    for(let j=0;j<3;j++) masonryColors.push(tone.r,tone.g,tone.b);
-  }
-  function quad(a,b,c,d,tint,outward,shade=random){
-    masonryFace(a,b,c,tint,outward,shade);
-    masonryFace(a,c,d,tint,outward,shade);
-  }
-  const front=v(0,0,-1), back=v(0,0,1), up=v(0,1,0);
-  const ledges=[];
-  function tornPier(origin,sign,z,profile) {
-    const inward=v(sign,0,0);
-    const rows=profile.map(([y,reach])=>{
-      const lip=origin+sign*reach;
-      return [[origin,y,z],[lip,y,z-.035*random()],
-        [lip+sign*(random()*.38-.15),y+.07*random(),z+.14+random()*.20],
-        [lip+sign*(random()*.53-.23),y,z+.48],[origin,y,z+.48]];
-    });
-    for(let j=0;j<rows.length-1;j++) {
-      const a=rows[j], b=rows[j+1];
-      quad(a[0],a[1],b[1],b[0],plasterTint,front);
-      quad(a[1],a[2],b[2],b[1],chippedTint,inward);
-      quad(a[2],a[3],b[3],b[2],coreTint,inward);
-      quad(a[3],a[4],b[4],b[3],plasterTint,back);
-      quad(a[4],a[0],b[0],b[4],plasterTint,inward.clone().negate());
-      if(sign*(a[1][0]-b[1][0])>.2){
-        const seat=v(...a[2]).lerp(v(...b[2]),.32);
-        seat.x-=sign*.024;
-        ledges.push(seat.toArray());
-      }
-    }
-    const cap=rows[rows.length-1];
-    masonryFace(cap[0],cap[1],cap[2],chippedTint,up);
-    quad(cap[0],cap[2],cap[3],cap[4],coreTint,up);
-  }
-  tornPier(left,1,-.16,[[0,1.72],[.46,1.48],[.71,1.52],[.87,1.14],
-    [1.42,.95],[1.64,1.12],[1.83,.57],[2.26,.49],[2.39,.71],[2.56,.59],
-    [2.69,1.09],[2.94,1.21],[3.08,1.64],[3.33,1.48],[hall-.23,1.91],[hall,2.08]]);
-  tornPier(right,-1,-.16,[[0,1.08],[.59,.96],[.74,.72],[1.1,.78],[1.5,.37],
-    [1.63,.56],[1.98,.5],[2.17,.93],[2.53,.85],[2.72,1.14],[3.09,1.26],
-    [3.21,1.7],[hall-.29,1.64],[hall,1.42]]);
-  tornPier(left,1,depth-.36,[[0,1.81],[.71,1.62],[1.17,1.25],[1.32,1.41],
-    [2.03,.71],[2.25,.86],[2.57,.41],[3.04,.48],[hall,.29]]);
-  tornPier(right,-1,depth-.36,[[0,1.72],[.49,1.41],[.94,1.34],[1.11,1.51],
-    [1.58,1.18],[2.21,.88],[2.34,1.06],[3.07,.84],[hall-.38,.95],[hall,.51]]);
-
-  // All slab vertices are in the bay's local frame. A chamfer of changing width
-  // interrupts the pale top skin and reveals the darker, thicker fracture below.
-  function fragment(x,z,base,height,outline,slopeX,slopeZ,chipIndex=-1) {
-    const crown=[x,base+height,z];
-    const rings=outline.map(([dx,dz])=>{
-      const y=crown[1]+slopeX*dx+slopeZ*dz;
-      const bevel=.78+random()*.16;
-      return [[x+dx*bevel,y+.022*random(),z+dz*bevel],
-        [x+dx,y-.035-random()*.051,z+dz],
-        [x+dx*(.78+random()*.19),Math.max(-.04,y-height),z+dz*(.78+random()*.19)]];
-    });
-    // Cut back the outer skin on either side of a chipped corner. The extra
-    // facets have their own seed so a local edit keeps the debris field intact.
-    const chipNoise=gardenRandom(6543);
-    const cutFaces=new Set();
-    if(chipIndex>=0){
-      const corner=rings[chipIndex];
-      const split=(neighbor,t)=>corner.map((p,i)=>v(...p).lerp(v(...neighbor[i]),t).toArray());
-      const before=split(rings[(chipIndex+rings.length-1)%rings.length],.39);
-      const after=split(rings[(chipIndex+1)%rings.length],.40);
-      for(const [i,inset] of [.67,.81,.97].entries()){
-        const p=corner[i];
-        p[0]=x+(p[0]-x)*inset;p[2]=z+(p[2]-z)*inset;
-      }
-      corner[0][1]-=.115;corner[1][1]-=.09;
-      rings.splice(chipIndex,1,before,corner,after);
-      cutFaces.add(before);cutFaces.add(corner);
-    }
-    rings.forEach((row,i)=>{
-      const [top,edge,foot]=row;
-      const [nextTop,nextEdge,nextFoot]=rings[(i+1)%rings.length];
-      const normal=v(edge[0]+nextEdge[0]-2*x,0,edge[2]+nextEdge[2]-2*z);
-      const chipped=cutFaces.has(row);
-      const shade=chipped?chipNoise:random;
-      masonryFace(crown,top,nextTop,plasterTint,up,shade);
-      quad(top,edge,nextEdge,nextTop,chipped?coreTint:chippedTint,normal,shade);
-      quad(edge,foot,nextFoot,nextEdge,coreTint,normal,shade);
-      masonryFace([x,base,z],foot,nextFoot,coreTint,v(0,-1,0),shade);
-      if(chipped){
-        // Small stones protrude from the actual cut face, following its tilt.
-        const side=v(...nextEdge).sub(v(...edge)).normalize();
-        const rise=v(...edge).sub(v(...foot)).normalize();
-        const outward=side.clone().cross(rise).normalize();
-        if(outward.dot(normal)<0) outward.negate();
-        for(let j=0;j<14;j++){
-          const t=.10+chipNoise()*.8;
-          const basePoint=v(...foot).lerp(v(...nextFoot),t);
-          const c=basePoint.lerp(v(...edge).lerp(v(...nextEdge),t),.15+.64*chipNoise());
-          const r=.009+.012*chipNoise();
-          const tip=c.clone().addScaledVector(outward,r*.64).toArray();
-          const l=c.clone().addScaledVector(side,-r).toArray();
-          const h=c.clone().addScaledVector(rise,r*.86).toArray();
-          const rightPoint=c.clone().addScaledVector(side,r*1.35).toArray();
-          const low=c.clone().addScaledVector(rise,-r*.82).toArray();
-          const grain=j%3===0?plasterTint:chippedTint;
-          for(const [a,b] of [[l,h],[h,rightPoint],[rightPoint,low],[low,l]])
-            masonryFace(a,b,tip,grain,outward,chipNoise);
-        }
-      }
-    });
-  }
-  const concrete=finish(new T.MeshStandardMaterial({vertexColors:true,roughness:.94}),'plaster');
-  function finishMasonry(name){
-    const geometry=new T.BufferGeometry();
-    geometry.setAttribute('position',new T.Float32BufferAttribute(masonryPositions,3));
-    geometry.setAttribute('color',new T.Float32BufferAttribute(masonryColors,3));
-    geometry.computeVertexNormals();
-    rigid(geometry,concrete,name,0,0,0);
-    masonryPositions.length=0;masonryColors.length=0;
-  }
-  fragment(left+1.22,-.02,.01,.43,[[-1.1,-.17],[.69,-.24],[1.18,.00],[.86,.28],[-1,.29]],-.11,0);
-  fragment(right-1.03,.08,0,.34,[[-.93,-.23],[.96,-.22],[.96,.21],[-.65,.24]],.16,0);
-  bound(left+.18,.08,left+1.24,.10,.45);
-  bound(right-.18,.08,right-.79,.10,.42);
-  bound(left+.22,depth-.10,left+1.34,depth-.10,.46);
-  bound(right-.22,depth-.10,right-1.24,depth-.10,.46);
-
-  // What is left of the window is a real opening. Jagged pieces remain in the bent steel sash.
-  piece(cube,sash,left+.94,.55,-.27,1.02,.086,.10);
-  piece(cube,sash,right-.94,.55,-.27,1.02,.086,.10);
-  piece(cube,sash,left+.75,1.72,-.24,.055,2.28,.08,0,0,.09);
-  piece(cube,sash,right-.76,1.49,-.26,.066,1.78,.08,0,0,-.10);
-  piece(cube,sash,-.53-glassOffset,1.32,-.29,1.24,.041,.065,-.04,0,-.16);
-  piece(cube,sash,.67+glassOffset,.97,-.30,.038,.99,.065,.13,0,.24);
-  piece(cube,sash,.82+glassOffset,2.40,-.26,1.19,.049,.069,.04,0,.14);
-  piece(cube,sash,left+.22,hall-.26,-.28,.84,.12,.25,0,0,-.19);
-  piece(cube,sash,right-.24,hall-.26,-.28,.93,.12,.25,0,0,.12);
-
-  const glassP=[];
-  function pane(points){
-    // Even concave fragments of the hanging window must retain their cut edges.
-    const flat=points.map(([x,y])=>new T.Vector2(x,y));
-    for(const face of T.ShapeUtils.triangulateShape(flat,[]))
-      for(const index of face) glassP.push(...points[index]);
-  }
-  pane([[left+.64,.61,-.294],[left+1.51,.61,-.31],[left+1.29,.80,-.31],
-    [left+1.14,.75,-.30],[left+1.01,1.17,-.30],[left+.68,1.45,-.294]]);
-  pane([[left+.72,1.62,-.26],[left+.62,2.51,-.28],[left+1.24,2.32,-.42],
-    [left+1.01,2.09,-.34],[left+1.11,1.91,-.33]]);
-  pane([[right-.76,.61,-.30],[right-1.49,.61,-.34],[right-1.31,.92,-.33],
-    [right-1.15,.82,-.32],[right-.98,1.26,-.31],[right-.68,1.18,-.30]]);
-  pane([[right-.65,2.54,-.29],[right-1.33,2.49,-.38],[right-1.49,2.28,-.42],
-    [right-1.15,2.32,-.34],[right-1.12,2.02,-.32],[right-.69,1.82,-.28]]);
-
-  // Bent steel follows a few shared reinforcement courses. Each run has its
-  // own tear length and deflects in depth as well as under gravity.
-  const barVertices=[], barNormals=[];
-  function rebar(points,radius) {
-    const path=new T.CatmullRomCurve3(points.map(p=>v(...p)));
-    const tube=new T.TubeGeometry(path,(points.length-1)*4,radius,6,false).toNonIndexed();
-    barVertices.push(...tube.attributes.position.array);
-    barNormals.push(...tube.attributes.normal.array);
-    tube.dispose();
-  }
-  rebar([[left+1.1,3.11,.02],[left+1.9,3.08,.02],[left+2.27,2.93,-.04],[left+2.46,2.61,-.22],[left+2.52,2.48,-.40]],.020);
-  rebar([[left+.61,2.65,.16],[left+1.24,2.68,.17],[left+1.58,2.73,.25]],.017);
-  rebar([[left+.75,.91,.02],[left+1.69,.89,.01],[left+2.03,.74,-.19],[left+2.13,.43,-.35]],.018);
-  rebar([[right-.91,2.58,.22],[right-1.51,2.53,.21],[right-1.86,2.31,.43]],.020);
-  rebar([[right-1.43,3.28,.02],[right-2.09,3.26,.00],[right-2.35,3.1,-.17],[right-2.63,3.09,-.33]],.023);
-  rebar([[right-1.18,3.47,.22],[right-1.81,3.5,.24],[right-1.97,3.49,.36]],.018);
-  rebar([[-.75,.21,-1.28],[-1.07,.24,-1.44],[-1.25,.14,-1.68],[-1.46,.05,-1.78]],.019);
-
-  // Keep individual bounds for the fallen pieces so the shared lighting
-  // system can place contact shadows beneath each slab.
-  finishMasonry('Torn bearing walls and window sills');
-  fragment(-.31,-1.32,.06,.28,[[-.96,-.10],[-.55,-.49],[.19,-.41],[.83,.01],[.48,.37],[-.47,.36]],.12,-.32,2);
-  // A single wedge bears the high edge; its wider foot is embedded in the turf.
-  piece(angularStone,fracture,.17,.096,-1.55,.53,.22,.40,.12,-.34,.15);
-  finishMasonry('Fallen slab');
-  fragment(.65,-.94,0,.38,[[-.56,-.24],[.12,-.39],[.83,-.12],[.63,.33],[-.27,.39]],-.21,.12);
-  finishMasonry('Fallen slab');
-  fragment(.74,-1.90,0,.20,[[-.37,-.28],[.28,-.17],[.71,.12],[.14,.28],[-.53,.11]],-.09,.23);
-  finishMasonry('Fallen slab');
-  fragment(-1.26,-2.24,0,.15,[[-.39,-.18],[.34,-.11],[.48,.09],[-.02,.27],[-.43,.08]],.14,-.09);
-  finishMasonry('Fallen slab');
-  const steel=new T.BufferGeometry();
-  steel.setAttribute('position',new T.Float32BufferAttribute(barVertices,3));
-  steel.setAttribute('normal',new T.Float32BufferAttribute(barNormals,3));
-  rigid(steel,iron,'Bent reinforcing steel',0,0,0);
-  const round=new T.CylinderGeometry(1,1,1,8);
-
-  // Rolled steel is thin at the opening. Dent both skins together and tear
-  // the lip back along part of its circumference, leaving a dark hollow bore.
-  const tubeProfile=[[.85,-.50],[1.03,-.50],[1.04,-.477],[.96,-.465],
-    [.96,.47],[1.025,.479],[1.02,.50],[.85,.50],[.85,-.50]];
-  const tube=new T.LatheGeometry(tubeProfile.map(([r,y])=>new T.Vector2(r,y)),32);
-  const tubePos=tube.attributes.position;
-  for(let i=0;i<tubePos.count;i++){
-    const x=tubePos.getX(i), y=tubePos.getY(i), z=tubePos.getZ(i);
-    const a=Math.atan2(z,x);
-    const dent=1-.11*Math.pow(Math.max(0,Math.cos(a-.7)),8)+.021*Math.sin(5*a+.3);
-    const notch=Math.pow(Math.max(0,Math.cos(a+1.42)),17);
-    tubePos.setXYZ(i,x*dent,y*(1-.10*notch)+.008*Math.sin(3*a+.7),z*dent);
-  }
-  tube.computeVertexNormals();
-  // Oxide covers the barrel, but a thin strip of exposed metal can still
-  // reflect the sky along the battered lip and intermittent scratches.
-  const drainMaterial=new T.MeshPhongMaterial({color:0x8e573d,specular:0xb5a391,
-    shininess:48,combine:T.MixOperation,reflectivity:.48});
-  drainMaterial.onBeforeCompile=shader=>{
-    shader.uniforms.rustNoise={value:wearMap};
-    shader.vertexShader='varying vec3 pipeP;\n'+shader.vertexShader.replace(
-      '#include <begin_vertex>','#include <begin_vertex>\npipeP=position;');
-    shader.fragmentShader='uniform sampler2D rustNoise;varying vec3 pipeP;\n'+shader.fragmentShader
-      .replace('#include <color_fragment>',`#include <color_fragment>
-        vec2 cylindrical=vec2(atan(pipeP.z,pipeP.x)/6.2831853+.5,pipeP.y);
-        vec3 pit=texture2D(rustNoise,cylindrical*vec2(2.,1.7)).rgb;
-        float rim=smoothstep(.469,.496,abs(pipeP.y));
-        float metal=clamp(rim*(.36+.64*pit.g)+.36*smoothstep(.80,.94,pit.g),0.,1.);
-        diffuseColor.rgb=mix(diffuseColor.rgb*(.49+.89*pit.r),vec3(.25,.24,.20),metal);`)
-      .replace('#include <specularmap_fragment>',`#include <specularmap_fragment>
-        specularStrength*=.05+.95*metal;`);
-  };
-  const pipeA=[-.79,.059,-4.96], pipeB=[.60,.002,-3.86];
-  rod(pipeA,pipeB,.127,tube,drainMaterial,'Half-buried hollow storm drain');
-  const clampA=v(...pipeA).lerp(v(...pipeB),.22);
-  const clampB=clampA.clone().lerp(v(...pipeB),.052);
-  rod(clampA.toArray(),clampB.toArray(),.132,tube,sash,'Oxidized drain clamp');
-  rod([1.55,.048,-4.54],[1.82,.018,-5.21],.042,tube,iron,'Broken service pipe');
-  rod([1.55,.048,-4.54],[1.84,.028,-4.35],.039,tube,iron,'Bent service elbow');
-  rod([-.98,.052,-3.51],[-1.91,.066,-2.61],.023,round,sash,'Fallen glazing bar');
-
-  // Settled mortar fades into the turf at the outer edge of each deposit.
-  const dustCanvas=document.createElement('canvas');
-  dustCanvas.width=dustCanvas.height=64;
-  const ctx=dustCanvas.getContext('2d');
-  const dust=ctx.createRadialGradient(32,32,2,32,32,31);
-  dust.addColorStop(0,'rgba(255,255,255,.79)');
-  dust.addColorStop(.52,'rgba(255,255,255,.46)');
-  dust.addColorStop(1,'rgba(255,255,255,0)');
-  ctx.fillStyle=dust;ctx.fillRect(0,0,64,64);
-  const powder=new T.MeshLambertMaterial({color:0xb7a68b,map:new T.CanvasTexture(dustCanvas),
-    transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
-  const deposit=new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
-  for(const [x,z,sx,sz] of [[left+.72,-.34,2.6,1.1],[right-.8,-.39,2,1.3],
-    [-.32,-1.58,2.1,1.6],[-1.23,-2.25,1.2,.76],[.66,-1.95,1.23,.81]]){
-    piece(deposit,powder,x,.016,z,sx,1,sz,0,random()*.75,0);
-  }
-
-  const moss=surface(0x56643c,.99);
-  const mossStone=new T.IcosahedronGeometry(1,0);
-  for(const [x,y,z] of [...ledges,[left+.63,.13,-.12],[right-.44,.12,-.12],
-    [-1.25,.08,-2.31],[.67,.12,-1.90],[.54,.042,-3.93]]){
-    for(let i=0;i<8;i++){
-      const w=.036+.058*random();
-      piece(mossStone,moss,x+(random()-.5)*.075,y-.012+random()*.012,z+(random()-.5)*.055,
-        w*(1+random()),w*.47,w,random()*.4,random()*6,random()*.4);
-    }
-  }
-
-  const plantP=[], plantC=[];
-  function foliageTriangle(a,b,c,root,tip) {
-    plantP.push(...a,...b,...c);
-    for(const color of [root,root,tip]) plantC.push(color.r,color.g,color.b);
-  }
-  const dryColors=[0x825933,0xa47440,0x9a803f,0x6d6240,0xa08b5e].map(c=>new T.Color(c));
-  // Fold the leaf at the midrib so directional light picks out one side.
-  for(const [cx,cz,r,n] of [[left+1,-.52,.66,24],[right-.79,-.54,.69,29],
-    [-.74,-1.65,.80,24],[-1.29,-2.24,.63,16],[.13,-4.32,.65,17]]){
-    for(let i=0;i<n;i++){
-      const a=random()*Math.PI*2,dist=Math.sqrt(random())*r;
-      const x=cx+Math.sin(a)*dist,z=cz+Math.cos(a)*dist*.67;
-      const turn=random()*Math.PI*2, dx=Math.cos(turn),dz=Math.sin(turn);
-      const len=.046+.064*random(), w=len*(.21+.18*random()), y=.018;
-      const root=[x-dx*len*.5,y,z-dz*len*.5], tip=[x+dx*len*.58,y+.009,z+dz*len*.58];
-      const l=[x-dz*w,y+.009,z+dx*w],rr=[x+dz*w,y+.006,z-dx*w],mid=[x,y+.014,z];
-      const hue=dryColors[i%dryColors.length],light=hue.clone().multiplyScalar(1.18);
-      foliageTriangle(root,l,mid,hue,light);foliageTriangle(l,tip,mid,hue,light);
-      foliageTriangle(root,mid,rr,hue,hue);foliageTriangle(mid,tip,rr,hue,hue);
-    }
-  }
-
-  const rootGreen=new T.Color(0x526039), tips=[0x98a15a,0xb4b26b,0x83954f].map(c=>new T.Color(c));
-  const axis=v(...pipeB).sub(v(...pipeA)).setY(0).normalize(), side=v(-axis.z,0,axis.x);
-  for(let i=0;i<23;i++){
-    const t=.16+.82*random(), flank=random()<.5?-1:1;
-    const foot=v(...pipeA).lerp(v(...pipeB),t).addScaledVector(side,flank*(.11+.05*random()));
-    for(let j=0;j<5;j++){
-      const x=foot.x+(random()-.5)*.09, z=foot.z+(random()-.5)*.09;
-      const w=.004+.008*random(),h=.09+.12*random(),arch=.06+.10*random();
-      const rootL=[x-axis.x*w,.014,z-axis.z*w],rootR=[x+axis.x*w,.014,z+axis.z*w];
-      const midX=x-side.x*flank*arch*.35,midZ=z-side.z*flank*arch*.35;
-      const midL=[midX-axis.x*w*.56,h*.80,midZ-axis.z*w*.56];
-      const midR=[midX+axis.x*w*.56,h*.80,midZ+axis.z*w*.56];
-      const tip=[x-side.x*flank*arch,h,z-side.z*flank*arch];
-      const col=tips[j%tips.length];
-      foliageTriangle(rootL,rootR,midR,rootGreen,col);
-      foliageTriangle(rootL,midR,midL,rootGreen,col);
-      foliageTriangle(midL,midR,tip,col,col);
-    }
-  }
-  const vegetation=new T.BufferGeometry();
-  vegetation.setAttribute('position',new T.Float32BufferAttribute(plantP,3));
-  vegetation.setAttribute('color',new T.Float32BufferAttribute(plantC,3));
-  vegetation.computeVertexNormals();
-  const plantMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-  rigid(vegetation,plantMat,'Leaves caught in the rubble and grass over the pipe',0,0,0).castShadow=false;
-
-  // The biggest masonry remains beneath the opening. Pebbles and glass taper toward the path.
-  for(let i=0;i<91;i++) {
-    const a=(random()-.5)*Math.PI*.92;
-    const run=Math.pow(random(),1.72)*6.8;
-    const x=(random()-.5)*2.25 + Math.sin(a)*run*.72;
-    const z=.18-Math.cos(a)*run;
-    const size=.105+(1-run/8)*Math.pow(random(),2.1)*.56;
-    const y=.012+size*.115;
-    const mat=i%7===0?footing:(i%3===0?stone:fracture);
-    piece(i%11===0?cube:angularStone,mat,x,y,z,size,size*(.44+random()*.33),size*(.63+random()*.6),
-      random()*.73,random()*Math.PI*2,random()*.73);
-  }
-  const clusters=[
-    [-.71,-1.04,.76,28],[.8,-1.31,.52,19],[-1.44,-2.63,.58,24],
-    [.47,-3.80,.64,31],[1.44,-5.08,.32,16]
-  ];
-  const glintP=[],glintN=[];
-  for(const [cx,cz,r,count] of clusters)for(let i=0;i<count;i++){
-    const a=random()*Math.PI*2, b=random()*Math.PI*2, dist=Math.sqrt(random())*r;
-    const x=cx+Math.cos(a)*dist,z=cz+Math.sin(a)*dist*.82;
-    const length=i<4?.12+random()*.12:.037+random()*.082;
-    const wide=length*(.22+random()*.4);
-    const dx=Math.cos(b)*length,dz=Math.sin(b)*length;
-    const sx=-Math.sin(b)*wide,sz=Math.cos(b)*wide;
-    // One edge touches the dirt. Most pieces lie flat, a few are wedged on end.
-    const lift=wide*(.2+random()*(i%4===0?2.4:.8));
-    const heel=[x-dx*.60,.019,z-dz*.60],cut=[x+sx*.81,.019+lift,z+sz*.81];
-    const tip=[x+dx,.022+lift*.52,z+dz],corner=[x-sx*.49,.020,z-sz*.49];
-    glassP.push(...heel,...cut,...tip,...heel,...tip,...corner);
-    if(i<15){
-      const normal=v(...cut).sub(v(...heel)).cross(v(...tip).sub(v(...heel))).normalize();
-      if(normal.y<0) normal.negate();
-      glintP.push(...cut);glintN.push(...normal.toArray());
-    }
-  }
-  const glassGeo=new T.BufferGeometry();
-  glassGeo.setAttribute('position',new T.Float32BufferAttribute(glassP,3));
-  glassGeo.computeVertexNormals();
-  const shards=rigid(glassGeo,glassMat,'Shattered glazing and scattered glass',0,0,0);
-  shards.castShadow=false;
-
-  const glints=new T.BufferGeometry();
-  glints.setAttribute('position',new T.Float32BufferAttribute(glintP,3));
-  glints.setAttribute('facetNormal',new T.Float32BufferAttribute(glintN,3));
-  const sparkle=new T.ShaderMaterial({
-    uniforms:{
-      keyDirection:{value:sun.position.clone().sub(sun.target.position).normalize()},
-      glintColor:{value:new T.Color(0xffe8c6)}
-    },
-    transparent:true,depthWrite:false,blending:T.AdditiveBlending,
-    vertexShader:`attribute vec3 facetNormal;uniform vec3 keyDirection;varying float strength;
-      void main(){
-        vec4 world=modelMatrix*vec4(position,1.);
-        vec3 n=normalize(mat3(modelMatrix)*facetNormal);
-        vec3 halfVec=normalize(keyDirection+normalize(cameraPosition-world.xyz));
-        strength=smoothstep(.944,.978,dot(n,halfVec))*smoothstep(.02,.26,dot(n,keyDirection));
-        vec4 eye=modelViewMatrix*vec4(position,1.);
-        gl_PointSize=clamp(23./max(1.,-eye.z),1.,7.);
-        gl_Position=projectionMatrix*eye;
-      }`,
-    fragmentShader:`varying float strength;uniform vec3 glintColor;
-      void main(){
-        vec2 p=abs(gl_PointCoord*2.-1.);
-        float star=pow(max(0.,1.-min(p.x*5.+p.y,p.y*5.+p.x)),1.6);
-        gl_FragColor=vec4(glintColor,star*strength*.9);
-        #include <colorspace_fragment>
-      }`
-  });
-  const glintPoints=new T.Points(glints,sparkle);
-  glintPoints.renderOrder=2;group.add(glintPoints);
-
-  // A sky-only cubemap is six dome draws per lighting change. Reuse the target
-  // and defer capture until the current render pass has finished.
-  const probeScene=new T.Scene();
-  const earthMaterial=new T.MeshBasicMaterial({color:0x424c37,fog:false});
-  const earth=new T.Mesh(new T.PlaneGeometry(990,990),earthMaterial);
-  earth.rotation.x=-Math.PI/2;earth.position.y=-1;probeScene.add(earth);
-  const cubeTarget=new T.WebGLCubeRenderTarget(128,{generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
-  const probe=new T.CubeCamera(.1,1000,cubeTarget);
-  let reflectionPending=true;
-  function applyLighting({mode,direction}){
-    const midnight=mode==='midnight';
-    sparkle.uniforms.keyDirection.value.copy(direction);
-    sparkle.uniforms.glintColor.value.set(midnight?0x829fc0:0xffe8c6);
-    glassMat.specular.set(midnight?0xaec9f2:0xf7e4c3);
-    earthMaterial.color.set(midnight?0x0d1921:0x424c37);
-    reflectionPending=true;
-  }
-  window.addEventListener('courtyard-lighting',event=>applyLighting(event.detail));
-  if(window.courtyardLighting) applyLighting(window.courtyardLighting);
-  shards.onBeforeRender=()=>{
-    if(!reflectionPending) return;
-    reflectionPending=false;
-    queueMicrotask(()=>{
-      const dome=(window.courtyardLighting?.sky ?? sky).clone();
-      dome.position.set(0,0,0);probeScene.add(dome);
-      probe.update(renderer,probeScene);
-      probeScene.remove(dome);
-      for(const material of [glassMat,drainMaterial]){
-        if(!material.envMap){material.envMap=cubeTarget.texture;material.needsUpdate=true;}
-      }
-    });
-  };
-  for(const [geometry,byMat] of pools)for(const [material,matrices] of byMat){
-    const mesh=new T.InstancedMesh(geometry,material,matrices.length);
-    matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
-    mesh.name='Collapsed arcade masonry and fittings';
-    mesh.castShadow=material!==powder;mesh.receiveShadow=true;
-    group.add(mesh);
-  }
-}
-
-
-
-function restoreServiceBay() {
-  const random=gardenRandom(78940);
-  const plaster=finishFacade(surface(0xb7bb9e)),iron=finish(surface(0x746951,.79,.14),'iron');
-  const zinc=finish(surface(0x89968b,.68,.21),'iron'), glass=finishWindow(surface(0x688684,.4,.08));
-  const dark=surface(0x344441), stone=finish(surface(0x959886),'plaster');
-  const groups=new Map(), tracer=new T.Object3D(), up=v(0,1,0);
-  const fragment=new T.DodecahedronGeometry(.62,0);
-  const cube=new T.BoxGeometry(1,1,1),pipe=new T.CylinderGeometry(1,1,1,10);
-  function part(g,m,x,y,z,w,h,d,q=null) {
-    let byMat=groups.get(g);if(!byMat)groups.set(g,byMat=new Map());
-    let batch=byMat.get(m);if(!batch)byMat.set(m,batch=[]);
-    tracer.position.set(x,y,z);tracer.scale.set(w,h,d);tracer.quaternion.identity();
-    if(q)tracer.quaternion.copy(q);
-    tracer.updateMatrix();batch.push(tracer.matrix.clone());
-  }
-  function beam(a,b,r,m=iron) {
-    const start=v(...a),end=v(...b),delta=end.clone().sub(start);
-    const len=delta.length(),mid=start.lerp(end,.5),q=new T.Quaternion().setFromUnitVectors(up,delta.normalize());
-    part(pipe,m,mid.x,mid.y,mid.z,r,len,r,q);
-  }
-  // A former boiler annex peeks out behind the original roof. The ridge has a short missing section.
-  const cx=-5.95,cz=-32.9;
-  part(cube,plaster,cx,2.58,cz,8.35,5.16,3.58);
-  part(cube,dark,cx,5.53,cz+.48,7.65,.95,2.1);
-  for(let i=0;i<14;i++){
-    const x=cx-3.55+i*.55;
-    if(i!==4&&i!==5&&i!==10)part(cube,glass,x,5.48,cz+1.56,.48,.69,.037);
-    part(cube,iron,x-.26,5.51,cz+1.59,.043,.92,.06);
-    if(i===4||i===10)beam([x-.2,5.17,cz+1.57],[x+.21,5.85,cz+1.57],.023);
-    if(i!==4&&i!==5) {
-      const roofQ=new T.Quaternion().setFromAxisAngle(v(1,0,0),.16);
-      part(cube,zinc,x,6.02,cz+.43,.55,.07,2.73,roofQ);
-    }
-  }
-  for(let i=0;i<2;i++){
-    const x=cx-3.12+i*.67, height=6.8+i*.48;
-    beam([x,4.36,cz-.37],[x,height,cz-.37],.12+i*.02,zinc);
-    beam([x,height-.17,cz-.37],[x,height-.12,cz-.37],.18+i*.02);
-  }
-  for(const [x,z,top] of [[-2.03,-27.42,4.04],[2.85,-24.05,3.6],[-11.54,-20.95,3.96]]) {
-    beam([x-.39,top,z],[x,top-.19,z+.12],.058);
-    beam([x,top-.19,z+.12],[x,.51,z+.12],.064);
-    beam([x,.51,z+.12],[x+.16,.32,z+.34],.069);
-    for(let i=0;i<3;i++)part(cube,zinc,x,1.1+i*.96,z+.12,.18,.051,.16);
-  }
-  for(const [x,z,rad] of [[-6.6,-19.4,1.8],[5.6,-20.1,1.55],[-9.5,-18.75,1.33],[9.4,-17.9,1.31]]) {
-    for(let j=0;j<18;j++) {
-      const a=random()*Math.PI*2,r=rad*Math.sqrt(random());
-      const q=new T.Quaternion().setFromEuler(new T.Euler((random()-.5)*.5,random()*3,(random()-.5)*.35));
-      part(j%4===0?cube:fragment,stone,x+r*Math.cos(a),.013+random()*.046,z+.45*r*Math.sin(a),.14+random()*.56,.1+random()*.14,.12+random()*.26,q);
-    }
-  }
-  for(const [geom,byMat] of groups)for(const [mat,matrices] of byMat){
-    const mesh=new T.InstancedMesh(geom,mat,matrices.length);
-    matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));
-    mesh.name='Service annex, drainpipes and shoreline masonry';mesh.receiveShadow=mesh.castShadow=true;northWing.add(mesh);
-  }
-}
 // The apron starts under the meadow. Beyond it, sample a single continuous height field.
 const sunDirection = new T.Vector3(-.48,.94,.53).normalize();
-const moonDirection = new T.Vector3(.58,.31,-.75).normalize();
+const moonDirection = new T.Vector3(.43,.37,-.90).normalize();
 const midnight = {value:0};
 // Parallel wooded folds leave connected ribbons of open hillside between tree stands.
 function forestCover(x,z){
@@ -1397,7 +635,8 @@ function landHeight(x,z){
   const mesa=1-T.MathUtils.smoothstep(Math.hypot((x+92)/80,(z+222)/52),.42,1.);
   const saddle=18*Math.exp(-((x-4+.16*(z+175))**2/670+(z+175)**2/3200));
   const spur=13*Math.exp(-((x-43)**2/890+(z+160)**2/1350));
-  return .158 + 23*mesa + rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge-saddle+spur);
+  const east=T.MathUtils.smoothstep(x+.2*z,-44,68);
+  return .158 + 4*mesa + (.16+.28*east)*rise*(foothills + T.MathUtils.smoothstep(outer,2.5,5.4)*ridge-saddle+spur);
 }
 function plantHorizon(){
   const positions=[], colors=[], indices=[];
@@ -1538,70 +777,450 @@ function buildSummerSky(atlas){
 }
 
 
-function drapeVines(){
-  const random=gardenRandom(61192);
-  const walls=northWing.children.filter(m=>m.name.startsWith('Continuous backing wall'));
-  const ray=new T.Raycaster(), pts=[],colors=[],indices=[],bends=[];
-  const shades=[0x536638,0x768440,0x8c9a45,0xa2a54a,0x667e42,0x7d913b];
-  const color=new T.Color();
-  scene.updateMatrixWorld(true);
-  function vertex(p,c,shade,bend) {
-    pts.push(...p);colors.push(color.r*shade,color.g*shade,color.b*shade);bends.push(bend);
+addCourtyardGround();
+function buildArcadedRing() {
+  const path = ringPath();
+  const gates = new Set(rimAngles.map(angle => nearestBay(path, angle)));
+  const count = path.length - 1;
+  const corniceTop = 6.9;
+  const depth = 3.35;
+  const floor = -.38;
+  const balcony = 3.55;
+  const baysPerBatch = 14;
+  const unit = new T.BoxGeometry(1, 1, 1);
+  const masonry = finishArcadeWall(surface(0xcec4ad, .87));
+  const trim = finishFacade(surface(0xd9cfb5, .80));
+  const recess = surface(0x393f3a, .97);
+  const metal = finish(surface(0x626154, .77, .18), 'iron');
+  const glazing = finishWindow(surface(0x53666c, .37, .08));
+  const plinth = finishFacade(surface(0x989680, .92));
+  const batches = new Map();
+  const group = new T.Group();
+  group.name = 'Two-storey flooded arcade';
+
+  // Glass set well back in stone reveals sees less of the sky dome.
+  const compileGlazing = glazing.onBeforeCompile.bind(glazing);
+  const glazingKey = glazing.customProgramCacheKey();
+  glazing.onBeforeCompile = shader => {
+    compileGlazing(shader);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>',
+      'totalEmissiveRadiance *= .60;\n#include <lights_fragment_begin>');
+  };
+  glazing.customProgramCacheKey = () => glazingKey + '/arcade-reveal';
+
+  function finishArcadeWall(material) {
+    finishFacade(material);
+    const compile = material.onBeforeCompile.bind(material);
+    const key = material.customProgramCacheKey();
+    material.onBeforeCompile = shader => {
+      compile(shader);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', [
+        'vec3 rain = texture2D(facadeWear, vec2(alongWall * 1.12, height * .16)).rgb;',
+        'float stream = smoothstep(.40, .76, rain.r * .75 + rain.g * .25);',
+        'float corniceRain = runoffBelow(6.56 - height, .43 + 1.05 * washes.r);',
+        'float sillRain = runoffBelow(4.08 - height, .30 + .68 * washes.g);',
+        'float balconyRain = runoffBelow(3.45 - height, .51 + 1.04 * washes.b);',
+        'float runoff = vertical * (.17 + .61 * stream) * max(corniceRain, max(sillRain * .54, balconyRain));',
+        'diffuseColor.rgb *= mix(vec3(1.), vec3(.58,.58,.51), runoff);',
+        '#include <roughnessmap_fragment>',
+      ].join('\n'));
+    };
+    material.customProgramCacheKey = () => key + '/arcade-rain';
+    return material;
   }
-  // Locate the battered parapets on the baked curve so the vines cling to the actual masonry.
-  for(let site=0;site<46;site++) {
-    const angle=-1.40+site*2.54/45;
-    if(Math.sin(site*2.29)<-.38)continue;
-    const outward=v(Math.sin(angle),0,-Math.cos(angle));
-    ray.set(v(0,2.3,northAnchor.z+14),outward);
-    const hit=ray.intersectObjects(walls,false)[0];if(!hit)continue;
-    const tangent=v(-outward.z,0,outward.x);
-    const topRay=new T.Raycaster(hit.point.clone().addScaledVector(outward,.28).setY(9),v(0,-1,0));
-    const top=topRay.intersectObjects(walls,false)[0];if(!top)continue;
-    const anchor=hit.point.clone().addScaledVector(outward,-.48);
-    anchor.y=top.point.y+.17;
-    for(let spray=0;spray<7;spray++){
-      const root=(random()-.5)*1.5;
-      const fall=.22+random()**1.5*1.55, drift=(random()-.5)*fall*.74;
-      const count=6+Math.ceil(fall*11);
-      for(let i=0;i<count;i++){
-        const t=i/(count-1);
-        const mid=anchor.clone().addScaledVector(tangent,root+drift*t+Math.sin(t*7+spray)*.10);
-        mid.y-=fall*t;
-        const side=i%2===0?1:-1,len=.060+random()*.085;
-        const a=mid.clone(),b=mid.clone().addScaledVector(tangent,len*side);
-        b.addScaledVector(outward,-len*.35);b.y-=len*.83;
-        const c=a.clone().lerp(b,.48),e=c.clone();c.y+=len*.36;e.y-=len*.35;
-        e.addScaledVector(outward,-.023);
-        const k=bends.length;color.setHex(shades[Math.floor(random()*shades.length)]);
-        vertex(a.toArray(),color,.78,t);vertex(c.toArray(),color,1.1,t);
-        vertex(b.toArray(),color,.97,t);vertex(e.toArray(),color,.86,t);
-        indices.push(k,k+1,k+2,k,k+2,k+3);
+
+  const compilePlinth = plinth.onBeforeCompile.bind(plinth);
+  const plinthKey = plinth.customProgramCacheKey();
+  plinth.onBeforeCompile = shader => {
+    compilePlinth(shader);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', [
+      'float mossHeight = .16 + .48 * washes.g;',
+      'float moss = (1. - smoothstep(-.10, mossHeight, height))',
+      '  * smoothstep(.29, .71, .61 * plaster.g + .39 * washes.r);',
+      'float wet = 1. - smoothstep(-.04, .22 + .14 * washes.r, height);',
+      'diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .29 * wet), vec3(.083,.104,.049), .78 * moss);',
+      '#include <roughnessmap_fragment>',
+      'roughnessFactor = mix(roughnessFactor, .60, .55 * wet);',
+    ].join('\n'));
+  };
+  plinth.customProgramCacheKey = () => plinthKey + '/plaza-waterline';
+
+  const lower = {radius: .305, rise: .82, spring: 2.47};
+  const gate = {radius: .355, rise: 1.03, spring: 2.45};
+  const upper = {radius: .242, rise: .68, spring: 1.99};
+  const lowerTop = balcony - floor;
+  const upperTop = 6.60 - balcony;
+
+  function opening(shape, profile, base) {
+    const {radius, rise, spring} = profile;
+    shape.moveTo(-radius, base);
+    shape.lineTo(-radius, spring);
+    shape.absellipse(0, spring, radius, rise, Math.PI, 0, true);
+    shape.lineTo(radius, base);
+  }
+
+  function panel(profile, height, base, door = false) {
+    const shape = new T.Shape();
+    if (door) {
+      shape.moveTo(-.5, 0);
+      shape.lineTo(-profile.radius, 0);
+      shape.lineTo(-profile.radius, profile.spring);
+      shape.absellipse(0, profile.spring, profile.radius, profile.rise, Math.PI, 0, true);
+      shape.lineTo(profile.radius, 0);
+      shape.lineTo(.5, 0);
+      shape.lineTo(.5, height);
+      shape.lineTo(-.5, height);
+    } else {
+      shape.moveTo(-.5, 0);
+      shape.lineTo(.5, 0);
+      shape.lineTo(.5, height);
+      shape.lineTo(-.5, height);
+      const voidShape = new T.Path();
+      opening(voidShape, profile, base);
+      voidShape.closePath();
+      shape.holes.push(voidShape);
+    }
+    shape.closePath();
+    const geometry = new T.ExtrudeGeometry(shape, {depth: .62, curveSegments: 12, bevelEnabled: false});
+    const count = geometry.attributes.position.count;
+    const normal = geometry.attributes.normal;
+    // Keep the pale broad faces and the darker cut faces in one instanced material.
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const light = Math.abs(normal.getZ(i)) > .95 ? 1 : .75;
+      colors.set([light, light, light], i * 3);
+    }
+    geometry.setAttribute('color', new T.BufferAttribute(colors, 3));
+    return geometry;
+  }
+
+  function archRing({radius, rise, spring}, thickness) {
+    const shape = new T.Shape();
+    shape.moveTo(-radius - thickness, spring);
+    shape.absellipse(0, spring, radius + thickness, rise + .16, Math.PI, 0, true);
+    shape.lineTo(radius, spring);
+    shape.absellipse(0, spring, radius, rise, 0, Math.PI, false);
+    shape.closePath();
+    return new T.ExtrudeGeometry(shape, {depth: .17, curveSegments: 12, bevelEnabled: false});
+  }
+
+  function archPane(profile, base) {
+    const shape = new T.Shape();
+    const margin = .012;
+    opening(shape, {...profile, radius: profile.radius - margin, rise: profile.rise - .05}, base + .06);
+    shape.closePath();
+    return new T.ShapeGeometry(shape, 12);
+  }
+
+  const profiles = {
+    lower: {wall: panel(lower, lowerTop, .67), trim: archRing(lower, .037), glass: archPane(lower, .67)},
+    door: {wall: panel(gate, lowerTop, 0, true), trim: archRing(gate, .037)},
+    upper: {wall: panel(upper, upperTop, .56), trim: archRing(upper, .031), glass: archPane(upper, .56)},
+  };
+  const solid = finishArcadeWall(surface(0xcec4ad, .87));
+  solid.vertexColors = true;
+  glazing.side = T.DoubleSide;
+  const baluster = new T.LatheGeometry([
+    [.125, 0], [.125, .095], [.076, .13], [.088, .25],
+    [.055, .38], [.059, .48], [.10, .51], [.10, .58],
+  ].map(([x, y]) => new T.Vector2(x, y)), 6);
+  const brokenReturns = [-1, 1].map(side => {
+    const outline = new T.Shape();
+    const points = [[-.5, 0], [.5, 0], [.38, .18], [.47, .32], [.21, .43],
+      [.28, .58], [.08, .66], [.15, .84], [-.17, .79], [-.26, 1], [-.5, .91]];
+    outline.setFromPoints(points.map(([x, y]) => new T.Vector2(side * x, y)));
+    outline.closePath();
+    return new T.ExtrudeGeometry(outline, {depth: .67, steps: 1, bevelEnabled: false});
+  });
+  const pose = new T.Object3D();
+  const tint = new T.Color();
+  const random = gardenRandom(36183);
+  let section, center, tangent, outward, angle;
+
+  function point(x, z) {
+    return center.clone().addScaledVector(tangent, x).addScaledVector(outward, z);
+  }
+
+  function place(geometry, material, x, y, z, sx, sy, sz, tone = 1) {
+    let byGeometry = section.get(material);
+    if (!byGeometry) section.set(material, byGeometry = new Map());
+    let items = byGeometry.get(geometry);
+    if (!items) byGeometry.set(geometry, items = []);
+    const p = point(x, z);
+    pose.position.set(p.x, y, p.z);
+    pose.rotation.set(0, angle, 0);
+    pose.scale.set(sx, sy, sz);
+    pose.updateMatrix();
+    items.push({matrix: pose.matrix.clone(), tone});
+  }
+
+  function bar(material, x, y, z, w, h, d, tone) {
+    place(unit, material, x, y, z, w, h, d, tone);
+  }
+
+  function storey(specification, profile, bayWidth, y, base, tone, isOpen, hasGlass) {
+    place(specification.wall, solid, 0, y, 0, bayWidth + .07, 1, 1, tone);
+    place(specification.trim, trim, 0, y, -.14, bayWidth, 1, 1, tone);
+    const spring = profile.spring;
+    const jambX = (profile.radius + .014) * bayWidth;
+    for (const x of [-jambX, jambX]) {
+      bar(trim, x, y + (base + spring) * .5, -.075, .17, spring - base, .24, tone);
+      bar(trim, x, y + spring, -.12, .22, .105, .26, tone);
+    }
+    bar(trim, 0, y + spring + profile.rise + .066, -.14, .22, .27, .26, tone);
+    if (isOpen) return;
+    const width = profile.radius * bayWidth * 2;
+    bar(recess, 0, y + (base + spring + profile.rise) * .5, 1.04,
+      width + .26, spring + profile.rise - base + .10, .20);
+    bar(trim, 0, y + base, -.065, width + .33, .16, .43, tone);
+    if (!hasGlass) return;
+    place(specification.glass, glazing, 0, y, .25, bayWidth, 1, 1);
+    bar(metal, 0, y + (base + spring + profile.rise) * .5, .20,
+      .048, spring + profile.rise - base - .10, .08);
+    bar(metal, 0, y + spring - .018, .20, width - .05, .058, .084);
+  }
+
+  for (let i = 0; i < count; i++) {
+    const a = path[i], b = path[i + 1];
+    const width = a.distanceTo(b);
+    center = a.clone().lerp(b, .5);
+    tangent = a.clone().sub(b).normalize();
+    outward = v(-tangent.z, 0, tangent.x);
+    angle = Math.atan2(-tangent.z, tangent.x);
+    const sectionIndex = Math.floor(i / baysPerBatch);
+    if (!batches.has(sectionIndex)) batches.set(sectionIndex, new Map());
+    section = batches.get(sectionIndex);
+    const tone = .91 + .13 * random();
+    const passage = gates.has(i);
+    const door = passage || i % 7 === 2 || i % 11 === 8;
+    const brokenUpper = !passage && (i % 21 === 9 || i % 21 === 10);
+    const half = width * .5;
+    storey(door ? profiles.door : profiles.lower, door ? gate : lower, width,
+      floor, door ? 0 : .67, tone, door, random() > .26);
+    if (door && !passage) {
+      bar(recess, 0, 1.40, 1.38, width * .79, 3.42, .24);
+    }
+    if (passage) {
+      const inner = point(0, -1.4), outer = point(0, depth + 1.15);
+      entryPassages.push({inner: inner.toArray(), outer: outer.toArray()});
+    }
+    for (const side of passage ? [-1, 1] : [1]) {
+      const start = point(passage ? side * gate.radius * width : -half, .36);
+      const end = point(side * half, .36);
+      extraWalls.push([[start.x, start.z], [end.x, end.z], .26]);
+    }
+
+    const plinthWidth = door ? width * (1 - 2 * gate.radius) * .5 : width;
+    for (const x of door ? [-half + plinthWidth * .5, half - plinthWidth * .5] : [0]) {
+      bar(plinth, x, .055, -.043, plinthWidth + .055, .83, .32, tone);
+      bar(trim, x, .465, -.065, plinthWidth + .045, .12, .37, tone);
+    }
+    bar(masonry, -half, 1.98, -.045, .34, 3.10, .33, tone);
+    bar(trim, -half, 3.31, -.10, .50, .21, .45, tone);
+    bar(trim, 0, 3.59, .14, width + .10, .20, .86, tone);
+    bar(masonry, 0, balcony, depth * .50, width + .09, .21, depth + .44, tone);
+
+    if (brokenUpper) {
+      // Two neighboring gaps break the parapet and reduce the storey to torn wall returns.
+      const first = i % 21 === 9;
+      place(brokenReturns[1], masonry, -half + width * .13, balcony, .04,
+        width * .26, first ? 2.21 : .68, 1, tone * .90);
+      place(brokenReturns[0], masonry, half - width * .16, balcony, .04,
+        width * .32, first ? .76 : 1.84, 1, tone * .86);
+      continue;
+    }
+    storey(profiles.upper, upper, width, balcony, .56, tone, false, random() > .27);
+    bar(masonry, -half, 5.16, -.052, .25, 2.94, .33, tone);
+    bar(trim, -half, 6.49, -.08, .35, .17, .41, tone);
+    bar(masonry, 0, corniceTop - .17, depth * .5, width + .08, .34, depth + .72, tone);
+    bar(trim, 0, corniceTop - .055, -.15, width + .11, .14, .66, tone);
+    bar(trim, 0, corniceTop + .075, -.13, width + .08, .16, .48, tone);
+    bar(trim, -half + .035, corniceTop + .44, -.13, .29, .72, .36, tone);
+    const brokenRail = i % 12 === 6;
+    for (let spindle = 1; spindle <= 8; spindle++) {
+      if (brokenRail && spindle >= 3 && spindle <= 6) continue;
+      const x = width * (spindle / 9 - .5);
+      place(baluster, trim, x, corniceTop + .135, -.13, 1, 1, 1, tone);
+    }
+    if (!brokenRail) bar(trim, 0, corniceTop + .74, -.13, width + .08, .135, .45, tone);
+
+    if (i % 11 === 3 || i % 17 === 6) {
+      const roofHeight = i % 11 === 3 ? 1.84 : 1.10;
+      bar(masonry, .05, corniceTop + roofHeight * .50, 1.85, width * .91, roofHeight, 2.18, tone);
+      bar(trim, .05, corniceTop + roofHeight, 1.85, width * .99, .17, 2.36, tone);
+      bar(recess, .05, corniceTop + roofHeight * .57, .75, width * .36, roofHeight * .46, .026);
+      for (let louver = 0; louver < 3; louver++) {
+        bar(metal, .05, corniceTop + roofHeight * (.43 + louver * .12), .726,
+          width * .35, .055, .05);
       }
     }
   }
-  if(!indices.length)return;
-  const geo=new T.BufferGeometry();
-  geo.setAttribute('position',new T.Float32BufferAttribute(pts,3));
-  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-  geo.setAttribute('bend',new T.Float32BufferAttribute(bends,1));
-  geo.setIndex(indices);geo.computeVertexNormals();
-  const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-  mat.onBeforeCompile=s=>{
-    s.uniforms.breeze=time;
-    s.vertexShader='uniform float breeze;attribute float bend;\n'+s.vertexShader.replace(
-      '#include <begin_vertex>','#include <begin_vertex>\ntransformed.x+=.034*bend*sin(breeze*1.65+position.z*.83);');
-  };
-  const mesh=new T.Mesh(geo,mat);mesh.name='Ivy hanging over the rear cornices';mesh.receiveShadow=true;scene.add(mesh);
+
+  for (const section of batches.values()) {
+    for (const [material, geometries] of section) for (const [geometry, items] of geometries) {
+      const mesh = new T.InstancedMesh(geometry, material, items.length);
+      mesh.castShadow = material !== glazing && material !== recess;
+      mesh.receiveShadow = true;
+      items.forEach(({matrix, tone}, i) => {
+        mesh.setMatrixAt(i, matrix);
+        mesh.setColorAt(i, tint.setScalar(tone));
+      });
+      group.add(mesh);
+    }
+  }
+  scene.add(group);
+  return group;
 }
 
 
-addCourtyardGround();
-buildRing();
+// Original rolled-steel members. Axes and roof bearings are in courtyard world space.
+function buildDomeRibs(){
+  const positions=[],colors=[],uvs=[];
+  const palette=[0x79503a,0x694538,0x815742,0x644139].map(rgb=>new T.Color(rgb));
+  const cutColor=new T.Color(0x995f40);
+  const upAxis=v(0,1,0);
+  function vertex(point,color,u,w){
+    positions.push(point.x,point.y,point.z);
+    colors.push(color.r,color.g,color.b);
+    uvs.push(u,w);
+  }
+  function rectangle(width,depth){
+    return [[-width/2,-depth/2],[width/2,-depth/2],[width/2,depth/2],[-width/2,depth/2]];
+  }
+  function iSection(width,depth,thickness){
+    const w=width/2,h=depth/2,t=thickness;
+    return [[-w,-h],[w,-h],[w,-h+t],[t/2,-h+t],[t/2,h-t],[w,h-t],
+      [w,h],[-w,h],[-w,h-t],[-t/2,h-t],[-t/2,-h+t],[-w,-h+t]];
+  }
+
+  // Sweep a closed steel section along the member. The last flange can extend
+  // past the snapped web. Flat normals retain the narrow sunlit arrises.
+  function member(path,widthAxis,section,tint,tear=0){
+    const n=section.length;
+    const width=Math.max(...section.map(([x])=>Math.abs(x)));
+    const depth=Math.max(...section.map(([,y])=>Math.abs(y)));
+    const perimeter=[0], lengths=[0];
+    for(let j=0;j<n;j++){
+      const [x,y]=section[j], [nx,ny]=section[(j+1)%n];
+      perimeter.push(perimeter[j]+Math.hypot(nx-x,ny-y));
+    }
+    const rows=path.map((p,i)=>{
+      if(i) lengths.push(lengths[i-1]+p.distanceTo(path[i-1]));
+      const axis=path[Math.min(path.length-1,i+1)].clone().sub(path[Math.max(0,i-1)]).normalize();
+      const across=widthAxis.clone().addScaledVector(axis,-widthAxis.dot(axis)).normalize();
+      const deep=axis.clone().cross(across);
+      return section.map(([x,y])=>{
+        const off=i===path.length-1?tear*(.31*x/width+.48*y/depth+.18*(x*y>0?1:-1)):0;
+        return p.clone().addScaledVector(across,x).addScaledVector(deep,y).addScaledVector(axis,off);
+      });
+    });
+    for(let i=1;i<rows.length;i++)for(let j=0;j<n;j++){
+      const k=(j+1)%n, a=rows[i-1], b=rows[i];
+      const u=lengths[i-1],end=lengths[i],w=perimeter[j],edge=perimeter[j+1];
+      vertex(a[j],tint,u,w);vertex(a[k],tint,u,edge);vertex(b[k],tint,end,edge);
+      vertex(a[j],tint,u,w);vertex(b[k],tint,end,edge);vertex(b[j],tint,end,w);
+    }
+    const caps=T.ShapeUtils.triangulateShape(section.map(([x,y])=>new T.Vector2(x,y)),[]);
+    for(const [a,b,c] of caps){
+      for(const j of [c,b,a])vertex(rows[0][j],tint,...section[j]);
+      for(const j of [a,b,c])vertex(rows[rows.length-1][j],tear?cutColor:tint,...section[j]);
+    }
+  }
+
+  // The dome has lost its crown. The long springers survive in clusters,
+  // separated by short broken ones with a small lean at the free end.
+  const bearings=[
+    [-169,.46],[-148,.72],[-128,.64],[-109,.30],[-89,.14],[-70,.52],
+    [-50,.85],[-30,.69],[-11,.25],[10,.36],[30,.74],[50,.89],[70,.62],
+    [91,.22],[112,.44],[132,.68],[151,.35],[171,.78]
+  ];
+  const seatHeight=6.9;
+  const center=v(COURT.cx,0,COURT.cz);
+  const rise=Math.min(COURT.waterX,COURT.waterZ)*COURT.ringScale*.57;
+  const ribs=bearings.map(([degrees,end],index)=>{
+    const angle=T.MathUtils.degToRad(degrees);
+    const foot=ringPoint(angle);
+    const outward=foot.clone().sub(center).setY(0).normalize();
+    const across=v(-outward.z,0,outward.x);
+    function at(t){
+      const phi=t*Math.PI*.5;
+      const radial=.90*Math.cos(phi)+.10*(1-t);
+      const curl=Math.pow(T.MathUtils.clamp((t/end-.76)/.24,0,1),2);
+      return center.clone().lerp(foot,radial).setY(seatHeight+rise*Math.sin(phi))
+        .addScaledVector(across,curl*(index%3-1)*.72);
+    }
+    const segments=Math.max(3,Math.ceil(end*24));
+    const path=Array.from({length:segments+1},(_,i)=>at(end*i/segments));
+    const tint=palette[index%palette.length];
+    member(path,across,iSection(.32,.56,.045),tint,.35+(index%3)*.13);
+    // Short bolted shoes and triangular knee braces seat each springer.
+    const root=at(0);
+    member([root.clone().addScaledVector(upAxis,-.55),root.clone().addScaledVector(upAxis,.10)],
+      across,rectangle(.68,.80),tint);
+    const braceRoot=root.clone().addScaledVector(outward,-1.02);
+    member([braceRoot,at(.048)],across,iSection(.16,.24,.03),tint);
+    return {at,end};
+  });
+
+  // Surviving purlins sit at roughly level courses. As the ribs shorten,
+  // leave open bays and short torn rails without rebuilding a continuous ring.
+  const levels=[.08,.175,.275,.38,.49,.605,.72];
+  const purlinSection=iSection(.14,.20,.024);
+  const purlinColors=[0x765139,0x855e46,0x634636].map(rgb=>new T.Color(rgb));
+  for(let i=0;i<ribs.length;i++){
+    const first=ribs[i], next=ribs[(i+1)%ribs.length];
+    levels.forEach((level,row)=>{
+      const firstAttached=level+.034<first.end;
+      const nextAttached=level+.034<next.end;
+      if(!firstAttached&&!nextAttached)return;
+      const a=first.at(level), b=next.at(level);
+      const tint=purlinColors[(i+row*2)%purlinColors.length];
+      const missingSpan=i===8||(i+row*3)%8===3;
+      const fullSpan=firstAttached&&nextAttached&&!missingSpan;
+      if(fullSpan){
+        const middle=a.clone().lerp(b,.5);
+        middle.y-=.043+(i+row)%3*.026;
+        member([a,middle,b],upAxis,purlinSection,tint);
+        return;
+      }
+      if((i*3+row)%4===1)return;
+      const fromFirst=firstAttached&&(!nextAttached||(i+row)%2===0);
+      const root=fromFirst?a:b;
+      const reach=.15+((i+row*2)%5)*.043;
+      const tip=root.clone().lerp(fromFirst?b:a,reach);
+      tip.y+=(i%3-1)*.16;
+      member([root,tip],upAxis,purlinSection,tint,.13+(row%3)*.035);
+    });
+  }
+
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
+  geometry.computeVertexNormals();
+  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.76,metalness:.27});
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.oxideMap={value:wearMap};
+    shader.vertexShader='varying vec2 steelUV;\n'+shader.vertexShader.replace(
+      '#include <uv_vertex>','#include <uv_vertex>\nsteelUV=uv;');
+    shader.fragmentShader='uniform sampler2D oxideMap;varying vec2 steelUV;\n'+shader.fragmentShader.replace(
+      '#include <color_fragment>',`#include <color_fragment>
+      vec3 oxidation=texture2D(oxideMap,steelUV*vec2(.29,.73)).rgb;
+      diffuseColor.rgb*=.72+.43*oxidation.g;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.29,.111,.051),
+        .42*smoothstep(.48,.76,oxidation.r*.73+oxidation.b*.27));`);
+  };
+  const frame=new T.Mesh(geometry,material);
+  frame.name='Broken steel dome ribs and purlins';
+  frame.castShadow=true;frame.receiveShadow=true;
+  scene.add(frame);
+}
+
+
+buildArcadedRing();
+buildDomeRibs();
 buildMeadow();
-restoreServiceBay();
 plantHorizon();
-drapeVines();
 const atlas=await new T.TextureLoader().loadAsync('data:image/png;base64,'+$('atlas').textContent.trim());
 atlas.colorSpace=T.SRGBColorSpace;
 const sky=buildSummerSky(atlas);
@@ -1625,143 +1244,6 @@ const events=Array.from({length:SIZE},()=>new T.Vector3(0,0,-100));
 let ringIndex=0;
 const reflectMap=new T.WebGLRenderTarget(768,432,{type:T.HalfFloatType});
 const reflectMatrix=new T.Matrix4();
-// Angles run clockwise from the north wing. Distances are metres along a basin radius.
-function mudShelf(a) {
-  const east=Math.cos(a-.95), southEast=Math.cos(a-2.17);
-  const west=Math.cos(a-4.42), northWest=Math.cos(a-5.64);
-  return Math.max(T.MathUtils.smoothstep(east,.88,.986),
-    T.MathUtils.smoothstep(southEast,.95,.992),T.MathUtils.smoothstep(west,.90,.981),
-    T.MathUtils.smoothstep(northWest,.94,.995));
-}
-function shoreScale(a) {
-  return .906 + .042*Math.sin(3*a+.9) + .025*Math.cos(5*a+1.8)
-    + .017*Math.sin(9*a-.8) + .009*Math.sin(16*a+.5) + .005*Math.cos(31*a)
-    - .058*mudShelf(a);
-}
-function shoreDistance(x,z) {
-  const dx=x-COURT.cx, dz=z-COURT.cz;
-  const angle=Math.atan2(dx/COURT.waterX,-dz/COURT.waterZ);
-  const scale=shoreScale(angle);
-  return Math.hypot(dx,dz)-scale*Math.hypot(COURT.waterX*Math.sin(angle),COURT.waterZ*Math.cos(angle));
-}
-function bankHeight(d) {
-  if(d<0) return Math.max(-.40,d*.15);
-  return .164*Math.min(1,d/.95);
-}
-
-function buildShoreline() {
-  const positions=[], colors=[], uvs=[], indices=[];
-  const random=gardenRandom(84863), segments=512, color=new T.Color();
-  const silt=new T.Color(0x403e32), wet=new T.Color(0x50493a);
-  const moss=new T.Color(0x738047), turf=new T.Color(0x798647);
-  const patches=[];
-  for(let i=0;i<=segments;i++){
-    const a=(i%segments)*Math.PI*2/segments;
-    const dx=Math.sin(a)*COURT.waterX, dz=-Math.cos(a)*COURT.waterZ;
-    const metres=Math.hypot(dx,dz), scale=shoreScale(a);
-    const apron=(1.017-scale)*metres;
-    const mud=mudShelf(a);
-    const margin=.30+.18*(1+Math.sin(8*a+Math.sin(3*a)));
-    const mudEdge=1.00+mud*Math.min(apron-1.2,2.9+.54*Math.sin(13*a));
-    const rows=[-2.75,-.35,0,margin,.95,mudEdge,(mudEdge+apron)*.5,apron];
-    for(let j=0;j<rows.length;j++){
-      const d=rows[j], r=scale+d/metres;
-      const x=COURT.cx+dx*r, z=COURT.cz+dz*r;
-      const fleck=.5+.25*Math.sin(1.6*x+.79*z)+.25*Math.cos(.4*x-.62*z);
-      color.copy(j<2?silt:j<4?wet:j<=5?moss:turf).multiplyScalar(.78+.30*fleck);
-      if(j===4 || j===5)color.lerp(wet,mud*(.67+.17*fleck));
-      if(j===6)color.lerp(moss,mud*.52);
-      positions.push(x,bankHeight(d),z);
-      colors.push(color.r,color.g,color.b);
-      uvs.push(x,z);
-      const k=i*rows.length+j;
-      if(i<segments && j<rows.length-1) indices.push(k,k+rows.length,k+1,k+1,k+rows.length,k+rows.length+1);
-    }
-    // Reed colonies favor sheltered hollows and leave the south approach open.
-    const shelter=Math.sin(5*a+.4)+.62*Math.cos(9*a-1)+.34*Math.sin(19*a);
-    if(i<segments && shelter+mud*.44>.32 && Math.abs(a-3.05)>.19){
-      const count=1+Math.floor(random()*(2+mud*4));
-      for(let n=0;n<count;n++){
-        const b=a+(random()-.5)*.034, d=-.68-mud*.82+random()*(1.22+mud*4.0);
-        const sx=Math.sin(b)*COURT.waterX, sz=-Math.cos(b)*COURT.waterZ;
-        const r=shoreScale(b)+d/Math.hypot(sx,sz);
-        patches.push([COURT.cx+sx*r,bankHeight(d)-.015,COURT.cz+sz*r]);
-      }
-    }
-  }
-  const geometry=new T.BufferGeometry();
-  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-  geometry.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  const soil=new T.MeshLambertMaterial({vertexColors:true});
-  soil.onBeforeCompile=shader=>{
-    shader.uniforms.shoreGrain={value:wearMap};
-    shader.vertexShader='varying vec2 bankUV;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\nbankUV=position.xz;');
-    shader.fragmentShader='varying vec2 bankUV; uniform sampler2D shoreGrain;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
-      #include <color_fragment>
-      float grit=texture2D(shoreGrain,bankUV*.49).r;
-      float moss=texture2D(shoreGrain,bankUV*.113+vec2(.38,.91)).g;
-      diffuseColor.rgb*=.70+.47*grit+.25*moss;
-    `);
-  };
-  const bank=new T.Mesh(geometry,soil);
-  bank.name='Silt shelves and wet mud';
-  bank.receiveShadow=true;
-  scene.add(bank);
-  plantReedBeds(patches,random);
-}
-
-function plantReedBeds(patches,random) {
-  const p=[],c=[],ix=[];
-  const root=new T.Color(0x464e2e), leaf=new T.Color(0x929853);
-  const tip=new T.Color(0xc9b56d), seed=new T.Color(0x896d48);
-  function strip(rows,shades,dx,dz){
-    const start=p.length/3;
-    rows.forEach(([x,y,z,width],i)=>{
-      p.push(x-dz*width,y,z+dx*width,x+dz*width,y,z-dx*width);
-      const shade=shades[i];
-      c.push(shade.r,shade.g,shade.b,shade.r,shade.g,shade.b);
-      const k=start+i*2;
-      if(i)ix.push(k-2,k-1,k,k,k-1,k+1);
-    });
-  }
-  for(let i=0;i<16;i++){
-    const a=random()*Math.PI*2, dx=Math.cos(a), dz=Math.sin(a);
-    const x=dx*random()*.25, z=dz*random()*.25;
-    const height=.41+random()*.76, bend=.14+random()*.40;
-    strip([[x,0,z,.009],[x+dx*.05,height*.4,z+dz*.05,.026],
-      [x+dx*bend*.5,height*.8,z+dz*bend*.5,.016],[x+dx*bend,height,z+dz*bend,.001]],
-      [root,leaf,leaf,tip],dx,dz);
-    if(i%4===0){
-      const h=height*1.35;
-      strip([[x,0,z,.009],[x+.07,h-.19,z,.009],[x+.08,h-.16,z,.023],
-        [x+.10,h-.02,z,.020],[x+.11,h,z,.002]],[root,leaf,seed,seed,tip],dx,dz);
-    }
-  }
-  const g=new T.BufferGeometry();
-  g.setAttribute('position',new T.Float32BufferAttribute(p,3));
-  g.setAttribute('color',new T.Float32BufferAttribute(c,3));
-  g.setIndex(ix);
-  g.computeVertexNormals();
-  const reeds=new T.InstancedMesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),patches.length);
-  const plant=new T.Object3D();
-  patches.forEach(([x,y,z],i)=>{
-    plant.position.set(x,y,z);
-    plant.rotation.y=random()*Math.PI*2;
-    const size=.62+random()*.64;
-    plant.scale.set(size,size*(.75+random()*.44),size);
-    plant.updateMatrix();
-    reeds.setMatrixAt(i,plant.matrix);
-  });
-  reeds.name='Shore reeds and seed heads';
-  reeds.receiveShadow=true;
-  scene.add(reeds);
-}
-
-
 const waveField = `
   uniform float driftTime;
   vec3 wave(vec2 p,vec2 k,float omega,float amplitude) {
@@ -1769,9 +1251,9 @@ const waveField = `
     return amplitude*vec3(sin(phase),k*cos(phase));
   }
   vec3 windWaves(vec2 p) {
-    return wave(p,vec2(1.29,2.13),1.42,.022)
+    return .16*(wave(p,vec2(1.29,2.13),1.42,.022)
          + wave(p,vec2(-1.85,3.94),-1.69,.010)
-         + wave(p,vec2(3.76,5.28),2.07,.006);
+         + wave(p,vec2(3.76,5.28),2.07,.006));
   }
 `;
 const lakeSunDirection=sun.position.clone().sub(sun.target.position).normalize();
@@ -1781,13 +1263,13 @@ const waterMat=new T.ShaderMaterial({
     reflectionMatrix:{value:reflectMatrix},events:{value:events},basin:{value:new T.Vector3(COURT.waterX,COURT.cz,COURT.waterZ)}},
   vertexShader: waveField+`
     uniform mat4 reflectionMatrix;
-    attribute vec2 bankProfile;
+    
     varying float inland,bankMud;
     varying vec3 point; varying vec4 projected;
     void main(){
       vec4 world=modelMatrix*vec4(position,1.);
-      inland=bankProfile.x;
-      bankMud=bankProfile.y;
+      inland=-1.;
+      bankMud=0.;
       projected=reflectionMatrix*world;
       world.y+=windWaves(world.xz).x;
       point=world.xyz;
@@ -1818,10 +1300,10 @@ const waterMat=new T.ShaderMaterial({
     }
     void main(){
       vec2 p=point.xz;
-      if(inland>.34) discard;
+      
       vec2 slope=windWaves(p).yz;
       float small=1.-smoothstep(11.,43.,distance(cameraPosition,point));
-      slope+=small*(wave(p,vec2(3.3,12.1),2.07,.0028).yz+wave(p,vec2(-9.21,5.13),-2.84,.0023).yz);
+      slope+=.16*small*(wave(p,vec2(3.3,12.1),2.07,.0028).yz+wave(p,vec2(-9.21,5.13),-2.84,.0023).yz);
       vec2 sillXZ=p-vec2(0.,basin.y);
       if(abs(sillXZ.x)<1.6 && abs(sillXZ.y)<1.0){
         // Four exposed brick clusters around the baked plinth.
@@ -1842,19 +1324,9 @@ const waterMat=new T.ShaderMaterial({
       }
       vec3 n=normalize(vec3(-slope.x,1.,-slope.y)),view=normalize(cameraPosition-point);
       float ndv=clamp(dot(n,view),0.,1.);
-      float shelf=3.7+1.6*sin(p.x*.19+p.y*.08)+1.2*cos(p.y*.31-p.x*.04);
-      float shallow=1.-smoothstep(.03,shelf,-inland);
-      float depth=mix(1.38,.075,shallow);
-      // The old south gate footway continues under the silt to the threshold.
-      float along=p.y-basin.y;
-      float trackX=.082*along+.46*sin(along*.32)+.25*sin(along*.61);
-      float erosion=.12*sin(p.y*3.2+p.x)+.14*sin(p.x*4.1-p.y*.83);
-      float path=(1.-smoothstep(.54,1.30,abs(p.x-trackX)+erosion))
-        *smoothstep(-1.,.6,along);
-      float deposit=texture2D(bedMap,p*.092+vec2(.12,.71)).g;
-      path*=.25+.66*smoothstep(.06,.34,deposit);
-      depth=mix(depth,min(depth,.52),path*.80);
-      depth+=.045*sin(p.x*.51+p.y*.23)*sin(p.y*.36);
+      float shallow=1.;
+      float depth=.34+.07*sin(p.x*.19+p.y*.08)+.045*cos(p.y*.31-p.x*.04);
+      float path=0.;
       vec3 bent=refract(-view,n,.750);
       float travel=depth/max(.33,-bent.y);
       vec2 bottom=p+bent.xz*travel;
@@ -1881,7 +1353,7 @@ const waterMat=new T.ShaderMaterial({
       vec2 offset=slope*mix(vec2(.012,.029),vec2(.026,.060),small);
       vec2 uv=projected.xy/projected.w*.5+.5+offset;
       vec3 ref=texture2D(reflection,clamp(uv,vec2(.001),vec2(.999))).rgb;
-      float fresnel=.13+.83*pow(1.-ndv,2.7);
+      float fresnel=.23+.74*pow(1.-ndv,1.5);
       vec3 halfVec=normalize(view+sunDirection);
       float spec=max(dot(n,halfVec),0.);
       float feather=pow(spec,mix(86.,360.,night));
@@ -1896,6 +1368,9 @@ const waterMat=new T.ShaderMaterial({
       ref=mix(ref,ref/(1.+2.8*max(ref.r,max(ref.g,ref.b))),disc);
       vec2 sill=p-vec2(-.38,basin.y+.31);
       float spill=exp(-dot(sill*vec2(4.,6.),sill*vec2(4.,6.)));
+      // Daylight transmission gives the flooded floor a cool cast under the roof.
+      ref*=mix(vec3(.63,.91,.95),vec3(1.),night);
+      ref*=mix(.76,1.,sunAt(point));
       vec3 result=mix(through,ref,fresnel)+glitter+night*spill*vec3(.043,.019,.006)
         +mix(vec3(.39,.56,.55),vec3(.07,.13,.22),night)*foam*.44;
       gl_FragColor=vec4(result,1.);
@@ -1912,18 +1387,152 @@ function setLakeLighting({mode,direction}){
   reflectionTimer=Infinity;
 }
 
-// Interpolate the same sampled shoreline distance used by the walker and reeds.
-const waterGrid=new T.PlaneGeometry(COURT.waterX*2,COURT.waterZ*2,176,136);
-const points=waterGrid.getAttribute('position'), profiles=new Float32Array(points.count*2);
-for(let i=0;i<points.count;i++){
-  const dx=points.getX(i), dz=-points.getY(i);
-  profiles[2*i]=shoreDistance(COURT.cx+dx,COURT.cz+dz);
-  profiles[2*i+1]=mudShelf(Math.atan2(dx/COURT.waterX,-dz/COURT.waterZ));
-}
-waterGrid.setAttribute('bankProfile',new T.BufferAttribute(profiles,2));
+// Extend the flood under the wall and into the three gate openings.
+const waterGrid=new T.CircleGeometry(1,192);
+waterGrid.scale(COURT.waterX*1.49,COURT.waterZ*1.49,1);
 const water=new T.Mesh(waterGrid,waterMat);
 water.name='Floodwater';water.rotation.x=-Math.PI/2;water.position.set(COURT.cx,0,COURT.cz);
 scene.add(water);
+// All dimensions are metres relative to the sill. The submerged courses join the
+// three surviving groups of threshold brick into one small, eroded footing.
+function buildDoorFooting() {
+  const random=gardenRandom(717208), vertices=[], colors=[];
+  function triangle(a,b,c,color,shade=1){
+    vertices.push(...a,...b,...c);
+    for(let i=0;i<3;i++)colors.push(color.r*shade,color.g*shade,color.b*shade);
+  }
+  function fragment(x,z,bottom,top,w,d,yaw,tint){
+    const color=new T.Color(tint), cs=Math.cos(yaw), sn=Math.sin(yaw);
+    const nick=()=>.08+.28*random();
+    const outline=[[-1+nick(),-1],[1-nick(),-1],[1,-1+nick()],
+      [1,1-nick()],[1-nick(),1],[-1+nick(),1],[-1,1-nick()],[-1,-1+nick()]];
+    const lower=[], shoulders=[], crown=[];
+    const tiltX=(random()-.5)*.056, tiltZ=(random()-.5)*.034;
+    for(const [u,v] of outline){
+      const dx=u*w*.5, dz=v*d*.5, h=top+tiltX*u+tiltZ*v+random()*.012;
+      const at=(scale,y)=>[x+scale*(dx*cs+dz*sn),y,z+scale*(dz*cs-dx*sn)];
+      lower.push(at(.91+.06*random(),bottom));
+      shoulders.push(at(1,h-(top-bottom)*.21));
+      crown.push(at(.84+.10*random(),h));
+    }
+    for(let i=0;i<outline.length;i++){
+      const j=(i+1)%outline.length, grain=.76+.18*random();
+      triangle(lower[i],shoulders[i],shoulders[j],color,grain);
+      triangle(lower[i],shoulders[j],lower[j],color,grain);
+      triangle(shoulders[i],crown[i],crown[j],color,.94);
+      triangle(shoulders[i],crown[j],shoulders[j],color,.94);
+      triangle([x,top+.008,z],crown[j],crown[i],color);
+    }
+  }
+  // Broad foundation fragments hold up the sill. Most of the exposed scree
+  // sits to its left and behind it, with a low landing in front of the latch.
+  fragment(-.30,.03,-.19,.08,1.48,.85,-.05,0x6b6658);
+  fragment( .48,-.06,-.18,.075,.98,.80,.11,0x747063);
+  fragment(-.91,-.04,-.15,.12,.70,.78,.32,0x676356);
+  fragment(-.78,-.18,.05,.25,.56,.43,-.26,0x99927c);
+  fragment(-.99,.20,-.08,.14,.48,.38,-.57,0x8c8071);
+  fragment(-.59,-.38,.03,.21,.49,.34,.17,0x716757);
+  fragment( .63,-.37,-.12,.15,.51,.39,-.37,0x908776);
+  fragment( .83,-.22,-.04,.10,.39,.30,.56,0x947760);
+  fragment(-.32,.38,-.10,.048,.58,.28,.13,0x888374);
+  const stone=[0x77705e,0x9d8d74,0x88725f,0xaa8062,0x756753,0x827f6d];
+  for(let i=0;i<37;i++){
+    const a=random()*Math.PI*2, r=.73+.27*random(), size=.06+.14*random()**2;
+    const x=-.14+Math.cos(a)*r*1.18, z=Math.sin(a)*r*(.54+.13*Math.cos(3*a));
+    fragment(x,z,-.07,.015+size*.42,size*1.6,size,random()*Math.PI,
+      stone[Math.floor(random()*stone.length)]);
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  g.computeVertexNormals();
+  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.94});
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.masonryGrain={value:wearMap};
+    shader.vertexShader='varying vec3 rubblePoint;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\nrubblePoint=position;');
+    shader.fragmentShader='varying vec3 rubblePoint; uniform sampler2D masonryGrain;\n'+
+      shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        vec2 grainUv=rubblePoint.xz+vec2(.46,.79)*rubblePoint.y;
+        float grit=texture2D(masonryGrain,grainUv*1.8).r;
+        float dry=smoothstep(.022,.093,rubblePoint.y+.026*(grit-.5));
+        diffuseColor.rgb*=mix(vec3(.35,.42,.42),vec3(.94,.98,.92),dry)*(.81+.32*grit);
+        roughnessFactor=mix(.42,.94,dry);
+      `);
+  };
+  const footing=new T.Mesh(g,mat);
+  footing.name='Fractured island footing';
+  footing.position.z=COURT.cz;
+  footing.castShadow=footing.receiveShadow=true;
+  scene.add(footing);
+  growIslandVines();
+}
+
+function growIslandVines(){
+  const random=gardenRandom(41973), positions=[], colors=[];
+  const bark=new T.Color(0x615641);
+  const palette=[0x526242,0x71844b,0x8c935c,0x61794e,0x444e35,0x966d46].map(c=>new T.Color(c));
+  function face(a,b,c,tint,shade=1){
+    for(const p of [a,b,c]){
+      positions.push(p.x,p.y,p.z);
+      colors.push(tint.r*shade,tint.g*shade,tint.b*shade);
+    }
+  }
+  function stem(start,end,radius){
+    const axis=end.clone().sub(start).normalize();
+    const side=v(0,0,1).cross(axis);
+    if(side.lengthSq()<.001)side.set(1,0,0);
+    side.normalize().multiplyScalar(radius);
+    const cross=axis.clone().cross(side), section=[side,cross,side.clone().negate(),cross.clone().negate()];
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4;
+      const a=start.clone().add(section[i]), b=start.clone().add(section[j]);
+      const c=end.clone().add(section[j]), d=end.clone().add(section[i]);
+      face(a,b,c,bark);face(a,c,d,bark);
+    }
+  }
+  function leaf(root,side,size){
+    const stalk=root.clone().add(v(side*(.026+random()*.034),.018+random()*.021,.012+random()*.019));
+    stem(root,stalk,.0025);
+    const down=v(side*(.30+random()*.85),-.30-random()*.63,random()*.72).normalize().multiplyScalar(size);
+    const width=v(-down.y,down.x,.19*size).normalize().multiplyScalar(size*.55);
+    const vein=stalk.clone().addScaledVector(down,.40);vein.z+=size*.095;
+    const outline=[[0,0],[-.59,-.07],[-.54,.19],[-1,.24],[-.49,.56],[0,1],
+      [.53,.54],[.96,.20],[.52,.18],[.55,-.09]];
+    const points=outline.map(([x,y])=>stalk.clone().addScaledVector(width,x).addScaledVector(down,y));
+    const tint=palette[Math.floor(random()*palette.length)];
+    points.forEach((p,i)=>face(vein,p,points[(i+1)%points.length],tint,i<5?.90:1.08));
+  }
+  function runner(nodes,radius,spacing){
+    const curve=new T.CatmullRomCurve3(nodes.map(([x,y,z])=>v(x,y,z)));
+    const steps=Math.ceil(curve.getLength()/spacing);
+    const samples=curve.getSpacedPoints(steps);
+    for(let i=1;i<=steps;i++){
+      stem(samples[i-1],samples[i],radius*(1-.60*i/steps));
+      if(random()>.12)leaf(samples[i],i%2?1:-1,(.037+.049*random())*(1-.30*i/steps));
+    }
+  }
+  // Runners follow a mortar joint onto the outer jamb; the knob and keyhole stay clear.
+  runner([[-.98,.12,.24],[-.82,.21,.10],[-.61,.22,.17],[-.56,.34,.12],
+    [-.52,.52,.11],[-.55,.68,.12],[-.49,.84,.12],[-.53,1.02,.11]],.008,.041);
+  runner([[-.54,.55,.115],[-.59,.59,.09],[-.56,.68,.015],[-.56,.77,-.091]],.004,.052);
+  runner([[-.81,.20,.11],[-.94,.27,-.13],[-1.09,.17,-.27],[-1.23,.055,-.19]],.006,.048);
+  runner([[-.69,.13,.30],[-.56,.15,.34],[-.38,.12,.31],[-.22,.07,.41],[-.10,.049,.44]],.005,.050);
+  runner([[.48,.08,-.44],[.59,.16,-.39],[.77,.15,-.33],[.86,.095,-.18],[.99,.025,-.13]],.005,.053);
+
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  g.computeVertexNormals();
+  const ivy=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
+  ivy.name='Ivy on the door footing and jamb';
+  ivy.position.z=COURT.cz;
+  ivy.castShadow=ivy.receiveShadow=true;
+  scene.add(ivy);
+}
+
+
 function settleThresholdMasonry() {
   const pieces=[
     ['Broken threshold masonry',.078],
@@ -1975,7 +1584,10 @@ function lightThreshold() {
       float bounce=exp(-latchEdge*17.)*height;
       float bottom=(1.-smoothstep(.012,.035,abs(localPoint.y-.125)))
         *(1.-smoothstep(.0,.51,abs(localPoint.x+.36)));
-      outgoingLight+=thresholdNight*(vec3(.031,.033,.035)
+      // A sliver of skylight on the far crown and stone-side edge separates the
+      // pale frame from the arcade. Warmth stays at the latch and foot.
+      float moonRim=max(smoothstep(2.240,2.282,localPoint.y),smoothstep(.522,.553,localPoint.x));
+      outgoingLight+=thresholdNight*(vec3(.031,.033,.035)+vec3(.065,.088,.12)*moonRim
         +vec3(1.,.47,.14)*(.17*bounce+2.15*seam+.70*bottom));
       #include <opaque_fragment>
     `);
@@ -2031,6 +1643,7 @@ function lightThreshold() {
 }
 
 
+buildDoorFooting();
 lightThreshold();
 const cutAtWater=new T.Plane(v(0,1,0),-.012);
 const dir=new T.Vector3(),look=new T.Vector3();
@@ -2207,31 +1820,14 @@ $('sound').addEventListener('click',()=>{
 });
 
 const keys=new Set();
-const eye=new T.Vector3(0,1.62,.77);
+const eye=new T.Vector3(0,.78,-1.15);
 const candidate=new T.Vector3(), aim=new T.Vector3();
 const pitchMax=Math.PI*.47;
-let yaw=0,pitch=-.054,playing=false,drag=null,elapsed=0,last=0,step=0,foot=1,lockedAt=-10,lastWind=0;
+let yaw=0,pitch=Math.atan2(1.24,7.89),playing=false,drag=null,elapsed=0,last=0,step=0,foot=1,lockedAt=-10,lastWind=0;
 function basinRadius(x,z){return Math.hypot((x-COURT.cx)/COURT.waterX,(z-COURT.cz)/COURT.waterZ);}
-const wetAt=(x,z)=>shoreDistance(x,z)<0;
-// Use the same arc as the Blender export to trace the solid walls.
-function mapPoint(x,y){
-  const r=15.8;
-  let k=T.MathUtils.clamp((y-13)/4,0,1);
-  if(y>22)k*=Math.max(.35,1-(y-22)*.09);
-  return onNorthWing(expandX(x+k*(r*Math.sin(x/r)-x)),expandZ(-y+k*r*(1-Math.cos(x/r))));
-}
+const wetAt=(x,z)=>basinRadius(x,z)<1.46 && floorAt(x,z)<0;
 const segments=extraWalls.slice();
-function boundary(x0,x1,y,w){
-  for(let x=x0;x<x1;x+=.5){
-    segments.push([mapPoint(x,y),mapPoint(Math.min(x+.5,x1),y),w]);
-  }
-}
-boundary(-19.8,-1.68,19.72,.72);
-boundary(1.50,11.69,19.93,.73);
-boundary(-2.33,2.21,23.26,.74);
-boundary(11.57,18.20,21.4,.90);
-const feet=[[-8.6,9.9],[-6.95,14.4],[-4.46,17.4],[-2.17,18.5],
-  [3.57,14.66],[6.75,15.76],[9.37,10.9]].map(p=>mapPoint(...p));
+const feet=[];
 function closeToSegment(x,z,a,b,r){
   const dx=b[0]-a[0],dz=b[1]-a[1];
   const t=T.MathUtils.clamp(((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz),0,1);
@@ -2243,7 +1839,12 @@ function blocked(x,z){
   if(segments.some(([a,b,r])=>closeToSegment(x,z,a,b,r)))return true;
   return feet.some(([a,b])=>(x-a)**2+(z-b)**2<.37**2);
 }
-function floorAt(x,z){return Math.max(0,bankHeight(shoreDistance(x,z)));}
+function floorAt(x,z){
+  const radius=basinRadius(x,z);
+  const floor=-.38+.54*T.MathUtils.smoothstep(radius,1.40,1.52);
+  const island=Math.hypot(x/1.25,(z+9.04)/.65);
+  return Math.max(floor,.14-.58*T.MathUtils.smoothstep(island,.61,1.15));
+}
 function canTurn(){
   camera.getWorldDirection(aim);
   return knobs.some(k=>{
@@ -2268,17 +1869,14 @@ function showPlay(on){
 }
 function enterCourtyard(){
   startAudio();showPlay(true);canvas.focus({preventScroll:true});
-  if(matchMedia('(pointer:fine)').matches&&canvas.requestPointerLock){
+  if(!captureMode && matchMedia('(pointer:fine)').matches&&canvas.requestPointerLock){
     try{canvas.requestPointerLock()?.catch(()=>{});}catch{}
   }
 }
 entry.addEventListener('click',enterCourtyard);
 $('meadowEntry').addEventListener('click',()=>{
-  const {center,out,tangent}=collapseView;
-  const start=center.clone().addScaledVector(out,-12).addScaledVector(tangent,2.7);
-  eye.set(start.x,1.62+floorAt(start.x,start.z),start.z);
-  const toward=center.clone().sub(start);
-  yaw=Math.atan2(-toward.x,-toward.z);pitch=-.105;
+  eye.set(3.5,1.28,COURT.cz+COURT.waterZ*1.32);
+  yaw=Math.atan2(eye.x,eye.z-COURT.cz);pitch=-.04;
   enterCourtyard();
 });
 let hadLock=false;
@@ -2466,20 +2064,52 @@ window.setCourtyardLighting=setCourtyardLighting;
 function toggleTime(){setCourtyardLighting(midnight.value?'day':'midnight');}
 $('timeMode').addEventListener('click',toggleTime);
 window.addEventListener('keydown',e=>{if(playing && !e.repeat && e.code==='KeyT')toggleTime();});
+const captureMode=new URLSearchParams(location.search).get('capture')==='1';
+let capturePose=null,captureClock=null;
+function applyCapturePose(){
+  if(!capturePose)return;
+  camera.position.copy(capturePose.position);camera.lookAt(capturePose.target);
+}
+if(captureMode){
+  document.documentElement.classList.add('capturing');
+  window.courtyardViews={
+    entry:{pos:[4,1.52,15],target:[0,2,-9]},
+    hero:{pos:[0,.78,-1.15],target:[0,2.02,-9.04]},
+    'door-back':{pos:[.9,1.44,-10.95],target:[-1,1.6,12]},
+    overview:{pos:[18,9.2,6],target:[-3,3.5,-11]},
+    'ring-arcade':{pos:[16,1.46,-27],target:[21,2.8,-32]},
+    'wading-ripple':{pos:[0,1.25,-4.4],target:[0,0,-6.2],ripples:[[0,-6.2,.35],[.18,-5.7,.7]]},
+  };
+  Object.defineProperty(window,'courtyardRenderStats',{get:()=>renderer.info.render});
+  window.courtyardReady=true;
+  window.setCourtyardView=(position,target,opts={})=>{
+    capturePose={position:new T.Vector3(...position),target:new T.Vector3(...target)};
+    eye.copy(capturePose.position);
+    camera.fov=reflected.fov=opts.fov||55;
+    camera.updateProjectionMatrix();reflected.updateProjectionMatrix();
+    for(const event of events)event.z=-100;
+    reflectionTimer=Infinity;
+  };
+  window.setCourtyardClock=seconds=>{captureClock=seconds;if(seconds!==null)elapsed=seconds;reflectionTimer=Infinity;};
+  window.triggerCourtyardRipple=(x,z,age=.35)=>{events[ringIndex++%SIZE].set(x,z,elapsed-age);};
+}
+
+
 setCourtyardLighting(new URLSearchParams(location.search).get('time')==='midnight'?'midnight':'day');
 
 
 function frame(ms){
   requestAnimationFrame(frame);
   const dt=Math.min(.05,(ms-last)/1000)||0;last=ms;
-  elapsed+=dt;
+  elapsed=captureClock===null?elapsed+dt:captureClock;
   time.value=reduced.matches?0:elapsed;
   waterMat.uniforms.clock.value=elapsed;
   if(playing)movement(dt);
   const target=1.62+floorAt(eye.x,eye.z);
-  eye.y+=Math.min(dt*9,1)*(target-eye.y);
+  if(playing)eye.y+=Math.min(dt*9,1)*(target-eye.y);
   camera.position.copy(eye);
   camera.rotation.set(pitch,yaw,0,'YXZ');
+  applyCapturePose();
   camera.updateMatrixWorld();
   followLight(eye.x,eye.z);
   const lockAge=elapsed-lockedAt;
