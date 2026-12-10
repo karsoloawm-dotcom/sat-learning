@@ -131,7 +131,8 @@ export async function populate(T,S,path,inside) {
   const radius={xing:48,koen:32,shib:135,tower:135}[name];
   const candidates=[];
   for (const row of detailRows) {
-    if (nearest(row.center,path).distance>radius || row.h<3) continue;
+    // A screen or rooftop billboard is fixed to this shell's facade and roof height.
+    if (row.anchored || nearest(row.center,path).distance>radius || row.h<3) continue;
     if (name==='shib' && (row.h<10 || row.h>66)) continue;
     if (name==='tower' && (row.h<10 || inside(-589,-103,row.p) || inside(1,1,row.p))) continue;
     const lot=fittedLot(row,path,inside);
@@ -161,7 +162,7 @@ export async function populate(T,S,path,inside) {
   }
   const signs=name==='xing'?stops(S.ROADS,path):[];
   for(const sign of signs) add(12,{...sign,x:sign.x+sign.dy*(sign.w/2+.35),y:sign.y-sign.dx*(sign.w/2+.35)});
-  const hide=new Map();
+  const hide=new Map(), ready=[];
   await Promise.all([...groups].map(async ([id,lots])=>{
     let root;
     try {root=(await loader.loadAsync(new URL(files[id]+'.glb',import.meta.url).href)).scene;}
@@ -201,15 +202,17 @@ export async function populate(T,S,path,inside) {
           const t=l.seed??l.row?.seed;
           if(l.row)batch.setColorAt(j,new T.Color(.91+.09*t,.93+.06*t,.93+.07*(1-t)));
         });
-        batch.computeBoundingSphere();gp.add(batch);
+        batch.computeBoundingSphere();ready.push(batch);
       }
-      if(!gp.children.some(o=>o.geometry===mesh.geometry))mesh.geometry.dispose();
+      if(!ready.some(o=>o.geometry===mesh.geometry))mesh.geometry.dispose();
     });
     if(S.closed){release(materials);return;}
     S.detailCleanup.push(()=>release(materials));
     for(const l of lots)if(l.row)hide.set(l.row.start,l.row);
   }));
-  if(S.closed)return;
+  if(S.closed){for(const b of ready){b.dispose();b.geometry.dispose();}return;}
+  // Show every model in the same frame its shell is hidden, never alongside it.
+  for(const b of ready)gp.add(b);
   // Compact the shared OSM index once. Failed downloads keep their fallback.
   const index=buildingGeometry.index.array;
   let src=0,dst=0;

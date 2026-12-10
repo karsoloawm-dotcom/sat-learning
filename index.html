@@ -8756,12 +8756,12 @@ const Sky=(()=>{
             for(let i=0;i<n;i++){if(!fc[i]||fc[(i-1+n)%n]&&fc.some(v=>!v))continue;let j=i;while(fc[(j+1)%n]&&(j+1)%n!==i)j++;const a=b.p[i],c=b.p[(j+1)%n],ln=Math.hypot(c[0]-a[0],c[1]-a[1]);if(ln<9)continue;
               const nx=(c[1]-a[1])/ln,ny=-(c[0]-a[0])/ln;let bu=0;for(let q=i;q<=j+1;q++){const v=b.p[q%n];bu=Math.max(bu,(v[0]-a[0])*nx+(v[1]-a[1])*ny)}
               const mx=(a[0]+c[0])/2,my=(a[1]+c[1])/2,dd=Math.hypot(CX[0]-mx,CX[1]-my),sc=ln*h/dd;if(!best||sc>best.sc)best={a:[a[0]+nx*bu,a[1]+ny*bu],c:[c[0]+nx*bu,c[1]+ny*bu],ln,nx,ny,sc}}
-            if(best)SCR.push(Object.assign(best,{h,dc}))}
+            if(best)SCR.push(Object.assign(best,{h,dc,row:pendingLot}))}
           if(C.bill&&dc<220&&h>12&&h<70&&ar>120&&!b.pt&&r()<.45){let bi=0,bl=0;for(let i=0;i<b.p.length;i++){const a=b.p[i],c=b.p[(i+1)%b.p.length],ln=Math.hypot(c[0]-a[0],c[1]-a[1]),f=((c[1]-a[1])*(CX[0]-a[0])-(c[0]-a[0])*(CX[1]-a[1]))/ln;if(ln*Math.max(.2,f/dc)>bl){bl=ln*Math.max(.2,f/dc);bi=i}}
             const a=b.p[bi],c=b.p[(bi+1)%b.p.length],ln=Math.hypot(c[0]-a[0],c[1]-a[1]);if(ln>7){const nx=(c[1]-a[1])/ln,ny=-(c[0]-a[0])/ln,w=Math.min(ln*.7,L(8,16,r())),hh=L(2.6,5,r());
-              SGN.push([(a[0]+c[0])/2-nx*1.2,(a[1]+c[1])/2-ny*1.2,nx,ny,hh,h+hh+.4,KAN[r()*KAN.length|0],w,.4])}}}
+              SGN.push([(a[0]+c[0])/2-nx*1.2,(a[1]+c[1])/2-ny*1.2,nx,ny,hh,h+hh+.4,KAN[r()*KAN.length|0],w,.4]);if(pendingLot)pendingLot.anchored=true}}}
         if(pendingLot)pendingLot.end=ix.length;
-        SCR.sort((a,b)=>b.sc-a.sc);SCR.length=Math.min(SCR.length,8);
+        SCR.sort((a,b)=>b.sc-a.sc);SCR.length=Math.min(SCR.length,8);for(const s of SCR)if(s.row)s.row.anchored=true;
         const ROADS=D.r.map(x=>({t:x[0],w:x[1]/10,p:dq(x.slice(2))}));
         const onRoad=(x,y,m=1.2)=>ROADS.some(rd=>{if(rd.t>2&&rd.t!==5)return false;for(let i=0;i+1<rd.p.length;i++){const a=rd.p[i],b=rd.p[i+1],dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1,u=cl(((x-a[0])*dx+(y-a[1])*dy)/l2);if(Math.hypot(a[0]+dx*u-x,a[1]+dy*u-y)<rd.w/2+m)return true}return false});
         /* viaducts: the railways over the streets, and the expressway deck; tracks on the ground get ballast and rails */
