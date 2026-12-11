@@ -8,6 +8,9 @@ const files = ['', '1-house', '2-koenji-shop', '3-shibuya-midrise', '4-minato-sk
 // Shibuya landmarks: the model-space (x, z) direction of each one's signature face and
 // the share of the model's height that sits below its roof line (the rest is crown, sign or plant).
 const LANDMARK = {13:{f:[1,1],roof:1}, 14:{f:[0,1],roof:.8}, 15:{f:[0,1],roof:.72}, 16:{f:[0,1],roof:.77}, 17:{f:[1,1],roof:1}};
+// The Center-gai triangle fills only ~60% of its bounding box, so the wedge uses a contained
+// fit solved offline (LP over rotation and aspect): every plan point lies inside SHIBY footprint 458.
+LANDMARK[16].fit = {x:-58.37, y:35.34, angle:1.4574, width:25.6, depth:22.8};
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
 function nearest(point, path) {
@@ -40,7 +43,9 @@ function orientedBox(p) {
 
 // A landmark fills its whole outline and turns its signature face toward the given point.
 function landmarkLot(row, target) {
-  const box=orientedBox(row.p), {f}=LANDMARK[row.lm];
+  const {f,fit}=LANDMARK[row.lm];
+  if (fit) return {...fit,h:row.h,row,seed:.5,id:row.lm};
+  const box=orientedBox(row.p);
   if (!box) return;
   const dx=target[0]-box.x, dy=target[1]-box.y;
   let best;
@@ -262,6 +267,8 @@ export async function populate(T,S,path,inside) {
   }
   index.copyWithin(dst,src);buildingGeometry.setDrawRange(0,dst+index.length-src);
   buildingGeometry.index.needsUpdate=true;
+  // Let the scene swap a footprint's own screens, signs and street glow in this same frame.
+  S.onCommit?.([...hide.values()]);
   if(signs.length){
     const map=await new T.TextureLoader().loadAsync(new URL('tomare.webp',import.meta.url).href);
     if(S.closed){map.dispose();return;}
