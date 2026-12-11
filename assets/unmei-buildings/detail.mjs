@@ -140,7 +140,7 @@ export async function populate(T,S,path,inside) {
       candidates.push(...(name==='xing'||name==='koen'?split(lot):[lot]));
   }
   candidates.sort((a,b)=>a.distance-b.distance);
-  const groups=new Map(), counts=new Map();
+  const groups=new Map(), counts=new Map(), incomplete=new Set();
   // Reserve the closest suitable example of each building class before
   // spending the remaining draw budget on nearby lots.
   const reserved=new Set();
@@ -157,16 +157,31 @@ export async function populate(T,S,path,inside) {
   const add=(id,lot)=>{if(!groups.has(id))groups.set(id,[]);groups.get(id).push(lot);};
   for (const lot of candidates) {
     const sector=name==='tower'?lot.segment:0, n=counts.get(sector)||0;
-    if (n>=(name==='tower'?7:name==='shib'?16:name==='xing'?56:18)) continue;
+    if (n>=(name==='tower'?7:name==='shib'?16:name==='xing'?56:18)) {
+      incomplete.add(lot.row);
+      continue;
+    }
     counts.set(sector,n+1);add(lot.id||modelFor(name,lot),lot);
   }
   const signs=name==='xing'?stops(S.ROADS,path):[];
   for(const sign of signs) add(12,{...sign,x:sign.x+sign.dy*(sign.w/2+.35),y:sign.y-sign.dx*(sign.w/2+.35)});
   const hide=new Map(), ready=[];
-  await Promise.all([...groups].map(async ([id,lots])=>{
+  const loaded=await Promise.all([...groups].map(async ([id,lots])=>{
     let root;
     try {root=(await loader.loadAsync(new URL(files[id]+'.glb',import.meta.url).href)).scene;}
-    catch(e){console.warn('Unmei building unavailable',files[id],e);return;}
+    catch(e){
+      console.warn('Unmei building unavailable',files[id],e);
+      for(const lot of lots)if(lot.row)incomplete.add(lot.row);
+      return;
+    }
+    return {id,lots,root};
+  }));
+  // The shared index can only remove a whole footprint. Wait for every
+  // model class before deciding which rows may contribute instances.
+  for(const group of loaded){
+    if(!group)continue;
+    const {id,root}=group;
+    const lots=group.lots.filter(lot=>!incomplete.has(lot.row));
     const materials=new Set();
     root.updateMatrixWorld(true);
     const size=new T.Box3().setFromObject(root,true).getSize(new T.Vector3());
@@ -182,7 +197,7 @@ export async function populate(T,S,path,inside) {
     root.traverse(mesh=>{
       if (!mesh.isMesh) return;
       materials.add(mesh.material);
-      if(S.closed){mesh.geometry.dispose();return;}
+      if(S.closed || !lots.length){mesh.geometry.dispose();return;}
       // Three requires positive instance determinants. Reflect a separate geometry
       // and reverse its winding once for all mirrored instances.
       for(const mirror of [false,true]){
@@ -206,10 +221,10 @@ export async function populate(T,S,path,inside) {
       }
       if(!ready.some(o=>o.geometry===mesh.geometry))mesh.geometry.dispose();
     });
-    if(S.closed){release(materials);return;}
+    if(S.closed || !lots.length){release(materials);continue;}
     S.detailCleanup.push(()=>release(materials));
     for(const l of lots)if(l.row)hide.set(l.row.start,l.row);
-  }));
+  }
   if(S.closed){for(const b of ready){b.dispose();b.geometry.dispose();}return;}
   // Show every model in the same frame its shell is hidden, never alongside it.
   for(const b of ready)gp.add(b);
