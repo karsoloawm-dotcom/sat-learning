@@ -3,7 +3,14 @@ import { MeshoptDecoder } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examp
 
 const files = ['', '1-house', '2-koenji-shop', '3-shibuya-midrise', '4-minato-skyscraper',
   '5-apartment-mansion', '6-wooden-house', '7-modern-townhouse', '8-apaato', '9-ramen-shop',
-  '10-convenience-store', '11-coin-laundry', '12-stop-sign'];
+  '10-convenience-store', '11-coin-laundry', '12-stop-sign', '13-scramble-glass-corner',
+  '14-scramble-dark-glass-store', '15-station-front-screens', '16-center-gai-wedge', '17-silver-cylinder-mall'];
+// Shibuya landmarks: the model-space (x, z) direction of each one's signature face and
+// the share of the model's height that sits below its roof line (the rest is crown, sign or plant).
+const LANDMARK = {13:{f:[1,1],roof:1}, 14:{f:[0,1],roof:.8}, 15:{f:[0,1],roof:.72}, 16:{f:[0,1],roof:.77}, 17:{f:[1,1],roof:1}};
+// The Center-gai triangle fills only ~60% of its bounding box, so the wedge uses a contained
+// fit solved offline (LP over rotation and aspect): every plan point lies inside SHIBY footprint 458.
+LANDMARK[16].fit = {x:-58.37, y:35.34, angle:1.4574, width:25.6, depth:22.8};
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
 function nearest(point, path) {
@@ -17,11 +24,10 @@ function nearest(point, path) {
   return {distance:best,segment,target};
 }
 
-function fittedLot(row, path, inside, rect) {
-  const {p,h} = row;
-  // A minimum-area oriented box handles surveying points along a single wall.
-  let box=rect;
-  if (!rect) for (let i=0; i<p.length; i++) {
+// A minimum-area oriented box handles surveying points along a single wall.
+function orientedBox(p) {
+  let box;
+  for (let i=0; i<p.length; i++) {
     const a=p[i], b=p[(i+1)%p.length], angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
     if (a[0]===b[0] && a[1]===b[1]) continue;
     const c=Math.cos(angle), s=Math.sin(angle);
@@ -32,6 +38,28 @@ function fittedLot(row, path, inside, rect) {
     const uc=(u0+u1)/2, vc=(v0+v1)/2;
     box={x:uc*c-vc*s,y:uc*s+vc*c,width,depth,angle,area};
   }
+  return box;
+}
+
+// A landmark fills its whole outline and turns its signature face toward the given point.
+function landmarkLot(row, target) {
+  const {f,fit}=LANDMARK[row.lm];
+  if (fit) return {...fit,h:row.h,row,seed:.5,id:row.lm};
+  const box=orientedBox(row.p);
+  if (!box) return;
+  const dx=target[0]-box.x, dy=target[1]-box.y;
+  let best;
+  for (let k=0; k<4; k++) {
+    const a=box.angle+k*Math.PI/2, c=Math.cos(a), s=Math.sin(a);
+    const score=(f[0]*c+f[1]*s)*dx+(f[0]*s-f[1]*c)*dy;
+    if (!best || score>best.score) best={score,angle:a,width:k%2?box.depth:box.width,depth:k%2?box.width:box.depth};
+  }
+  return {x:box.x,y:box.y,angle:best.angle,width:best.width,depth:best.depth,h:row.h,row,seed:.5,id:row.lm};
+}
+
+function fittedLot(row, path, inside, rect) {
+  const {p,h} = row;
+  const box=rect||orientedBox(p);
   if (!box || Math.min(box.width,box.depth)<3) return;
   if (rect && box.area<Math.abs(row.area)*.6) return;
   // L-shaped and notched outlines: use their largest inscribed rectangle.
@@ -121,7 +149,7 @@ function stops(roads,path) {
 
 function release(materials) {
   for (const m of materials) {
-    for (const t of [m.map,m.normalMap]) if(t){t.dispose();t.source?.data?.close?.();}
+    for (const t of new Set([m.map,m.normalMap,m.emissiveMap,m.metalnessMap,m.roughnessMap,m.aoMap])) if(t){t.dispose();t.source?.data?.close?.();}
     m.dispose();
   }
 }
@@ -129,8 +157,9 @@ function release(materials) {
 export async function populate(T,S,path,inside) {
   const {name,gp,detailRows,buildingGeometry}=S;
   const radius={xing:48,koen:32,shib:135,tower:135}[name];
-  const candidates=[];
+  const candidates=[], landmarks=[];
   for (const row of detailRows) {
+    if (row.lm) {const lot=landmarkLot(row,S.C.c);if(lot)landmarks.push(lot);continue;}
     // A screen or rooftop billboard is fixed to this shell's facade and roof height.
     if (row.anchored || nearest(row.center,path).distance>radius || row.h<3) continue;
     if (name==='shib' && (row.h<10 || row.h>66)) continue;
@@ -163,6 +192,7 @@ export async function populate(T,S,path,inside) {
     }
     counts.set(sector,n+1);add(lot.id||modelFor(name,lot),lot);
   }
+  for(const lot of landmarks)add(lot.id,lot);
   const signs=name==='xing'?stops(S.ROADS,path):[];
   for(const sign of signs) add(12,{...sign,x:sign.x+sign.dy*(sign.w/2+.35),y:sign.y-sign.dx*(sign.w/2+.35)});
   const hide=new Map(), ready=[];
@@ -187,7 +217,8 @@ export async function populate(T,S,path,inside) {
     const size=new T.Box3().setFromObject(root,true).getSize(new T.Vector3());
     const placements=lots.map(l=> {
       const o=new T.Object3D();o.position.set(l.x,0,-l.y);o.rotation.y=l.angle;
-      if(id!==12){
+      if(LANDMARK[id])o.scale.set(l.width/size.x,l.h/(size.y*LANDMARK[id].roof),l.depth/size.z);
+      else if(id!==12){
         // Keep storeys believable: height follows the footprint scale within 25%.
         const sx=l.width/size.x, sz=l.depth/size.z, m=Math.sqrt(sx*sz);
         o.scale.set(sx,Math.min(1.25*m,Math.max(.8*m,l.h/size.y)),sz);
@@ -236,6 +267,8 @@ export async function populate(T,S,path,inside) {
   }
   index.copyWithin(dst,src);buildingGeometry.setDrawRange(0,dst+index.length-src);
   buildingGeometry.index.needsUpdate=true;
+  // Let the scene swap a footprint's own screens, signs and street glow in this same frame.
+  S.onCommit?.([...hide.values()]);
   if(signs.length){
     const map=await new T.TextureLoader().loadAsync(new URL('tomare.webp',import.meta.url).href);
     if(S.closed){map.dispose();return;}
