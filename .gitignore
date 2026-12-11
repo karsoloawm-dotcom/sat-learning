@@ -1,5 +1,7 @@
 assets/local/
 /dist/
+# Optional local soundtrack beside either courtyard HTML build.
+/assets/courtyard/**/song.m4a
 # We will be okay: copyrighted soundtrack and renders stay local
 assets/we-will-be-okay/soundtrack.m4a
 render-output/

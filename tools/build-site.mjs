@@ -7,7 +7,9 @@ const output = join(root, 'dist');
 
 // Public runtime files only. Keep this list in sync with index.html, module
 // imports and the scene IDs in assets/dream-lantern/shots.json.
+const courtyardFile = 'assets/courtyard/Suzume - courtyard walkthrough.html';
 const files = [
+  courtyardFile,
   'index.html',
   'byo3d-scene.txt',
   'byo3d-scene-hq.txt',
@@ -15,6 +17,25 @@ const files = [
   'grand-piano.2.txt',
   'reaper-girl.txt',
   'reaper-girl-v4.txt',
+  'assets/unmei-buildings/1-house.glb',
+  'assets/unmei-buildings/10-convenience-store.glb',
+  'assets/unmei-buildings/11-coin-laundry.glb',
+  'assets/unmei-buildings/12-stop-sign.glb',
+  'assets/unmei-buildings/13-scramble-glass-corner.glb',
+  'assets/unmei-buildings/14-scramble-dark-glass-store.glb',
+  'assets/unmei-buildings/15-station-front-screens.glb',
+  'assets/unmei-buildings/16-center-gai-wedge.glb',
+  'assets/unmei-buildings/17-silver-cylinder-mall.glb',
+  'assets/unmei-buildings/2-koenji-shop.glb',
+  'assets/unmei-buildings/3-shibuya-midrise.glb',
+  'assets/unmei-buildings/4-minato-skyscraper.glb',
+  'assets/unmei-buildings/5-apartment-mansion.glb',
+  'assets/unmei-buildings/6-wooden-house.glb',
+  'assets/unmei-buildings/7-modern-townhouse.glb',
+  'assets/unmei-buildings/8-apaato.glb',
+  'assets/unmei-buildings/9-ramen-shop.glb',
+  'assets/unmei-buildings/detail.mjs',
+  'assets/unmei-buildings/tomare.webp',
   'assets/dream-lantern/dream-lantern.mjs',
   'assets/dream-lantern/ink.mjs',
   'assets/dream-lantern/kit.mjs',
@@ -94,8 +115,6 @@ const files = [
   'assets/we-will-be-okay/vendor/GLTFLoader.mjs',
   'assets/we-will-be-okay/vendor/BufferGeometryUtils.mjs',
   'assets/we-will-be-okay/vendor/THREE-LICENSE.txt',
-  'assets/we-will-be-okay/3d/rooftop.glb',
-  'assets/we-will-be-okay/3d/rooftop-ultra.glb',
   'assets/we-will-be-okay/3d/overgrown-rooftop.glb',
   'assets/we-will-be-okay/3d/overgrown-rooftop-ultra.glb',
   'assets/we-will-be-okay/3d/tabata.glb',
@@ -117,11 +136,20 @@ const index = (await readFile(join(root, 'index.html'), 'utf8'))
   .replace('const hosted = false; // The static build ships without optional sound files.', 'const hosted = true;')
   .replace(/^const (?:TRN_SND|TRN_GLTV)="data:audio\/[^"\r\n]+";\r?\n/gm, '');
 
+// The offline copy embeds Three.js. The hosted frame imports the same pinned module already shipped by the site.
+const offlineCourtyard = await readFile(join(root, courtyardFile), 'utf8');
+const courtyard = offlineCourtyard.replace(
+  /<script type="text\/plain" id="three">[\s\S]*?<\/script>/,
+  '<script type="text/plain" id="three" data-module="../we-will-be-okay/vendor/three.module.min.mjs"></script>'
+);
+if (courtyard === offlineCourtyard) throw new Error('Courtyard Three.js payload missing.');
+const runtimeText = new Map([['index.html', index], [courtyardFile, courtyard]]);
+
 let bytes = Buffer.byteLength(notFound);
 for (const file of files) {
   const stat = await lstat(join(root, file));
   if (!stat.isFile()) throw new Error(`${file} must be a regular file.`);
-  const size = file === 'index.html' ? Buffer.byteLength(index) : stat.size;
+  const size = runtimeText.has(file) ? Buffer.byteLength(runtimeText.get(file)) : stat.size;
   bytes += size;
 }
 
@@ -131,7 +159,7 @@ let fileCount = 2; // 404.html and parts.json
 for (const file of files) {
   const target = join(output, file);
   await mkdir(dirname(target), { recursive: true });
-  const data = file === 'index.html' ? Buffer.from(index) : await readFile(join(root, file));
+  const data = runtimeText.has(file) ? Buffer.from(runtimeText.get(file)) : await readFile(join(root, file));
   if (file.startsWith(splitDir) && data.length > PART) {
     const name = file.slice(splitDir.length);
     parts[name] = Math.ceil(data.length / PART);
