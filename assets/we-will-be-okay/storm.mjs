@@ -12,27 +12,12 @@ const SLIP = 210.86; // the swell after the breath in the music
 const FALL = 12000; // px/s² for the bead, so it leaves the frame at about the speed the drop enters the next shot
 const CUT = 211.16; // the bead leaves the frame; the drop enters the puddle shot at the same speed
 const LAND = 211.387; // the musical return
-const V = (x, y, height) => new THREE.Vector3(x, height, -y);
-const DECK = 24.02;
-const PUDDLE = V(.74, 3.62, DECK); // its far half lies on the next paver: the seam runs at y 4.25
-const SEAM = -4.25;
-const GATE = V(.07, 9.76, 26.4);
 const BEAD = { x: 630, r: 78 }; // lined up with where the drop enters the puddle shot
 const RAIL = [176, 190]; // the rail's top edge at the left and right of the frame
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const mix = (a, b, p) => a + (b - a) * p;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const smoother = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * t * (t * (t * 6 - 15) + 10); };
-const bump = (a, b, c, d, x) => smooth(a, b, x) * (1 - smooth(c, d, x));
-
-// Puddle and tilt keyframes: settle over the puddle, then one move up to the gate.
-const KEYS = [
-  [CUT, V(.8, 2.6, 24.56), V(.76, 3.7, DECK + .34), 44], // room above the water for the drop to arrive
-  [212.4, V(.77, 2.52, 24.58), V(.75, 3.8, DECK), 44],
-  [214.7, V(.76, 2.48, 24.6), V(.75, 3.8, DECK), 44],
-  [220.6, V(.58, 3.35, 25.3), V(.08, 9.76, 26.3), 50],
-  [226.4, V(.5, 3.7, 25.36), V(.05, 9.76, 26.45), 50],
-];
 
 function canvas(width, height) {
   const c = document.createElement('canvas');
@@ -41,113 +26,95 @@ function canvas(width, height) {
   return c;
 }
 
-function rainTexture() {
-  const c = canvas(256, 512);
-  const pen = c.getContext('2d');
-  pen.strokeStyle = '#e4eef5';
-  for (let i = 0; i < 260; i++) {
-    const x = (i * 97.13) % 256, y = (i * 211.7) % 512, len = 18 + (i * 37) % 40;
-    pen.globalAlpha = .3 + (i % 5) * .1;
-    pen.lineWidth = 1.2 + (i % 3) * .6;
-    pen.beginPath();
-    pen.moveTo(x, y);
-    pen.lineTo(x - len * .12, y + len);
-    pen.stroke();
-  }
-  const texture = new THREE.CanvasTexture(c);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(6, 2);
-  return texture;
-}
 
-function veilTexture() {
-  const c = canvas(128, 256);
-  const pen = c.getContext('2d');
-  const g = pen.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, 'rgba(40,48,60,.9)');
-  g.addColorStop(.5, 'rgba(70,82,96,.62)');
-  g.addColorStop(1, 'rgba(120,132,142,0)');
-  pen.fillStyle = g;
-  pen.fillRect(0, 0, 128, 256);
-  const sides = pen.createLinearGradient(0, 0, 128, 0);
-  sides.addColorStop(0, '#000');
-  sides.addColorStop(.3, 'rgba(0,0,0,0)');
-  sides.addColorStop(.7, 'rgba(0,0,0,0)');
-  sides.addColorStop(1, '#000');
-  pen.globalCompositeOperation = 'destination-out';
-  pen.fillStyle = sides;
-  pen.fillRect(0, 0, 128, 256);
-  const texture = new THREE.CanvasTexture(c);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-// A paper streamer (shide): four zigzag panels hanging from a pivot at the top.
-function shide(material) {
-  const positions = [];
-  const panel = (x0, y0, x1, y1) => positions.push(x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y0, 0, x1, y1, 0, x0, y1, 0);
-  for (let i = 0; i < 4; i++) panel(i % 2 ? -.045 : 0, -i * .095, i % 2 ? .02 : .065, -(i + 1) * .095 + .004);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.computeVertexNormals();
-  return new THREE.Mesh(geometry, material);
-}
-
-export function createStorm({ renderer, scene, camera, sun, overcast, lanterns, sky, actor, attach }) {
-  const group = new THREE.Group();
-  group.visible = false;
-  scene.add(group);
-
-  // Rain over the next block: a veil and scrolling streaks beyond the roof, behind the gate on the right.
-  const rain = rainTexture();
-  const curtain = new THREE.Group();
-  const sheet = new THREE.PlaneGeometry(62, 86);
-  const veil = new THREE.Mesh(sheet, new THREE.MeshBasicMaterial({ map: veilTexture(), transparent: true, depthWrite: false, fog: false }));
-  const streaks = new THREE.Mesh(sheet, new THREE.MeshBasicMaterial({ map: rain, alphaMap: veil.material.map, transparent: true, opacity: .95, depthWrite: false, fog: false }));
-  streaks.position.z = .5;
-  curtain.add(veil, streaks);
-  curtain.position.copy(V(27, 30, 36));
-  curtain.rotation.y = -.3;
-  group.add(curtain);
-
-  // The cloud's shadow: an invisible sheet between the sun and the roof whose edge slides toward the camera.
-  const cloud = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
-  cloud.rotation.x = -Math.PI / 2;
-  cloud.castShadow = true;
-  group.add(cloud);
-
-  // Two paper streamers on the gate's own shimenawa, near the pillars, free to lift in the gust.
-  const paper = new THREE.MeshStandardMaterial({ color: '#f4f1e8', roughness: .7, side: THREE.DoubleSide, emissive: '#2a2620' });
-  const streamers = [-1.0, 1.1].map((x, i) => {
-    const pivot = new THREE.Group();
-    pivot.position.copy(V(x, 9.7, 26.64));
-    pivot.add(shide(paper));
-    pivot.scale.setScalar(1.35);
-    pivot.userData.phase = i * 1.7;
-    group.add(pivot);
-    return pivot;
+function puddleSurface(mirror) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      reflection: { value: mirror.texture },
+      reflectionMatrix: { value: new THREE.Matrix4() },
+      impact: { value: new THREE.Vector3() },
+      age: { value: -1 },
+      warmth: { value: 0 },
+    },
+    vertexShader: `
+      uniform mat4 reflectionMatrix;
+      varying vec4 reflected;
+      varying vec3 surface;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.);
+        surface = world.xyz;
+        reflected = reflectionMatrix * world;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }`,
+    fragmentShader: `
+      uniform sampler2D reflection;
+      uniform vec3 impact;
+      uniform float age, warmth;
+      varying vec4 reflected;
+      varying vec3 surface;
+      void main() {
+        vec2 offset = surface.xz - impact.xz;
+        float distanceToImpact = length(offset);
+        float trailing = .03 + max(age, 0.) * .39 - distanceToImpact;
+        float packet = smoothstep(-.031, .0, trailing) * exp(-max(trailing, 0.) * 12.);
+        float slope = age > 0. ? cos(trailing * 106.) * packet * exp(-age * 1.2) : 0.;
+        vec2 normal = offset / max(distanceToImpact, .001);
+        vec2 uv = reflected.xy / reflected.w + normal * slope * .038;
+        vec3 picture = texture2D(reflection, clamp(uv, .002, .998)).rgb;
+        vec3 tint = mix(vec3(.70,.81,.91), vec3(1.05,.96,.78), warmth);
+        vec3 water = picture * tint * .78 + vec3(.025,.034,.046);
+        water += max(slope, 0.) * vec3(.38,.51,.56);
+        gl_FragColor = vec4(water, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
   });
+}
 
-  // Planar reflection of the roof for the puddle.
+export function createStorm(renderer) {
+  const camera = new THREE.PerspectiveCamera(46, W / H, .03, 2400);
   const mirror = new THREE.WebGLRenderTarget(16, 16);
   const mirrorCamera = new THREE.PerspectiveCamera();
-  const mirrorClip = [new THREE.Plane(new THREE.Vector3(0, 1, 0), -(DECK + .006))];
+  const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0));
   const bias = new THREE.Matrix4().set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1);
-
-  // The sky changes from storm to sun by blending the two cloud textures.
-  const skyCanvas = canvas(sky[0].image.width, sky[0].image.height);
-  const skyPen = skyCanvas.getContext('2d');
-  const skyTexture = new THREE.CanvasTexture(skyCanvas);
-  skyTexture.colorSpace = THREE.SRGBColorSpace;
-  let skyMix = -1;
-
+  const wet = puddleSurface(mirror);
+  const layouts = new WeakMap();
   const soft = canvas(640, 360);
   const softPen = soft.getContext('2d');
   const lens = canvas(256, 256);
   const lensPen = lens.getContext('2d');
-  const coldSun = new THREE.Color('#e1ebf9'), warmSun = new THREE.Color('#ffd5a1');
-  const coldFog = new THREE.Color('#879fae'), warmFog = new THREE.Color('#b7c7c9');
   const projected = new THREE.Vector3();
+
+  function layout(roof) {
+    if (!layouts.has(roof)) {
+      const anchor = roof.group.getObjectByName('ToriiReflectionAnchor');
+      const puddle = roof.group.getObjectByProperty('name', 'web_Torii_mirror_puddle')
+        ?? roof.group.getObjectByProperty('name', 'web Torii mirror puddle');
+      if (!anchor || !puddle) throw new Error('The storm needs the rooftop torii anchor and mirror puddle.');
+      const gate = anchor.getWorldPosition(new THREE.Vector3());
+      const impact = new THREE.Box3().setFromObject(puddle).getCenter(new THREE.Vector3());
+      // At this angle the wet surface catches the gate's crossbar above the planting.
+      const low = impact.clone().lerp(gate, -.29);
+      low.y = impact.y + .59;
+      const close = roof.presets.toriiClose.getWorldPosition(new THREE.Vector3());
+      const reveal = roof.presets.lowWide.getWorldPosition(new THREE.Vector3()).lerp(close, .23);
+      const crest = gate.clone().add(new THREE.Vector3(0, 1.35, 0));
+      // Clear only the near edge of the water for the macro camera.
+      const plants = [];
+      roof.group.traverse(mesh => {
+        if (mesh.isMesh && ['Botanical pigment', 'Flower bank'].includes(mesh.material.name)) plants.push(mesh);
+      });
+      const clearance = [
+        new THREE.Plane(new THREE.Vector3(-1, 0, 0), impact.x - .46),
+        new THREE.Plane(new THREE.Vector3(1, 0, 0), -impact.x - .46),
+        new THREE.Plane(new THREE.Vector3(0, 0, -1), impact.z - .18),
+        new THREE.Plane(new THREE.Vector3(0, 0, 1), -low.z - .1),
+      ];
+      const plantMaterials = [...new Set(plants.map(mesh => mesh.material))];
+      layouts.set(roof, { puddle, impact, low, close, reveal, crest, plants, plantMaterials, clearance });
+    }
+    return layouts.get(roof);
+  }
 
   function look(position, target, fov) {
     camera.position.copy(position);
@@ -160,75 +127,42 @@ export function createStorm({ renderer, scene, camera, sun, overcast, lanterns, 
 
   function screen(point) {
     projected.copy(point).project(camera);
-    return [(projected.x + 1) * W / 2, (1 - projected.y) * H / 2, projected.z];
+    return [(projected.x + 1) * W / 2, (1 - projected.y) * H / 2];
   }
 
-  function light(model, t, ultra) {
-    const s = smooth(212.2, 216.4, t);
-    if (Math.abs(s - skyMix) > .002) {
-      skyMix = s;
-      skyPen.globalAlpha = 1;
-      skyPen.drawImage(sky[0].image, 0, 0);
-      skyPen.globalAlpha = s;
-      skyPen.drawImage(sky[1].image, 0, 0);
-      skyTexture.needsUpdate = true;
-    }
-    scene.background = skyTexture;
-    scene.fog.density = mix(.0105, .0062, s);
-    scene.fog.color.copy(coldFog).lerp(warmFog, s);
-    overcast.intensity = mix(2.26, 1.38, s);
-    sun.color.copy(coldSun).lerp(warmSun, s);
-    sun.intensity = mix(1.1, 4.25, s);
-    lanterns.forEach(lamp => { lamp.visible = true; lamp.intensity = mix(12.2, 5, s); });
-    // The sunlit edge on the deck travels from behind the gate (y 14) to behind the camera (y -4).
-    const edge = mix(14, -4, smoother(212.5, 215.6, t)) + 17.8;
-    cloud.position.copy(V(0, edge - 200, DECK + 8));
-    const resolution = ultra ? 4096 : 2048;
-    renderer.shadowMap.enabled = true;
-    sun.castShadow = true;
-    const center = V(0, 7, 24), span = 23;
-    sun.position.copy(center).addScaledVector(V(13, 20, 9).normalize(), span * 1.9);
-    sun.target.position.copy(center);
-    sun.target.updateMatrixWorld();
-    if (sun.shadow.mapSize.x !== resolution) {
-      sun.shadow.map?.dispose();
-      sun.shadow.map = null;
-      sun.shadow.mapSize.set(resolution, resolution);
-    }
-    Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: .1, far: span * 4.5 });
-    sun.shadow.camera.updateProjectionMatrix();
-    sun.shadow.normalBias = .07;
-    renderer.shadowMap.needsUpdate = true;
-    model.water.sun.value = s;
-    rain.offset.y = (t * 1.9) % 1;
-    const gust = bump(217.6, 218.6, 220.4, 222.6, t);
-    streamers.forEach(pivot => {
-      const { phase } = pivot.userData;
-      pivot.rotation.x = -(.06 + gust * .95 + (.05 + gust * .22) * Math.sin(t * 6.3 + phase));
-      pivot.rotation.z = (.04 + gust * .1) * Math.sin(t * 3.7 + phase * 2);
-    });
-    return s;
-  }
-
-  function reflect(model) {
-    const width = Math.max(2, renderer.domElement.width >> 1), height = Math.max(2, renderer.domElement.height >> 1);
-    if (mirror.width !== width || mirror.height !== height) mirror.setSize(width, height);
+  function reflect(scene, puddle, plants, height) {
+    const width = Math.max(2, renderer.domElement.width >> 1);
+    const tall = Math.max(2, renderer.domElement.height >> 1);
+    if (mirror.width !== width || mirror.height !== tall) mirror.setSize(width, tall);
     mirrorCamera.copy(camera);
-    mirrorCamera.position.y = 2 * DECK - camera.position.y;
+    mirrorCamera.position.y = 2 * height - camera.position.y;
     const forward = camera.getWorldDirection(new THREE.Vector3());
     forward.y = -forward.y;
     mirrorCamera.up.set(0, -1, 0);
     mirrorCamera.lookAt(mirrorCamera.position.clone().add(forward));
     mirrorCamera.updateMatrixWorld();
-    model.water.mirrorMatrix.value.copy(bias).multiply(mirrorCamera.projectionMatrix).multiply(mirrorCamera.matrixWorldInverse);
-    model.water.mirrorMix.value = 0;
-    renderer.clippingPlanes = mirrorClip;
-    renderer.setRenderTarget(mirror);
-    renderer.render(scene, mirrorCamera);
-    renderer.setRenderTarget(null);
-    renderer.clippingPlanes = [];
-    model.water.mirror.value = mirror.texture;
-    model.water.mirrorMix.value = 1;
+    wet.uniforms.reflectionMatrix.value.copy(bias).multiply(mirrorCamera.projectionMatrix)
+      .multiply(mirrorCamera.matrixWorldInverse);
+    const target = renderer.getRenderTarget();
+    const planes = renderer.clippingPlanes;
+    const visible = puddle.visible;
+    const updateShadows = renderer.shadowMap.needsUpdate;
+    const visiblePlants = plants.filter(mesh => mesh.visible);
+    try {
+      clip.constant = -(height + .003);
+      puddle.visible = false;
+      for (const mesh of visiblePlants) mesh.visible = false;
+      renderer.shadowMap.needsUpdate = false;
+      renderer.clippingPlanes = [clip];
+      renderer.setRenderTarget(mirror);
+      renderer.render(scene, mirrorCamera);
+    } finally {
+      renderer.setRenderTarget(target);
+      renderer.clippingPlanes = planes;
+      puddle.visible = visible;
+      for (const mesh of visiblePlants) mesh.visible = true;
+      renderer.shadowMap.needsUpdate = updateShadows;
+    }
   }
 
   function streaksOver(pen, t, amount, slant = 1) {
@@ -292,7 +226,7 @@ export function createStorm({ renderer, scene, camera, sun, overcast, lanterns, 
     pen.restore();
   }
 
-  function drawRail(pen, t) {
+  function drawRail(pen) {
     const [y0, y1] = RAIL;
     pen.save();
     const steel = pen.createLinearGradient(0, y0 - 16, 0, y1 + 16);
@@ -324,15 +258,14 @@ export function createStorm({ renderer, scene, camera, sun, overcast, lanterns, 
     pen.restore();
   }
 
-  function drawBeadShot(pen, model, t) {
+  function drawBeadShot(pen, scene, { close, crest }, t) {
     const drift = clamp((t - START) / (CUT - START));
-    // The view inside the bead: from the bead toward the gate, narrow lens.
-    look(V(-1.05 + .1 * drift, 1.15, 25.05), V(.07, 9.76, 25.75), 46);
+    const lensPosition = close.clone().add(new THREE.Vector3(.12 * drift, 0, .38));
+    look(lensPosition, crest, 56);
     renderer.render(scene, camera);
-    const source = renderer.domElement, side = source.height * .6;
+    const source = renderer.domElement, side = source.height * .82;
     lensPen.drawImage(source, (source.width - side) / 2, (source.height - side) / 2, side, side, 0, 0, 256, 256);
-    // The soft background: the same roof from just behind the bead.
-    look(V(-1.3 + .14 * drift, .8, 25.2 - .05 * drift), V(.4, 9.76, 25.55), 40);
+    look(lensPosition.add(new THREE.Vector3(-.14, .06, .30)), crest, 47);
     renderer.render(scene, camera);
     softPen.filter = 'blur(5px)';
     softPen.drawImage(source, -12, -8, 664, 376);
@@ -341,7 +274,7 @@ export function createStorm({ renderer, scene, camera, sun, overcast, lanterns, 
     pen.fillStyle = 'rgba(12,26,44,.28)';
     pen.fillRect(0, 0, W, H);
     streaksOver(pen, t, .8);
-    drawRail(pen, t);
+    drawRail(pen);
 
     const sharp = smooth(208.2, 209.8, t);
     const swell = smooth(209.6, SLIP, t);
@@ -371,30 +304,44 @@ export function createStorm({ renderer, scene, camera, sun, overcast, lanterns, 
     vignette(pen, 0);
   }
 
-  function drawPuddleShot(pen, model, t, s, reduced) {
-    let i = 0;
-    while (i < KEYS.length - 2 && t > KEYS[i + 1][0]) i++;
-    const [t0, p0, l0, f0] = KEYS[i], [t1, p1, l1, f1] = KEYS[i + 1];
-    const u = i === 0 ? smooth(LAND, t1, t) : i === 2 ? smoother(t0, t1, t) : clamp((t - t0) / (t1 - t0));
-    const position = p0.clone().lerp(p1, u);
-    const direction = l0.clone().sub(p0).normalize().lerp(l1.clone().sub(p1).normalize(), u).normalize();
-    look(position, position.clone().add(direction), mix(f0, f1, u));
+  function drawPuddleShot(pen, scene, { puddle, impact, low, reveal, crest, plants, plantMaterials, clearance }, t, s, reduced) {
+    const settle = smooth(LAND, 212.4, t);
+    const tilt = smoother(214.2, 220.6, t);
+    const position = low.clone().add(new THREE.Vector3(0, .025 * settle, 0)).lerp(reveal, tilt);
+    const near = impact.clone().add(new THREE.Vector3(0, mix(.17, .015, settle), 0));
+    const direction = near.sub(low).normalize().lerp(crest.clone().sub(reveal).normalize(), tilt);
+    look(position, position.clone().add(direction), mix(34, 49, tilt));
 
-    const ripples = model.water.ripples.value;
-    ripples[0].set(PUDDLE.x, PUDDLE.z, LAND, reduced ? 0 : 1);
-    ripples[1].set(PUDDLE.x - .22, PUDDLE.z + .18, 212.15, reduced ? 0 : .32);
-    ripples[2].set(PUDDLE.x + .16, PUDDLE.z - .3, 212.9, reduced ? 0 : .26);
-    model.water.split.value.set(SEAM, bump(211.42, 211.7, 212.9, 214.1, t), smooth(213.4, 215.4, t));
-    reflect(model);
-    renderer.render(scene, camera);
-    model.water.mirrorMix.value = 0;
+    wet.uniforms.impact.value.copy(impact);
+    wet.uniforms.age.value = reduced ? -1 : t - LAND;
+    wet.uniforms.warmth.value = s;
+    const surface = puddle.material;
+    const localClipping = renderer.localClippingEnabled;
+    const plantClipping = plantMaterials.map(material => [material, material.clippingPlanes, material.clipIntersection]);
+    try {
+      renderer.localClippingEnabled = true;
+      for (const [material] of plantClipping) {
+        material.clippingPlanes = clearance;
+        material.clipIntersection = true;
+      }
+      reflect(scene, puddle, plants, impact.y);
+      puddle.material = wet;
+      renderer.render(scene, camera);
+    } finally {
+      puddle.material = surface;
+      renderer.localClippingEnabled = localClipping;
+      for (const [material, planes, intersection] of plantClipping) {
+        material.clippingPlanes = planes;
+        material.clipIntersection = intersection;
+      }
+    }
     pen.drawImage(renderer.domElement, 0, 0, W, H);
 
     // The falling drop and its splash, placed by the 3D camera.
     if (t < LAND) {
       const ahead = LAND - t;
-      const top = V(PUDDLE.x, -PUDDLE.z, DECK + 4.6 * ahead + 4.9 * ahead * ahead);
-      const tail = V(PUDDLE.x, -PUDDLE.z, DECK + 4.6 * (ahead + .02) + 4.9 * (ahead + .02) ** 2);
+      const top = new THREE.Vector3(impact.x, impact.y + 4.6 * ahead + 4.9 * ahead * ahead, impact.z);
+      const tail = new THREE.Vector3(impact.x, impact.y + 4.6 * (ahead + .02) + 4.9 * (ahead + .02) ** 2, impact.z);
       const [x, y] = screen(top), [, y0] = screen(tail);
       const r = 9;
       pen.save();
@@ -414,7 +361,7 @@ export function createStorm({ renderer, scene, camera, sun, overcast, lanterns, 
         const a = k / 9 * TAU + .3, speed = .55 + (k * 37 % 10) / 30, up = 1.1 + (k * 53 % 10) / 18;
         const height = up * age - 4.9 * age * age;
         if (height < 0) continue;
-        const [x, y] = screen(new THREE.Vector3(PUDDLE.x + Math.cos(a) * speed * age, DECK + height, PUDDLE.z + Math.sin(a) * speed * age));
+        const [x, y] = screen(new THREE.Vector3(impact.x + Math.cos(a) * speed * age, impact.y + height, impact.z + Math.sin(a) * speed * age));
         pen.beginPath();
         pen.arc(x, y, 2.4, 0, TAU);
         pen.fill();
@@ -434,35 +381,19 @@ export function createStorm({ renderer, scene, camera, sun, overcast, lanterns, 
   }
 
   return {
-    draw(pen, frame, ultra) {
-      const model = attach('rooftop');
-      if (!model) return false;
+    draw(pen, frame, scene, roof) {
+      const stage = layout(roof);
       const t = frame.time;
-      group.visible = true;
-      actor.visible = false;
-      const s = light(model, t, ultra);
-      model.water.time.value = frame.reduced ? 0 : t;
-      if (t < CUT) {
-        cloud.visible = true;
-        drawBeadShot(pen, model, t);
-      } else {
-        drawPuddleShot(pen, model, t, s, frame.reduced);
-      }
+      const sunbreak = smooth(212.2, 216.4, t);
+      roof.update(frame.reduced ? 0 : frame.local, 1 - sunbreak);
+      if (t < CUT) drawBeadShot(pen, scene, stage, t);
+      else drawPuddleShot(pen, scene, stage, t, sunbreak, frame.reduced);
       return true;
     },
-    hide() {
-      group.visible = false;
-    },
     dispose() {
+      wet.dispose();
       mirror.dispose();
-      rain.dispose();
-      skyTexture.dispose();
-      group.traverse(obj => {
-        if (!obj.isMesh) return;
-        obj.geometry.dispose();
-        obj.material.map?.dispose();
-        obj.material.dispose();
-      });
     },
   };
+
 }
