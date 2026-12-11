@@ -418,6 +418,8 @@ html.wwbo-film-open {
 }
 
 @media (max-width: 520px) {
+  .wwbo-transport { flex-wrap: wrap; row-gap: 4px; }
+
   .wwbo-chapter {
     min-width: 0;
     overflow: hidden;
