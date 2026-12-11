@@ -1697,7 +1697,7 @@ const Search=(()=>{
   if(nb)nb.onclick=e=>{e.stopPropagation();normal()};
   setInterval(normUi,1000); /* shortcut: polls the three states once a second instead of hooking every place they change */ /* reduced motion: no animation, revert when the card closes */
   function stopAll(){undClose();jjkStop();timers.forEach(clearTimeout);timers=[];Sky.cancel();document.querySelectorAll(".egg").forEach(e=>e.remove());const s=$("#gsearch");s.style.animation="";$(".wrap").style.animation=""}
-  function play(hit){if(!["easy","hard","clear","pixelated","typewriter","rinos","wewillbeokay"].includes(hit)&&window.SpecialDay&&SpecialDay.block())return;if(window.Ano&&Ano.on()&&ANIME_OF[hit]!=="anohana")Ano.exit();try{window.UIX&&UIX.egg(hit)}catch(e){}stopAll();if(window.GltTravel)GltTravel.stop();EGGS[hit]();setHeader(ANIME_OF[hit]||null);EggSound.egg(ANIME_OF[hit]||null)}
+  function play(hit){if(!["easy","hard","clear","pixelated","typewriter","rinos","wewillbeokay","door"].includes(hit)&&window.SpecialDay&&SpecialDay.block())return;if(window.Ano&&Ano.on()&&ANIME_OF[hit]!=="anohana")Ano.exit();try{window.UIX&&UIX.egg(hit)}catch(e){}stopAll();if(window.GltTravel)GltTravel.stop();EGGS[hit]();setHeader(ANIME_OF[hit]||null);EggSound.egg(ANIME_OF[hit]||null)}
   const EGGS={
     quomodo(){ say("🎆 Quomodocunquizing: making money by any means possible. Dignified? No. Fireworks? Yes."); rain(oddWords(),{n:26}); Sky.comet(true); },
     petrichor(){ say("🌧 Petrichor: the smell of rain on dry earth."); rain(["・","｡","·","∙","💧","✦"],{n:30,color:"#8fd3ff",up:false}); },
@@ -1714,6 +1714,24 @@ const Search=(()=>{
     shelter(){ if(!(window.ShelterFilm&&ShelterFilm.start())) say("▣ Shelter: the film is switched off while reduced motion is on."); },
     onevoice(){ if(!(window.OneVoice&&OneVoice.start())) say("🐋 One Voice: the film is switched off while reduced motion is on."); },
     dreamlantern(){ import("./assets/dream-lantern/dream-lantern.mjs").then(m=>{if(!m.start())say("🏮 Dream Lantern: the film is switched off while reduced motion is on.")}).catch(e=>{console.warn("Dream Lantern unavailable",e);say("🏮 Dream Lantern could not load.")}); },
+    door(){
+      const modal=document.createElement("dialog"),frame=document.createElement("iframe"),close=document.createElement("button");
+      const title={en:"The Flooded Courtyard",vi:"Sân trong ngập nước",ja:"水没した中庭"}[LANG]||"The Flooded Courtyard";
+      modal.setAttribute("aria-label",title);
+      modal.style.cssText="position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#152a37";
+      frame.title=title;
+      frame.src="./assets/courtyard/Suzume%20-%20courtyard%20walkthrough.html?lang="+encodeURIComponent(LANG);
+      frame.style.cssText="display:block;width:100%;height:100%;border:0";
+      close.type="button";close.textContent="×";
+      close.setAttribute("aria-label",{en:"Leave courtyard",vi:"Rời sân trong",ja:"中庭を出る"}[LANG]||"Leave courtyard");
+      close.title=close.getAttribute("aria-label");
+      close.style.cssText="position:absolute;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:42px;height:42px;border:1px solid #b8c7c8;border-radius:5px;background:#102b38;color:white;font:24px system-ui;cursor:pointer";
+      close.addEventListener("click",()=>modal.close());
+      modal.addEventListener("close",()=>{
+        modal.remove();lastEgg="";inp.value="";Words.setQuery("");ctl(false);inp.focus();
+      },{once:true});
+      modal.append(frame,close);document.body.append(modal);modal.showModal();frame.focus();
+    },
     wewillbeokay(){
       const close=()=>{
         if(lastEgg!=="wewillbeokay")return;
@@ -1784,8 +1802,8 @@ const Search=(()=>{
     clearTimeout(pend);
     /* "spirit" is the start of "spirited away": wait a moment in case the user is still typing a longer egg */
     const longer=hit&&hit!=="quomodo"&&Object.keys(EGGS).concat(Object.keys(ALIAS)).some(x=>x!==k&&x.startsWith(k));
-    if(hit&&hit!==lastEgg&&longer){ pend=setTimeout(()=>{if(norm(inp.value)===k&&hit!==lastEgg){lastEgg=hit;play(hit);ctl(!["typewriter","rinos","wewillbeokay"].includes(hit))}},700); return }
-    if(hit&&hit!==lastEgg){ lastEgg=hit; play(hit);ctl(!["typewriter","rinos","wewillbeokay"].includes(hit)); }
+    if(hit&&hit!==lastEgg&&longer){ pend=setTimeout(()=>{if(norm(inp.value)===k&&hit!==lastEgg){lastEgg=hit;play(hit);ctl(!["typewriter","rinos","wewillbeokay","door"].includes(hit))}},700); return }
+    if(hit&&hit!==lastEgg){ lastEgg=hit; play(hit);ctl(!["typewriter","rinos","wewillbeokay","door"].includes(hit)); }
     if(!hit&&lastEgg){ lastEgg=""; setHeader(window.Ano&&Ano.on()?"anohana":null); ctl(false); undClose(); }
   }
   inp.addEventListener("input",()=>{
@@ -1893,7 +1911,7 @@ window.addEventListener("DOMContentLoaded",()=>{const L=document.getElementById(
 const EggSound=(()=>{
   const hosted = false; // The static build ships without optional sound files.
   const SLOTS=[["egg","frieren","Sousou no Frieren"],["egg","yourname","Kimi No Na Wa"],["egg","zenzen","Kimi No Na Wa: the film (Zenzenzense)"],["egg","dreamlantern","Dream Lantern (RADWIMPS)"],["egg","weokay","Daijoubu: We will be okay (RADWIMPS)"],["egg","onevoice","One Voice (Rokudenashi)"],["egg","unmei","Seihantai na Kimi to Boku"],["egg","shelter","Shelter (Porter Robinson & Madeon)"],["egg","tojimari","Suzume: the film (RADWIMPS feat. Toaka)"],["egg","weathering","Tenki No Ko"],["egg","suzume","Suzume No Tojimari"],["egg","spirited","Sen To Chihiro No Kamikakushi"],["egg","violet","Violet Evergarden"],
-    ["egg","byosoku","Byousoku 5 Centimeter"],["egg","koe","Koe no Katachi"],["egg","totoro","Tonari no Totoro"],["egg","howl","Hauru no Ugoku Shiro"],["egg","glt","Shoujo Shuumatsu Ryokou"],["egg","neko","Nakitai Watashi wa Neko o Kaburu"],["egg","anohana","Ano Hana"],
+    ["egg","door","Flooded Courtyard"],["egg","byosoku","Byousoku 5 Centimeter"],["egg","koe","Koe no Katachi"],["egg","totoro","Tonari no Totoro"],["egg","howl","Hauru no Ugoku Shiro"],["egg","glt","Shoujo Shuumatsu Ryokou"],["egg","neko","Nakitai Watashi wa Neko o Kaburu"],["egg","anohana","Ano Hana"],
     ["day","k13","4 Oct 2013 · Kimi No Na Wa"],["day","totoro","16 Apr 1988 · Tonari no Totoro"],["day","spirited","20 Jul 2001 · Sen To Chihiro No Kamikakushi"],["day","howl","20 Nov 2004 · Hauru no Ugoku Shiro"],["day","byosoku","3 Mar 2007 · Byousoku 5 Centimeter"],["day","glt","6 Oct 2017 · Shoujo Shuumatsu Ryokou"],
     ["day","yourname","26 Aug 2016 · Kimi No Na Wa"],["day","koe","17 Sep 2016 · Koe no Katachi"],["day","violet","11 Jan 2018 · Violet Evergarden"],["day","weathering","19 Jul 2019 · Tenki No Ko"],["day","suzume","11 Nov 2022 · Suzume No Tojimari"],["day","frieren","29 Sep 2023 · Sousou no Frieren"],["day","nye","31 Dec · New Year's Eve"],["day","neko","18 Jun 2020 · Nakitai Watashi wa Neko o Kaburu"],["day","seihantai","5 Jul 2026 · Seihantai na Kimi to Boku (full song)"]];
   const cl=v=>Math.max(0,Math.min(1,v));
@@ -1910,10 +1928,13 @@ const EggSound=(()=>{
       forget:s=>tx("readwrite",st=>s?st.delete(s):st.clear(),"songs")}})();
   const BUILT={egg_glt:{asset:"c78cd91f9d067f776f68741aa2c0edea",wrap:"raw",type:"audio/mp4",file:"ugoku-ugoku.m4a",name:"Ugoku, Ugoku (opening)",size:1458178,vol:.85,loop:false,start:0,sync:"ugoku"}};
   const imports = new Map();
+  const courtyardSlot=slot=>slot.split("@")[0]==="egg_door";
+  const courtyardDefaults={vol:.15,loop:true,start:0};
   function merge(){
     cfg=Object.assign({},base,hosted?null:BUILT,loc);
+    for(const slot of Object.keys(cfg))if(courtyardSlot(slot))delete cfg[slot];
     for(const [slot,song] of imports){
-      const original=Object.assign({},DEFAULT_SOUNDS[slot],BUILT[slot],cfg[slot]);
+      const original=Object.assign({},courtyardSlot(slot)?courtyardDefaults:DEFAULT_SOUNDS[slot],BUILT[slot],cfg[slot]);
       cfg[slot]={...original,...song.settings,asset:null,file:"import:"+song.id,local:true,imported:true,type:song.file.type,name:song.file.name,size:song.file.size,
         start:song.settings?.start??(original.start<song.duration?original.start:0),loop:song.settings?.loop??original.loop??slot.startsWith("day_")};
     }
@@ -1943,6 +1964,11 @@ const EggSound=(()=>{
   addEventListener("pointerdown",()=>{const a=ch.day.a;if(a&&a.paused&&hintOn){a.play().catch(()=>{});hintOn=false}},{capture:true,passive:true});
   /* the sound for the language being shown; "every language" (the plain slot) fills in, then any other language */
   function pick(kind,k){const b=kind+"_"+k,L=[b+"@"+LANG,b,b+"@ja",b+"@en",b+"@vi"];return L.find(s=>cfg[s]?.imported)||L.find(s=>cfg[s])||null}
+  // The same-origin courtyard frame plays this browser-local file on demand.
+  window.getCourtyardMusic=()=>{
+    const slot=pick("egg","door"), song=imports.get(slot);
+    return song?{file:song.file,vol:cl(cfg[slot].vol??courtyardDefaults.vol)}:null;
+  };
   function egg(k,from){const s=k?pick("egg",k):null;if(s)start("egg",s,from===undefined?Sky.eggLen(k):0,from);else stop("egg",true)}
   function day(k){wantDay=k||null;const s=k?pick("day",k):null;if(s===ch.day.slot)return;if(s)start("day",s);else stop("day",true)}
   /* the shared table changed: drop stale files, follow the current day */
@@ -2051,18 +2077,17 @@ const EggSound=(()=>{
     songBusy=false;
     merge();
   }
-  function addSongs(files){
+  function addSongs(files,selectedSlot){
     return changeSongs(async()=>{
       const claimed=new Set();
       for(const file of files){
         const id=crypto.getRandomValues(new Uint32Array(4)).join("-");
         const supported=formats.test(file.name.normalize("NFKC"));
-        const slot=supported?matchName(file):null;
         const duration=supported?await mediaDuration(file):null;
         const song={id,file,duration};
         pending.set(id,song);
         if(duration===null){song.error="invalid";continue}
-        const target=slot||matchDuration(duration);
+        const target=selectedSlot||matchName(file)||matchDuration(duration);
         if(!target)continue;
         if(claimed.has(target)){song.error="duplicate";continue}
         await assignSong(song,target);
@@ -2146,7 +2171,7 @@ const EggSound=(()=>{
   function panel(){const m=document.getElementById("sndmenu");if(!m||m.hidden)return;const ae=document.activeElement,fo=ae&&ae.closest&&ae.closest(".sn-strip")&&ae.closest("[data-s]").dataset.s,lf=ae&&ae.matches&&ae.matches(".sn-lyr textarea")?[ae.selectionStart,ae.selectionEnd,ae.scrollTop]:null;
     const row=([kind,k,name])=>{const s=slotOf(kind,k),c=cfg[s],b=kind+"_"+k,cur=tab[b]||LANG;return `<div class="sn-row" data-s="${s}"><div class="sn-top"><b class="sn-name"></b><span class="sn-file"></span></div><div class="sn-langs" role="group" aria-label="${T("snd_lang")}">${LANGS.map(([l,lbl])=>`<button type="button" class="sn-lt" data-l="${l}" aria-pressed="${l===cur}">${l==="all"?T(lbl):lbl}${cfg[l==="all"?b:b+"@"+l]?'<i class="sn-has"></i>':""}</button>`).join("")}</div>
       <div class="sn-ctl"><label class="ghost sn-up">${c?"⟳ "+T("snd_rep"):"⬆ "+T("snd_up")}<input type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.oga,.opus,.flac,.aac,.webm,.mp4"${busy[s]?" disabled":""}></label>
-      ${c?`<button type="button" class="ghost sn-test">${testing===s?"■ "+T("snd_stop"):"▶ "+T("snd_test")}</button><label class="sn-vol">🔊<input type="range" min="0" max="1" step="0.05" value="${c.vol??.8}" aria-label="Volume"></label><label class="sn-loop"><input type="checkbox"${c.loop?" checked":""}> ${T("snd_loop")}</label><button type="button" class="ghost sn-del" aria-label="${T("snd_del")}">✕</button>`:""}</div>${c&&kind==="egg"?`<div class="sn-clip"><div class="sn-strip"><canvas aria-hidden="true"></canvas><input type="range" min="0" step="0.5" aria-label="${T("snd_clip")}"></div><span class="sn-ct" aria-live="polite"></span></div>`:""}${kind==="egg"&&k==="unmei"?`<details class="sn-lyr"${lyrOpen?" open":""}><summary>📝 ${T("snd_lyr")}</summary><p class="sn-note">${T("snd_lyr_tip")}</p><textarea rows="6" spellcheck="false" aria-label="${T("snd_lyr")}"></textarea><div class="sn-ctl"><button type="button" class="ghost sn-lsave">${T("snd_lyr_save")}</button><span class="sn-lmsg" aria-live="polite"></span></div></details>`:""}<div class="sn-msg" aria-live="polite"></div></div>`};
+      ${c?`<button type="button" class="ghost sn-test">${testing===s?"■ "+T("snd_stop"):"▶ "+T("snd_test")}</button><label class="sn-vol">🔊<input type="range" min="0" max="1" step="0.05" value="${c.vol??.8}" aria-label="Volume"></label>${courtyardSlot(s)?"":`<label class="sn-loop"><input type="checkbox"${c.loop?" checked":""}> ${T("snd_loop")}</label>`}<button type="button" class="ghost sn-del" aria-label="${T("snd_del")}">✕</button>`:""}</div>${c&&kind==="egg"&&!courtyardSlot(s)?`<div class="sn-clip"><div class="sn-strip"><canvas aria-hidden="true"></canvas><input type="range" min="0" step="0.5" aria-label="${T("snd_clip")}"></div><span class="sn-ct" aria-live="polite"></span></div>`:""}${kind==="egg"&&k==="unmei"?`<details class="sn-lyr"${lyrOpen?" open":""}><summary>📝 ${T("snd_lyr")}</summary><p class="sn-note">${T("snd_lyr_tip")}</p><textarea rows="6" spellcheck="false" aria-label="${T("snd_lyr")}"></textarea><div class="sn-ctl"><button type="button" class="ghost sn-lsave">${T("snd_lyr_save")}</button><span class="sn-lmsg" aria-live="polite"></span></div></details>`:""}<div class="sn-msg" aria-live="polite"></div></div>`};
     if(!m.firstChild){
       m.innerHTML='<b class="pm-h" id="snd-title"></b><div class="sn-settings"></div>';
       m.firstElementChild.after(songImporter());
@@ -2160,12 +2185,14 @@ const EggSound=(()=>{
         lz.querySelector(".sn-lmsg").textContent=lyrMsg||lyrInfo(ta.value);lz.querySelector(".sn-lsave").onclick=async()=>{const t=ta.value;lyrMsg=await saveLyr(t);if(lyrDraft===t)lyrDraft=null;panel()}}
       el.querySelector("input[type=file]").onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)upload(s,kind,f)};
       if(!c)return;
-      el.querySelector(".sn-test").onclick=()=>{if(testing===s){stop("egg",true);testing=null}else{testing=s;start("egg",s,Sky.eggLen(s.slice(4).split("@")[0]));const a0=()=>{if(ch.egg.slot!==s){testing=null;panel()}else setTimeout(a0,500)};setTimeout(a0,500)}panel()};
+      el.querySelector(".sn-test").onclick=()=>{if(testing===s){stop("egg",true);testing=null}else{testing=s;start("egg",s,courtyardSlot(s)?0:Sky.eggLen(s.slice(4).split("@")[0]));const a0=()=>{if(ch.egg.slot!==s){testing=null;panel()}else setTimeout(a0,500)};setTimeout(a0,500)}panel()};
       el.querySelector(".sn-vol input").onchange=e=>save(s,{vol:+e.target.value});
       el.querySelector(".sn-vol input").oninput=e=>{for(const c2 of ["egg","day"])if(ch[c2].slot===s&&ch[c2].a)ch[c2].a.volume=+e.target.value*(c2==="day"?dayVol:1)};
-      el.querySelector(".sn-loop input").onchange=e=>save(s,{loop:e.target.checked});
       el.querySelector(".sn-del").onclick=()=>remove(s);
-      if(kind==="egg")clipUi(el,s,k)});
+      if(!courtyardSlot(s)){
+        el.querySelector(".sn-loop input").onchange=e=>save(s,{loop:e.target.checked});
+        if(kind==="egg")clipUi(el,s,k);
+      }});
     if(fo){const r=m.querySelector(`[data-s="${fo}"] .sn-strip input`);if(r&&!r.hidden)r.focus()}
     if(lf){const t=m.querySelector(".sn-lyr textarea");if(t){t.focus();t.setSelectionRange(lf[0],lf[1]);t.scrollTop=lf[2]}}}
   const fmt=t=>Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0"),waves={};
@@ -2183,7 +2210,8 @@ const EggSound=(()=>{
     r.oninput=show;r.onchange=()=>{save(s,{start:+r.value});if(testing===s){cfg[s].start=+r.value;start("egg",s,len)}};show()}
   const keepLoc=()=>store.set("sndLocal",loc);
   async function save(s,patch){if(imports.has(s)){const song=imports.get(s);await changeSongs(()=>assignSong({...song,settings:{...song.settings,...patch}},s));return}if(cfg[s]&&cfg[s].local){Object.assign(loc[s],patch);keepLoc();merge();return}try{await db.doc("sounds/"+s).update(patch)}catch(e){msg[s]=T("snd_err")+" ("+(e&&e.code||"error")+")";panel()}}
-  async function upload(s,kind,f){const ext=(f.name.split(".").pop()||"").toLowerCase(),raw=/^(m4a|mp4|m4b|webm)$/.test(ext)||/^(audio\/(mp4|x-m4a|m4a|webm)|video\/(mp4|webm))$/.test(f.type);
+  async function upload(s,kind,f){if(courtyardSlot(s))return addSongs([f],s);
+    const ext=(f.name.split(".").pop()||"").toLowerCase(),raw=/^(m4a|mp4|m4b|webm)$/.test(ext)||/^(audio\/(mp4|x-m4a|m4a|webm)|video\/(mp4|webm))$/.test(f.type);
     const rawType=ext==="webm"||/webm/.test(f.type)?"video/webm":"video/mp4",lim=raw?20*1048576:14.5*1048576;msg[s]="";
     if(!shared){/* this device only */if(f.size>80*1048576){msg[s]=T("snd_big");panel();return}busy[s]=true;panel();
       try{await idb.put(s,f);const old=loc[s]||cfg[s],at=Date.now();loc[s]={local:true,file:"local:"+at,type:f.type,name:f.name.slice(0,120),size:f.size,vol:old&&old.vol!=null?old.vol:.8,loop:old&&old.loop!=null?old.loop:kind==="day",start:0,at};keepLoc();msg[s]="✓ "+T("snd_ok")}
@@ -8700,7 +8728,7 @@ const Sky=(()=>{
         TILE=[[66,70,80],[92,66,56],[58,68,92],[104,100,94],[78,62,58],[120,120,124]],HPAL=[[226,222,212],[214,206,190],[198,194,186],[230,226,220],[186,176,160],[204,208,212],[172,160,146],[220,214,200]];
       /* c: the spot the scene looks at; NE/nN: the fine street plan's half size and pixels; FE/nF: the whole plan's; sg: signs within this many metres; scr: screens;
          poles: utility poles and wires on the small streets; shop: shop fronts within this many metres light the pavement; fk/fi: the far city's scale and inner radius */
-      const ACFG={shib:{D:()=>SHIBY,c:SC0,NE:64,nN:4096,FE:470,nF:2048,sg:170,scr:1,rain:1,skip:36,shop:330,trees:[[21,43,-33,-17,16]],bill:1,nl:3,pools:[[SC0,46,"255,238,214",.85],[[-31,21],26,"255,240,222",.55],[[20,23],26,"255,240,222",.55],[[23,-14],26,"255,240,222",.55],[[-25,-14],26,"255,240,222",.55]],fk:0},
+      const ACFG={shib:{D:()=>SHIBY,c:SC0,NE:64,nN:4096,FE:470,nF:2048,sg:170,scr:1,rain:1,skip:36,shop:330,trees:[[21,43,-33,-17,16]],bill:1,nl:3,lm:{503:13,20:14,7:15,458:16,3:17},lmc:{13:"226,150,255",14:"170,200,255",15:"255,150,205",16:"255,96,206",17:"255,212,170"},pools:[[SC0,46,"255,238,214",.85],[[-31,21],26,"255,240,222",.55],[[20,23],26,"255,240,222",.55],[[23,-14],26,"255,240,222",.55],[[-25,-14],26,"255,240,222",.55]],fk:0},
         tower:{D:()=>TOWY,c:[0,-120],NE:110,nN:2048,FE:720,nF:2048,sg:0,shop:260,fk:8,fi:92},
         xing:{D:()=>XNGY,c:[-83,-17],NE:90,nN:2048,FE:380,nF:2048,sg:0,poles:1,vend:1,shop:120,fk:5,fi:66},
         koen:{D:()=>KOEY,c:[-6,-30],NE:110,nN:2048,FE:340,nF:2048,sg:150,poles:1,vend:1,shop:260,fk:5,fi:74}};
@@ -8732,12 +8760,13 @@ const Sky=(()=>{
         const pip=(x,y,ps)=>{let c=false;for(let i=0,j=ps.length-1;i<ps.length;j=i++){const a=ps[i],b=ps[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
         const plain=(c,k=.75)=>({a:alb(c,.4,k),p:[r()*1e3|0,0,4,3.5],q:[2,1]});
         /* buildings: an outline that has parts mapped is drawn by its parts instead */
-        const BS=D.b.map(b=>({h:b[0]/10,mh:b[1]/10,c:b[2],m:b[3],pt:b[4]&1,gb:b[4]&2,p:dq(b.slice(5))}));
+        const BS=D.b.map((b,i)=>({h:b[0]/10,mh:b[1]/10,c:b[2],m:b[3],pt:b[4]&1,gb:b[4]&2,p:dq(b.slice(5)),lm:C.lm?.[i]}));
         const parts=BS.filter(b=>b.pt).map(b=>b.p.reduce((s,v)=>[s[0]+v[0]/b.p.length,s[1]+v[1]/b.p.length],[0,0]));
-        const SCR=[],SGN=[],LMB=[],TOPS=[],VND=[];
-        for(const b of BS){if(!b.pt&&parts.length&&parts.some(c=>pip(c[0],c[1],b.p)))continue;const sd=r(),h=b.h,mh=b.mh;
+        const SCR=[],LSCR=[],SGN=[],LMB=[],TOPS=[],VND=[],LMP=[],detailRows=[];let pendingLot=null;
+        for(const b of BS){if(pendingLot){pendingLot.end=ix.length;pendingLot=null}if(!b.pt&&parts.length&&parts.some(c=>pip(c[0],c[1],b.p)))continue;const sd=r(),h=b.h,mh=b.mh,lm=b.lm,sg0=SGN.length;
           let ar=0,x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;b.p.forEach((v,i)=>{const w=b.p[(i+1)%b.p.length];ar+=v[0]*w[1]-w[0]*v[1];x0=Math.min(x0,v[0]);x1=Math.max(x1,v[0]);y0=Math.min(y0,v[1]);y1=Math.max(y1,v[1])});ar/=2;
           const cx=(x0+x1)/2,cy=(y0+y1)/2,dc=Math.hypot(cx-CX[0],cy-CX[1]);
+          if(!b.pt && mh===0){pendingLot={p:b.p,h,center:[cx,cy],seed:sd,area:ar,start:ix.length,end:0,lm};detailRows.push(pendingLot)}
           if(b.gb&&mh<.5){const col=b.c>=0?[b.c>>16&255,b.c>>8&255,b.c&255]:HPAL[(sd*991|0)%HPAL.length];house(b.p,h,{a:alb(col,.45,.7),p:[sd*1e3|0,L(.3,.7,r()),6,2.9],q:[2.4,1]},plain(TILE[(sd*173|0)%TILE.length],.66));
             TOPS.push([cx,h,cy]);continue}
           const st=b.m===1?1:b.m===2?2:b.m>=3?0:h>45?(sd<.7?1:2):h<9?(sd<.5?6:0):sd<.55?0:sd<.8?2:1,col=b.c>=0?[b.c>>16&255,b.c>>8&255,b.c&255]:SPAL[(sd*997|0)%SPAL.length];
@@ -8755,11 +8784,18 @@ const Sky=(()=>{
             for(let i=0;i<n;i++){if(!fc[i]||fc[(i-1+n)%n]&&fc.some(v=>!v))continue;let j=i;while(fc[(j+1)%n]&&(j+1)%n!==i)j++;const a=b.p[i],c=b.p[(j+1)%n],ln=Math.hypot(c[0]-a[0],c[1]-a[1]);if(ln<9)continue;
               const nx=(c[1]-a[1])/ln,ny=-(c[0]-a[0])/ln;let bu=0;for(let q=i;q<=j+1;q++){const v=b.p[q%n];bu=Math.max(bu,(v[0]-a[0])*nx+(v[1]-a[1])*ny)}
               const mx=(a[0]+c[0])/2,my=(a[1]+c[1])/2,dd=Math.hypot(CX[0]-mx,CX[1]-my),sc=ln*h/dd;if(!best||sc>best.sc)best={a:[a[0]+nx*bu,a[1]+ny*bu],c:[c[0]+nx*bu,c[1]+ny*bu],ln,nx,ny,sc}}
-            if(best)SCR.push(Object.assign(best,{h,dc}))}
+            if(best)(lm?LSCR:SCR).push(Object.assign(best,{h,dc,row:pendingLot}))}
           if(C.bill&&dc<220&&h>12&&h<70&&ar>120&&!b.pt&&r()<.45){let bi=0,bl=0;for(let i=0;i<b.p.length;i++){const a=b.p[i],c=b.p[(i+1)%b.p.length],ln=Math.hypot(c[0]-a[0],c[1]-a[1]),f=((c[1]-a[1])*(CX[0]-a[0])-(c[0]-a[0])*(CX[1]-a[1]))/ln;if(ln*Math.max(.2,f/dc)>bl){bl=ln*Math.max(.2,f/dc);bi=i}}
             const a=b.p[bi],c=b.p[(bi+1)%b.p.length],ln=Math.hypot(c[0]-a[0],c[1]-a[1]);if(ln>7){const nx=(c[1]-a[1])/ln,ny=-(c[0]-a[0])/ln,w=Math.min(ln*.7,L(8,16,r())),hh=L(2.6,5,r());
-              SGN.push([(a[0]+c[0])/2-nx*1.2,(a[1]+c[1])/2-ny*1.2,nx,ny,hh,h+hh+.4,KAN[r()*KAN.length|0],w,.4])}}}
-        SCR.sort((a,b)=>b.sc-a.sc);SCR.length=Math.min(SCR.length,8);
+              SGN.push([(a[0]+c[0])/2-nx*1.2,(a[1]+c[1])/2-ny*1.2,nx,ny,hh,h+hh+.4,KAN[r()*KAN.length|0],w,.4]);if(pendingLot)pendingLot.anchored=true}}
+          /* a landmark model brings its own screens and signs. Until it commits, this shell keeps its procedural screen (outside the top eight,
+             so no other building's screen moves), its signs and its old street glow; the landmark's coloured pool waits for the model */
+          if(lm&&pendingLot){pendingLot.anchored=false;pendingLot.sg=[sg0,SGN.length];pendingLot.fb=[];
+            /* its screens' coloured spill: a pool on the street just out from the face nearest the crossing */
+            let q,qd=1e9;for(let i=0;i<b.p.length;i++){const a=b.p[i],c=b.p[(i+1)%b.p.length],dx=c[0]-a[0],dy=c[1]-a[1],u=cl(((CX[0]-a[0])*dx+(CX[1]-a[1])*dy)/(dx*dx+dy*dy||1)),px=a[0]+dx*u,py=a[1]+dy*u,d=Math.hypot(CX[0]-px,CX[1]-py);if(d<qd){qd=d;q=[px,py]}}
+            const k=Math.min(7,qd*.5)/qd;LMP.push([q[0]+(CX[0]-q[0])*k,q[1]+(CX[1]-q[1])*k,C.lmc[lm],pendingLot])}}
+        if(pendingLot)pendingLot.end=ix.length;
+        SCR.sort((a,b)=>b.sc-a.sc);SCR.length=Math.min(SCR.length,8);for(const s of SCR)if(s.row)s.row.anchored=true;SCR.push(...LSCR);
         const ROADS=D.r.map(x=>({t:x[0],w:x[1]/10,p:dq(x.slice(2))}));
         const onRoad=(x,y,m=1.2)=>ROADS.some(rd=>{if(rd.t>2&&rd.t!==5)return false;for(let i=0;i+1<rd.p.length;i++){const a=rd.p[i],b=rd.p[i+1],dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1,u=cl(((x-a[0])*dx+(y-a[1])*dy)/l2);if(Math.hypot(a[0]+dx*u-x,a[1]+dy*u-y)<rd.w/2+m)return true}return false});
         /* viaducts: the railways over the streets, and the expressway deck; tracks on the ground get ballast and rails */
@@ -8808,7 +8844,7 @@ const Sky=(()=>{
         im(new T.BoxGeometry(1,1.83,.75),vm,VND.length,i=>M4.compose(V3.set(VND[i][0],.92,-VND[i][1]),Q4.setFromAxisAngle(UPV,Math.atan2(VND[i][2],VND[i][3])),V3b.set(1,1,1)));
         if(WR.length){const wg=new T.BufferGeometry();wg.setAttribute("position",new T.Float32BufferAttribute(WR,3));const wm=new T.LineBasicMaterial({color:0x141418});mats.push(wm);gp.add(new T.LineSegments(wg,wm))}
         /* blade signs, lit from inside */
-        if(SGN.length){const sm3=new T.MeshBasicMaterial({color:0xffffff});mats.push(sm3);const sg=new T.InstancedMesh(new T.BoxGeometry(1,1,1),sm3,SGN.length);sg.instanceColor=new T.InstancedBufferAttribute(new Float32Array(SGN.length*3),3);
+        let sgm=null;if(SGN.length){const sm3=new T.MeshBasicMaterial({color:0xffffff});mats.push(sm3);const sg=sgm=new T.InstancedMesh(new T.BoxGeometry(1,1,1),sm3,SGN.length);sg.instanceColor=new T.InstancedBufferAttribute(new Float32Array(SGN.length*3),3);
           SGN.forEach(([x,y,nx,ny,hh,tp,c,fw,fd],i)=>{M4.compose(V3.set(x+nx*.45,tp-hh/2,-y-ny*.45),Q4.setFromAxisAngle(UPV,Math.atan2(nx,-ny)),V3b.set(fw||.32,hh,fd||.95));sg.setMatrixAt(i,M4);sg.instanceColor.array.set(alb(c,.95,fw?1.25:1.7),i*3)});gp.add(sg)}
         /* trees: the mapped ones, and woods and parks filled in */
         const TP=dq(D.t||[]),GR=(D.g||[]).map(g=>({k:g[0],p:dq(g.slice(1))}));for(const [x0,x1,y0,y1,n] of C.trees||[])for(let i=0;i<n;i++)TP.push([L(x0,x1,r()),L(y0,y1,r())]);
@@ -8823,7 +8859,7 @@ const Sky=(()=>{
           const smat=new T.MeshBasicMaterial({map:stx,color:new T.Color(2.1,2.1,2.1)});mats.push(smat);
           SCR.forEach((s,i)=>{const w=Math.min(s.ln*.86,s.h>40?34:22),hh=Math.min(s.h*.5,w*.62),gq=new T.PlaneGeometry(w,hh),pn=i%4,u0=(pn%2)*.5,v0=pn<2?.5:0,uv=gq.attributes.uv;
             for(let k=0;k<uv.count;k++)uv.setXY(k,u0+uv.getX(k)*.5,v0+uv.getY(k)*.5);const m=new T.Mesh(gq,smat),mx=(s.a[0]+s.c[0])/2+s.nx*.3,my=(s.a[1]+s.c[1])/2+s.ny*.3;
-            m.position.set(mx,s.h-hh/2-Math.min(3,s.h*.08),-my);m.rotation.y=Math.atan2(s.nx,-s.ny);gp.add(m);scr.push({mx,my,w,hh,y:m.position.y})})}
+            m.position.set(mx,s.h-hh/2-Math.min(3,s.h*.08),-my);m.rotation.y=Math.atan2(s.nx,-s.ny);gp.add(m);if(s.row?.fb)s.row.fb.push(m);scr.push({mx,my,w,hh,y:m.position.y,row:s.row})})}
         /* the street plan, painted: near (fine) and far, centred on the scene's spot */
         const roadsPaint=(n,ext,fine)=>{const c=document.createElement("canvas");c.width=c.height=n;const x=c.getContext("2d"),k=n/(2*ext),X=v=>(v[0]-CX[0]+ext)*k,Y=v=>(ext-v[1]+CX[1])*k;
           x.fillStyle="#7c7872";x.fillRect(0,0,n,n);
@@ -8849,13 +8885,15 @@ const Sky=(()=>{
           const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;return t};
         const NE=C.NE,FE=C.FE,tN=roadsPaint(C.nN,NE,true),tF=roadsPaint(C.nF,FE,false);
         /* light on the pavement, baked: lamp pools, shop fronts spilling onto the pavement, the glow under each screen and vending machine */
-        const LN=2048,lc=document.createElement("canvas");lc.width=lc.height=LN;const lx=lc.getContext("2d"),lk2=LN/(2*FE),LX=v=>(v-CX[0]+FE)*lk2,LY=v=>(FE-v+CX[1])*lk2;lx.fillStyle="#000";lx.fillRect(0,0,LN,LN);lx.globalCompositeOperation="lighter";
+        const LN=2048,lc=document.createElement("canvas");lc.width=lc.height=LN;const lx=lc.getContext("2d"),lk2=LN/(2*FE),LX=v=>(v-CX[0]+FE)*lk2,LY=v=>(FE-v+CX[1])*lk2;
+        /* repainted when a landmark model commits: its shell's screen glow goes and its own coloured pool comes */
+        const paintLight=()=>{lx.globalCompositeOperation="source-over";lx.fillStyle="#000";lx.fillRect(0,0,LN,LN);lx.globalCompositeOperation="lighter";
         {const oc=document.createElement("canvas");oc.width=oc.height=LN;const ox=oc.getContext("2d");ox.lineCap="round";ox.lineWidth=3.4*lk2;
           for(const [a,c,nx,ny,dc] of LMB){const cc=KAN[(Math.abs(a[0]*7+a[1]*3)|0)%KAN.length];ox.strokeStyle=`rgba(${L(255,cc[0],.15)|0},${L(196,cc[1],.15)|0},${L(140,cc[2],.15)|0},${dc<C.shop*.6?.55:.3})`;
             ox.beginPath();ox.moveTo(LX(a[0]+nx*1.8),LY(a[1]+ny*1.8));ox.lineTo(LX(c[0]+nx*1.8),LY(c[1]+ny*1.8));ox.stroke()}
           lx.filter=`blur(${(2.2*lk2).toFixed(1)}px)`;lx.drawImage(oc,0,0);lx.filter="none"}
         const pool=(x,y,rad,c,a)=>{const g2=lx.createRadialGradient(LX(x),LY(y),0,LX(x),LY(y),rad*lk2);g2.addColorStop(0,`rgba(${c},${a})`);g2.addColorStop(.45,`rgba(${c},${a*.35})`);g2.addColorStop(1,`rgba(${c},0)`);lx.fillStyle=g2;lx.fillRect(LX(x)-rad*lk2,LY(y)-rad*lk2,2*rad*lk2,2*rad*lk2)};
-        for(const [x,y,u] of LP)pool(x,y,u?8:10,u?"200,216,240":"255,214,168",.6);for(const [c,rr,cl,a] of C.pools||[])pool(c[0],c[1],rr,cl,a);for(const s of scr)pool(s.mx,s.my,s.w*.7,"170,150,255",.35);for(const [x,y] of VND)pool(x,y,3.2,"200,220,255",.7);
+        for(const [x,y,u] of LP)pool(x,y,u?8:10,u?"200,216,240":"255,214,168",.6);for(const [c,rr,cl,a] of C.pools||[])pool(c[0],c[1],rr,cl,a);for(const s of scr)if(!s.row?.done)pool(s.mx,s.my,s.w*.7,"170,150,255",.35);for(const [x,y,c,row] of LMP)if(row.done)pool(x,y,15,c,.45);for(const [x,y] of VND)pool(x,y,3.2,"200,220,255",.7)};paintLight();
         const tL=new T.CanvasTexture(lc);
         const gU2={uN:{value:tN},uF:{value:tF},uLM:{value:tL},uMir:{value:null},uMM:{value:new T.Matrix4()},uMO:{value:0},uTime:gU.uTime,uWet:gU.uWet,uNE:{value:NE},uFE:{value:FE},uC:{value:new T.Vector2(CX[0],CX[1])},uLK:{value:1}};
         const gm=new T.MeshStandardMaterial({color:0xffffff,roughness:1,envMapIntensity:.3});gm.onBeforeCompile=sh=>{Object.assign(sh.uniforms,gU2);
@@ -8873,7 +8911,11 @@ const Sky=(()=>{
             fragmentShader:"varying float vA;void main(){gl_FragColor=vec4(vec3(.11,.12,.14)*vA,1.);}"});rain=new T.LineSegments(rg,rmt);rain.frustumCulled=false;gp.add(rain);mats.push(rmt)}
         const mc=new T.PerspectiveCamera();mc.matrixAutoUpdate=false;
         scn.add(gp);gp.visible=false;
-        return {name,C,gp,gnd2,gU2,rU,rain,stx,SA,scr,LP,TOPS,RLS,TKS,ROADS,tN,tF,tL,mc,rt:null,mats,hm,hu,vm,FU2}}
+        /* called by the detail loader in the frame a landmark model replaces its shell */
+        const onCommit=rows=>{let n=0;for(const row of rows){if(!row.lm||row.done)continue;row.done=true;n++;for(const m of row.fb||[])m.visible=false;
+          if(sgm&&row.sg){const z=new T.Matrix4().makeScale(0,0,0);for(let i=row.sg[0];i<row.sg[1];i++)sgm.setMatrixAt(i,z);sgm.instanceMatrix.needsUpdate=true}}
+          if(n){paintLight();tL.needsUpdate=true}};
+        return {name,C,gp,detailRows,onCommit,buildingGeometry:geo,inside:pip,detailCleanup:[],gnd2,gU2,rU,rain,stx,SA,scr,LP,TOPS,RLS,TKS,ROADS,tN,tF,tL,mc,rt:null,mats,hm,hu,vm,FU2}}
       /* the street: painted plan, puddles when wet, baked light, and the city mirrored in it */
       const SHGF=`uniform sampler2D uN,uF,uLM,uMir;uniform float uMO,uTime,uWet,uNE,uFE,uLK;uniform vec2 uC;varying vec3 vGW;varying vec4 vMP;vec3 gA,gE;float gR;${NOISE}
         void sgnd(){vec2 p=vec2(vGW.x,-vGW.z),pc=p-uC;vec3 cf=texture2D(uF,pc/(2.*uFE)+.5).rgb,cn=texture2D(uN,pc/(2.*uNE)+.5).rgb;float nb=1.-smoothstep(uNE*.85,uNE*.97,max(abs(pc.x),abs(pc.y)));vec3 c=mix(cf,cn,nb);
@@ -8907,10 +8949,19 @@ const Sky=(()=>{
         S.gU2.uMM.value.multiplyMatrices(mc.projectionMatrix,mc.matrixWorldInverse);S.gU2.uMO.value=0;
         const hide=[S.gnd2,S.rain,gnd].filter(Boolean),vis=hide.map(o=>o.visible);hide.forEach(o=>o.visible=false);const au=R.shadowMap.autoUpdate;R.shadowMap.autoUpdate=false;
         R.setRenderTarget(S.rt);R.render(scn,mc);R.setRenderTarget(null);R.shadowMap.autoUpdate=au;hide.forEach((o,i)=>o.visible=vis[i]);S.gU2.uMO.value=1}
-      function areaFree(){for(const k of Object.keys(ARS)){const S=ARS[k];try{S.gp.traverse(o=>{if(o.geometry)o.geometry.dispose()});for(const m of S.mats)m.dispose();for(const t of [S.stx,S.tN,S.tF,S.tL])if(t)t.dispose();if(S.rt)S.rt.dispose()}catch(e){}delete ARS[k]}AV=null;AQ=[]}
+      function areaFree(){for(const k of Object.keys(ARS)){const S=ARS[k];S.closed=true;for(const dispose of S.detailCleanup)dispose();try{S.gp.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.geometry)o.geometry.dispose()});for(const m of S.mats)m.dispose();for(const t of [S.stx,S.tN,S.tF,S.tL])if(t)t.dispose();if(S.rt)S.rt.dispose()}catch(e){}delete ARS[k]}AV=null;AQ=[]}
       /* build the places one at a time, a moment apart, so the film keeps playing */
       let AQ=[];function areaQueue(first){AQ=Object.keys(ACFG).filter(k=>!ARS[k]&&k!==first);if(first)areaOne(first);const r0=R,step=()=>{if(!R||R!==r0||!AQ.length)return;areaOne(AQ.shift());setTimeout(step,60)};setTimeout(step,60)}
-      function areaSet(k,o){if(!ARS[k])areaOne(k);AV=ARS[k]||null;shv=AV?(o||{}):null;return !!AV}
+      function areaSet(k,o){if(!ARS[k])areaOne(k);AV=ARS[k]||null;shv=AV?(o||{}):null;
+        if(AV && !AV.detailStarted){
+          const S=AV;S.detailStarted=true;
+          const paths={xing:[XF(0,-16),...LNP],koen:KRP,shib:[[-22,-15],SC0,[22,18]],
+            tower:[[-640,-300],[-330,-150],RFM,[1,1],[-10,-345]]};
+          import("./assets/unmei-buildings/detail.mjs").then(m=>S.closed?null:m.populate(T,S,paths[k],S.inside))
+            .catch(e=>console.warn("Seihantai film: detailed buildings unavailable",e))
+            .finally(()=>{S.detailDone=true});
+        }
+        return !!AV}
       function areaOne(k){if(ARS[k])return;try{ARS[k]=areaBuild(k)}catch(e){console.warn("Seihantai film: streets for "+k+" unavailable",e)}}
       /* ---------- rendering ---------- */
       function resize(force2){const w=cv?cv.width:2,h=cv?cv.height:2;if(!R||(!force2&&w===ww&&h===hh&&comp))return;ww=w;hh=h;R.setSize(w,h,false);
