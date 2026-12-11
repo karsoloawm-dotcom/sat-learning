@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Walk Itomori · Dream Lantern</title>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js"}}</script>
+</head><body>
+<p id="status">Loading Itomori…</p>
+<script type="module">
+const embedded = parent !== window;
+const leave = () => {
+  if (embedded) parent.postMessage('itomori-return', location.origin);
+  else location.assign('../../');
+};
+try {
+  const {open} = await import('./itomori-walk.mjs');
+  open({onClose:leave, closeLabel:embedded ? 'Back to film' : 'Back to site'});
+  document.querySelector('#status').remove();
+} catch {
+  document.querySelector('#status').textContent = 'The town could not load. ';
+  const back = document.createElement('button');
+  back.textContent = embedded ? 'Back to film' : 'Back to site';
+  back.onclick = leave;
+  document.body.append(back);
+}
+</script></body></html>
