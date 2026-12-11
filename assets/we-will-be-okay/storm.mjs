@@ -2,8 +2,8 @@ import * as THREE from './vendor/three.module.min.mjs';
 
 // The storm breaks on the rooftop (3:27.6-3:46.4). A bead hangs under the fence rail with the torii upside down inside
 // it, slips into the musical return, and lands in the puddle that spans two pavers in front of the gate. The ripple
-// bends the gate's reflection, a cloud shadow slides off the tiles toward the camera, and one tilt finds the real gate
-// in sunlight while rain still falls over the next block.
+// bends the gate's reflection, and the clouds part over the roof: the opening tears wide in the puddle's sky and
+// the light shaft lands as one tilt finds the real gate. The rest of the rooftop shots stay closed until 4:44.5.
 const W = 1280;
 const H = 720;
 const TAU = Math.PI * 2;
@@ -28,43 +28,63 @@ function canvas(width, height) {
 
 
 function puddleSurface(mirror) {
+  // The puddle's COLOR_0 alpha fades to 0 at its rim; transparency gives it a soft wet edge.
   return new THREE.ShaderMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
     uniforms: {
       reflection: { value: mirror.texture },
       reflectionMatrix: { value: new THREE.Matrix4() },
       impact: { value: new THREE.Vector3() },
       age: { value: -1 },
-      warmth: { value: 0 },
+      clock: { value: 0 },
     },
     vertexShader: `
       uniform mat4 reflectionMatrix;
       varying vec4 reflected;
       varying vec3 surface;
+      varying float edge;
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.);
         surface = world.xyz;
         reflected = reflectionMatrix * world;
+        #ifdef USE_COLOR_ALPHA
+          edge = color.a;
+        #else
+          edge = 1.;
+        #endif
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: `
       uniform sampler2D reflection;
       uniform vec3 impact;
-      uniform float age, warmth;
+      uniform float age, clock;
       varying vec4 reflected;
       varying vec3 surface;
+      varying float edge;
       void main() {
         vec2 offset = surface.xz - impact.xz;
         float distanceToImpact = length(offset);
         float trailing = .03 + max(age, 0.) * .39 - distanceToImpact;
         float packet = smoothstep(-.031, .0, trailing) * exp(-max(trailing, 0.) * 12.);
         float slope = age > 0. ? cos(trailing * 106.) * packet * exp(-age * 1.2) : 0.;
-        vec2 normal = offset / max(distanceToImpact, .001);
-        vec2 uv = reflected.xy / reflected.w + normal * slope * .038;
+        vec2 bend = offset / max(distanceToImpact, .001) * slope;
+        // Rain rings: one drop per 18 cm cell, each on its own beat.
+        vec2 cell = surface.xz / .18, id = floor(cell);
+        float seed = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453);
+        float phase = fract(clock * .8 + seed);
+        vec2 away = fract(cell) - .5 - (vec2(fract(seed * 7.3), fract(seed * 13.1)) - .5) * .5;
+        float radius = length(away), front = phase * .55 - radius;
+        float ring = cos(front * 70.) * smoothstep(-.05, 0., front) * exp(-max(front, 0.) * 18.) * (1. - phase);
+        bend += away / max(radius, .001) * ring * .3;
+        slope += max(ring, 0.) * .1;
+        vec2 uv = reflected.xy / reflected.w + bend * .038;
         vec3 picture = texture2D(reflection, clamp(uv, .002, .998)).rgb;
-        vec3 tint = mix(vec3(.70,.81,.91), vec3(1.05,.96,.78), warmth);
-        vec3 water = picture * tint * .78 + vec3(.025,.034,.046);
+        // A deep, cool mirror of the storm sky; darker toward the soaked rim.
+        vec3 water = picture * vec3(.62,.72,.84) * mix(.32, .2, 1. - edge) + vec3(.012,.018,.026);
         water += max(slope, 0.) * vec3(.38,.51,.56);
-        gl_FragColor = vec4(water, 1.);
+        gl_FragColor = vec4(water, smoothstep(.0, .9, edge));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -74,6 +94,7 @@ function puddleSurface(mirror) {
 export function createStorm(renderer) {
   const camera = new THREE.PerspectiveCamera(46, W / H, .03, 2400);
   const mirror = new THREE.WebGLRenderTarget(16, 16);
+  const scratch = new THREE.WebGLRenderTarget(1, 1);
   const mirrorCamera = new THREE.PerspectiveCamera();
   const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0));
   const bias = new THREE.Matrix4().set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1);
@@ -146,8 +167,11 @@ export function createStorm(renderer) {
     const target = renderer.getRenderTarget();
     const planes = renderer.clippingPlanes;
     const visible = puddle.visible;
-    const updateShadows = renderer.shadowMap.needsUpdate;
     const visiblePlants = plants.filter(mesh => mesh.visible);
+    // Refresh the shadow map with every caster present before the mirror hides the plants, so a
+    // seek never reflects the previous shot's shadows (the outer pass then reuses this map).
+    renderer.setRenderTarget(scratch);
+    renderer.render(scene, camera);
     try {
       clip.constant = -(height + .003);
       puddle.visible = false;
@@ -161,7 +185,6 @@ export function createStorm(renderer) {
       renderer.clippingPlanes = planes;
       puddle.visible = visible;
       for (const mesh of visiblePlants) mesh.visible = true;
-      renderer.shadowMap.needsUpdate = updateShadows;
     }
   }
 
@@ -180,10 +203,10 @@ export function createStorm(renderer) {
     pen.stroke();
   }
 
-  function vignette(pen, warmth) {
+  function vignette(pen) {
     const edge = pen.createRadialGradient(650, 330, 250, 640, 360, 780);
     edge.addColorStop(0, '#0b1d3100');
-    edge.addColorStop(1, warmth > .5 ? '#2a344638' : '#0c1a3366');
+    edge.addColorStop(1, '#0c1a3366');
     pen.fillStyle = edge;
     pen.fillRect(0, 0, W, H);
   }
@@ -267,6 +290,8 @@ export function createStorm(renderer) {
     lensPen.drawImage(source, (source.width - side) / 2, (source.height - side) / 2, side, side, 0, 0, 256, 256);
     look(lensPosition.add(new THREE.Vector3(-.14, .06, .30)), crest, 47);
     renderer.render(scene, camera);
+    // Blur fades the edges to transparent; a sharp pass underneath keeps the previous frame from showing.
+    softPen.drawImage(source, -12, -8, 664, 376);
     softPen.filter = 'blur(5px)';
     softPen.drawImage(source, -12, -8, 664, 376);
     softPen.filter = 'none';
@@ -301,10 +326,10 @@ export function createStorm(renderer) {
       pen.fill();
     }
     drawBead(pen, x, y, r, stretch, sharp);
-    vignette(pen, 0);
+    vignette(pen);
   }
 
-  function drawPuddleShot(pen, scene, { puddle, impact, low, reveal, crest, plants, plantMaterials, clearance }, t, s, reduced) {
+  function drawPuddleShot(pen, scene, { puddle, impact, low, reveal, crest, plants, plantMaterials, clearance }, t, reduced) {
     const settle = smooth(LAND, 212.4, t);
     const tilt = smoother(214.2, 220.6, t);
     const position = low.clone().add(new THREE.Vector3(0, .025 * settle, 0)).lerp(reveal, tilt);
@@ -314,7 +339,7 @@ export function createStorm(renderer) {
 
     wet.uniforms.impact.value.copy(impact);
     wet.uniforms.age.value = reduced ? -1 : t - LAND;
-    wet.uniforms.warmth.value = s;
+    wet.uniforms.clock.value = reduced ? 0 : t;
     const surface = puddle.material;
     const localClipping = renderer.localClippingEnabled;
     const plantClipping = plantMaterials.map(material => [material, material.clippingPlanes, material.clipIntersection]);
@@ -367,32 +392,26 @@ export function createStorm(renderer) {
         pen.fill();
       }
     }
-    streaksOver(pen, t, 1 - smooth(213, 215.4, t));
-    // Daylight wash once the sun is through.
-    if (s > 0) {
-      const wash = pen.createRadialGradient(330, 110, 0, 330, 110, 700);
-      wash.addColorStop(0, `rgba(255,233,191,${.45 * s})`);
-      wash.addColorStop(.42, `rgba(255,234,197,${.17 * s})`);
-      wash.addColorStop(1, 'rgba(197,213,229,0)');
-      pen.fillStyle = wash;
-      pen.fillRect(0, 0, W, H);
-    }
-    vignette(pen, s);
+    streaksOver(pen, t, 1 - .55 * smooth(213.4, 215.6, t));
+    vignette(pen);
   }
 
   return {
     draw(pen, frame, scene, roof) {
       const stage = layout(roof);
       const t = frame.time;
-      const sunbreak = smooth(212.2, 216.4, t);
-      roof.update(frame.reduced ? 0 : frame.local, 1 - sunbreak);
+      // After the return the clouds part (3:31.5-3:35.2), then the shaft lands as the rain eases.
+      roof.handles.opening.value = smoother(211.55, 215.2, t);
+      const clearing = smooth(213.4, 215.6, t);
+      roof.update(frame.reduced ? 0 : frame.local, 1 - .8 * clearing);
       if (t < CUT) drawBeadShot(pen, scene, stage, t);
-      else drawPuddleShot(pen, scene, stage, t, sunbreak, frame.reduced);
+      else drawPuddleShot(pen, scene, stage, t, frame.reduced);
       return true;
     },
     dispose() {
       wet.dispose();
       mirror.dispose();
+      scratch.dispose();
     },
   };
 

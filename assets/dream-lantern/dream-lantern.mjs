@@ -78,14 +78,21 @@ async function boot(s) {
   <span class="dl-st" aria-live="polite" style="text-shadow:0 1px 3px #000"></span>
  </div>
  <button class="dl-go" type="button" hidden style="pointer-events:auto;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:1px solid #fff6;background:#000a;color:#fff;border-radius:999px;padding:14px 22px;font:600 16px ${SANS};cursor:pointer"></button>
+ <button class="dl-walk" type="button" hidden style="pointer-events:auto;position:absolute;top:14px;right:64px;height:40px;padding:0 14px;border:1px solid #fff6;border-radius:22px;background:#173238e6;color:#fff;font:600 13px ${SANS};cursor:pointer">${L(["Walk Itomori · 3D", "Dạo quanh Itomori · 3D", "糸守を歩く · 3D"])}</button>
 </div>`;
   document.body.appendChild(el);
   s.el = el;
   const $ = q => el.querySelector(q), cvB = document.createElement("canvas"), cv3 = $(".dl-3d"), cv2 = $(".dl-2d"), bg = cvB.getContext("2d"), g = cv2.getContext("2d");
   $(".dl-x").setAttribute("aria-label", L(["Close", "Đóng", "閉じる"]));
   $(".dl-x").onclick = () => stop();
-  const st = $(".dl-st"), go = $(".dl-go");
-  const onKey = e => { if (e.key === "Escape") { e.preventDefault(); stop() } };
+  const st = $(".dl-st"), go = $(".dl-go"), walkButton = $(".dl-walk");
+  let walkFrame = null, restoreFilm = null;
+  const onKey = e => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    if (walkFrame) returnFromWalk();
+    else stop();
+  };
   addEventListener("keydown", onKey, true);
   s.off = [() => removeEventListener("keydown", onKey, true), () => TR.clear()];
   requestAnimationFrame(() => { el.style.opacity = "1" });
@@ -111,6 +118,24 @@ async function boot(s) {
     if (on && !clk.paused) { clk.heldAt = now(); clk.held = clk.paused = true }
     else if (!on && clk.paused) { clk.paused = clk.held = false; clk.t0 = performance.now() / 1000 - clk.heldAt }
   };
+  function returnFromWalk() {
+    walkFrame.remove();
+    walkFrame = null;
+    restoreFilm();
+    restoreFilm = null;
+    walkButton.focus();
+  }
+  const onWalkMessage = event => {
+    if (walkFrame && event.source === walkFrame.contentWindow && event.origin === location.origin && event.data === "itomori-return") {
+      returnFromWalk();
+    }
+  };
+  addEventListener("message", onWalkMessage);
+  s.off.push(() => {
+    removeEventListener("message", onWalkMessage);
+    walkFrame?.remove();
+  });
+
   const ES = typeof EggSound !== "undefined" ? EggSound : null;
   const mine = () => { try { const sl = ES && ES.eggSlot(); return !!sl && sl.indexOf("egg_dreamlantern") === 0 } catch (e) { return false } };
   function useShared(a) { /* the Sounds panel's element: read it, never tear it down (EggSound owns it) */
@@ -246,6 +271,38 @@ async function boot(s) {
   }
   clk.held = false; clk.t0 = performance.now() / 1000;
 
+  walkButton.onclick = () => {
+    const audio = clk.audio;
+    const wasPlaying = audio ? !audio.paused : !clk.held;
+    s.pause(true);
+    const layers = [...el.children].map(child => [child, child.inert, child.style.visibility]);
+    for (const [child] of layers) {
+      child.inert = true;
+      child.style.visibility = "hidden";
+    }
+    restoreFilm = () => {
+      for (const [child, wasInert, visibility] of layers) {
+        child.inert = wasInert;
+        child.style.visibility = visibility;
+      }
+      if (!wasPlaying) return;
+      if (!audio) { s.pause(false); return; }
+      audio.play().catch(() => {
+        if (s.dead || clk.audio !== audio || walkFrame) return;
+        go.hidden = false;
+        go.textContent = "▶ " + L(["Play", "Phát", "再生"]);
+        go.onclick = () => { audio.play().then(() => { go.hidden = true }).catch(() => {}) };
+      });
+    };
+    walkFrame = document.createElement("iframe");
+    walkFrame.title = L(["Walk Itomori", "Dạo quanh Itomori", "糸守を歩く"]);
+    walkFrame.src = BASE + "walk.html?quality=" + tier;
+    walkFrame.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;background:#aec8d4;z-index:1";
+    el.appendChild(walkFrame);
+    walkFrame.focus();
+  };
+  walkButton.hidden = false;
+
   /* the opening: the site's own Your Name sky (the starry twilight, the comet speeding in), seen through the title shot */
   const skyCv = document.getElementById("sky");
   try { if (typeof Sky !== "undefined" && Sky.yourname) Sky.yourname() } catch (e) { }
@@ -324,7 +381,7 @@ async function boot(s) {
   }
   function frame() {
     raf = requestAnimationFrame(frame);
-    if (s.dead) return;
+    if (s.dead || walkFrame) return;
     const pn = performance.now();
     if (fpsCap < 999 && pn - lastF < 1000 / fpsCap - 2) return;
     const dt = Math.min(.1, (pn - (lastF || pn)) / 1000); lastF = pn;

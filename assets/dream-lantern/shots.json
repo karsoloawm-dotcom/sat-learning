@@ -751,9 +751,10 @@
 "tin": "cut",
 "layer": "mix",
 "sym": "gate",
-"note": "Low wide on a vermilion torii among cedars; the sun warms and flares (2D leak).",
+"note": "Glide toward the upper vermilion torii overlooking the lantern-lit festival terrace.",
 "mod": "lake",
 "key": "torii",
+"var": "festival",
 "t1": 90.127
 },
 {
@@ -985,7 +986,7 @@
 "tin": "cut",
 "layer": "3D",
 "sym": "mirror lake",
-"note": "Pull out over a round blue lake at night, ringed by tiny lights.",
+"note": "Pull out over the crater lake as the shoreline lights fade out by district.",
 "mod": "lake",
 "key": "crater",
 "var": "night",

@@ -76,7 +76,7 @@ SHOTS = [
     # ---- turnaround 84.73-90.13: navy steel, forest green, vermilion gate, warm flare.
     (84.734, "rooms.mirror", "flash", "mix", "mirror", "Bright transient: a hand mirror on the tatami; dawn inside the mirror, night in the room."),
     (85.408, "city.elevated", "cut", "3D", "distance", "Upward along a curving elevated road, cyan and amber light trails."),
-    (87.43, "lake.torii", "cut", "mix", "gate", "Low wide on a vermilion torii among cedars; the sun warms and flares (2D leak)."),
+    (87.43, "lake.torii:festival", "cut", "mix", "gate", "Glide toward the upper vermilion torii overlooking the lantern-lit festival terrace."),
     # ---- final chorus 90.13-114.40: lavender and scarlet, gold and pink dusk, orange fire, blue-black crater.
     (90.127, "city.lookout", "flash", "mix", "mirror", "Climax: the bright city upside down in a rain puddle on a lookout, a lantern's reflection drifting through; tilt up into the real city as the camera surges forward."),
     (93.498, "cord.drift", "cord", "mix", "cord", "Red and blue strands drift in lavender-white space, mint flecks."),
@@ -95,7 +95,7 @@ SHOTS = [
     (103.273, "shadows.whip", "cut", "2D", "shadows", "Whip pan: wind ribbons and speed lines in purple and orange."),
     (103.947, "shadows.whip:reverse", "cut", "2D", "shadows", "Reverse whip."),
     (104.621, "sky.impact", "flash", "mix", "comet", "Fence and pylons in silhouette; the comet fragment's orange fire blooms against deep navy."),
-    (105.97, "lake.crater:night", "cut", "3D", "mirror lake", "Pull out over a round blue lake at night, ringed by tiny lights."),
+    (105.97, "lake.crater:night", "cut", "3D", "mirror lake", "Pull out over the crater lake as the shoreline lights fade out by district."),
     (107.992, "lake.mirror", "dissolve", "3D", "lantern", "Dissolve: the mirror-still lake, one lantern and its reflection; push toward the reflection."),
     (109.34, "pages.sketches", "cut", "2D", "memory", "Burst. Sunlight sweeps pale sketches pinned to a wall; they fade blank."),
     (109.677, "pages.chalk:write", "cut", "2D", "memory", "Chalk writes, half a word."),

@@ -13,8 +13,8 @@ export async function create({ THREE, scene, camera, back2d, kit, tier, jsm, bas
   const propMat = kit.toon({ vertexColors: true, soft: .2, rimK: .5, side: THREE.DoubleSide });
   /* lake.glb has no normals: smooth ones for the hills, faceted ones for the torii and stone lanterns */
   try {
-    const { GLTFLoader } = await import(jsm + "loaders/GLTFLoader.js");
-    const gl = await new GLTFLoader().loadAsync(base + "lake.glb");
+    const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import(jsm + "loaders/GLTFLoader.js"), import(jsm + "libs/meshopt_decoder.module.js")]);
+    const gl = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(base + "lake.glb");
     const by = n => gl.scene.getObjectByName(n), prep = (o, flat) => o.traverse(m => { if (!m.isMesh) return; if (flat) m.geometry = own(m.geometry.toNonIndexed()); m.geometry.computeVertexNormals(); own(m.geometry); m.material = flat ? propMat : terrMat });
     const terr = by("terrain"), torii = by("torii"), toro = by("toro");
     if (terr) { prep(terr, false); terr.scale.set(1.15, .48, 1.15); world.add(terr) }
