@@ -72,3 +72,19 @@ await populate({...T,InstancedMesh:CountedBatch}, {name:'xing',
 assert.equal(instances,55);
 assert.deepEqual([...geometry.index.array.slice(0,geometry.count)],[165,166,167,168,169,170]);
 console.log('Partial budget selection kept its shell.');
+
+// A landmark's own screens, signs and street glow may only swap when its model commits:
+// a failed download keeps the shell and reports nothing, a load hides it and reports the row.
+for (failedFile of ['15-station-front-screens.glb', undefined]) {
+  const committed = [];
+  const landmark = { p:[[-9,-9],[9,-9],[9,9],[-9,9]], center:[0,0], area:324, h:35,
+    seed:.7, start:0, end:6, lm:15 };
+  const geometry = {index:{array:Uint16Array.from({length:6},(_,i)=>i)},
+    setDrawRange(start,count){this.count=count;}};
+  await populate(T, {name:'shib', C:{c:[40,0]}, gp:{add(){}}, detailRows:[landmark],
+    buildingGeometry:geometry, ROADS:[], detailCleanup:[], onCommit(rows){committed.push(...rows);}},
+    [[40,0],[41,0]], ()=>true);
+  assert.deepEqual(committed, failedFile ? [] : [landmark]);
+  assert.equal(geometry.count, failedFile ? 6 : 0);
+}
+console.log('Landmark extras swap only with their model.');
