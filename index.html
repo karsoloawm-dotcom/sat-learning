@@ -8734,10 +8734,11 @@ const Sky=(()=>{
         /* buildings: an outline that has parts mapped is drawn by its parts instead */
         const BS=D.b.map(b=>({h:b[0]/10,mh:b[1]/10,c:b[2],m:b[3],pt:b[4]&1,gb:b[4]&2,p:dq(b.slice(5))}));
         const parts=BS.filter(b=>b.pt).map(b=>b.p.reduce((s,v)=>[s[0]+v[0]/b.p.length,s[1]+v[1]/b.p.length],[0,0]));
-        const SCR=[],SGN=[],LMB=[],TOPS=[],VND=[];
-        for(const b of BS){if(!b.pt&&parts.length&&parts.some(c=>pip(c[0],c[1],b.p)))continue;const sd=r(),h=b.h,mh=b.mh;
+        const SCR=[],SGN=[],LMB=[],TOPS=[],VND=[],detailRows=[];let pendingLot=null;
+        for(const b of BS){if(pendingLot){pendingLot.end=ix.length;pendingLot=null}if(!b.pt&&parts.length&&parts.some(c=>pip(c[0],c[1],b.p)))continue;const sd=r(),h=b.h,mh=b.mh;
           let ar=0,x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;b.p.forEach((v,i)=>{const w=b.p[(i+1)%b.p.length];ar+=v[0]*w[1]-w[0]*v[1];x0=Math.min(x0,v[0]);x1=Math.max(x1,v[0]);y0=Math.min(y0,v[1]);y1=Math.max(y1,v[1])});ar/=2;
           const cx=(x0+x1)/2,cy=(y0+y1)/2,dc=Math.hypot(cx-CX[0],cy-CX[1]);
+          if(!b.pt && mh===0){pendingLot={p:b.p,h,center:[cx,cy],seed:sd,area:ar,start:ix.length,end:0};detailRows.push(pendingLot)}
           if(b.gb&&mh<.5){const col=b.c>=0?[b.c>>16&255,b.c>>8&255,b.c&255]:HPAL[(sd*991|0)%HPAL.length];house(b.p,h,{a:alb(col,.45,.7),p:[sd*1e3|0,L(.3,.7,r()),6,2.9],q:[2.4,1]},plain(TILE[(sd*173|0)%TILE.length],.66));
             TOPS.push([cx,h,cy]);continue}
           const st=b.m===1?1:b.m===2?2:b.m>=3?0:h>45?(sd<.7?1:2):h<9?(sd<.5?6:0):sd<.55?0:sd<.8?2:1,col=b.c>=0?[b.c>>16&255,b.c>>8&255,b.c&255]:SPAL[(sd*997|0)%SPAL.length];
@@ -8755,11 +8756,12 @@ const Sky=(()=>{
             for(let i=0;i<n;i++){if(!fc[i]||fc[(i-1+n)%n]&&fc.some(v=>!v))continue;let j=i;while(fc[(j+1)%n]&&(j+1)%n!==i)j++;const a=b.p[i],c=b.p[(j+1)%n],ln=Math.hypot(c[0]-a[0],c[1]-a[1]);if(ln<9)continue;
               const nx=(c[1]-a[1])/ln,ny=-(c[0]-a[0])/ln;let bu=0;for(let q=i;q<=j+1;q++){const v=b.p[q%n];bu=Math.max(bu,(v[0]-a[0])*nx+(v[1]-a[1])*ny)}
               const mx=(a[0]+c[0])/2,my=(a[1]+c[1])/2,dd=Math.hypot(CX[0]-mx,CX[1]-my),sc=ln*h/dd;if(!best||sc>best.sc)best={a:[a[0]+nx*bu,a[1]+ny*bu],c:[c[0]+nx*bu,c[1]+ny*bu],ln,nx,ny,sc}}
-            if(best)SCR.push(Object.assign(best,{h,dc}))}
+            if(best)SCR.push(Object.assign(best,{h,dc,row:pendingLot}))}
           if(C.bill&&dc<220&&h>12&&h<70&&ar>120&&!b.pt&&r()<.45){let bi=0,bl=0;for(let i=0;i<b.p.length;i++){const a=b.p[i],c=b.p[(i+1)%b.p.length],ln=Math.hypot(c[0]-a[0],c[1]-a[1]),f=((c[1]-a[1])*(CX[0]-a[0])-(c[0]-a[0])*(CX[1]-a[1]))/ln;if(ln*Math.max(.2,f/dc)>bl){bl=ln*Math.max(.2,f/dc);bi=i}}
             const a=b.p[bi],c=b.p[(bi+1)%b.p.length],ln=Math.hypot(c[0]-a[0],c[1]-a[1]);if(ln>7){const nx=(c[1]-a[1])/ln,ny=-(c[0]-a[0])/ln,w=Math.min(ln*.7,L(8,16,r())),hh=L(2.6,5,r());
-              SGN.push([(a[0]+c[0])/2-nx*1.2,(a[1]+c[1])/2-ny*1.2,nx,ny,hh,h+hh+.4,KAN[r()*KAN.length|0],w,.4])}}}
-        SCR.sort((a,b)=>b.sc-a.sc);SCR.length=Math.min(SCR.length,8);
+              SGN.push([(a[0]+c[0])/2-nx*1.2,(a[1]+c[1])/2-ny*1.2,nx,ny,hh,h+hh+.4,KAN[r()*KAN.length|0],w,.4]);if(pendingLot)pendingLot.anchored=true}}}
+        if(pendingLot)pendingLot.end=ix.length;
+        SCR.sort((a,b)=>b.sc-a.sc);SCR.length=Math.min(SCR.length,8);for(const s of SCR)if(s.row)s.row.anchored=true;
         const ROADS=D.r.map(x=>({t:x[0],w:x[1]/10,p:dq(x.slice(2))}));
         const onRoad=(x,y,m=1.2)=>ROADS.some(rd=>{if(rd.t>2&&rd.t!==5)return false;for(let i=0;i+1<rd.p.length;i++){const a=rd.p[i],b=rd.p[i+1],dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1,u=cl(((x-a[0])*dx+(y-a[1])*dy)/l2);if(Math.hypot(a[0]+dx*u-x,a[1]+dy*u-y)<rd.w/2+m)return true}return false});
         /* viaducts: the railways over the streets, and the expressway deck; tracks on the ground get ballast and rails */
@@ -8873,7 +8875,7 @@ const Sky=(()=>{
             fragmentShader:"varying float vA;void main(){gl_FragColor=vec4(vec3(.11,.12,.14)*vA,1.);}"});rain=new T.LineSegments(rg,rmt);rain.frustumCulled=false;gp.add(rain);mats.push(rmt)}
         const mc=new T.PerspectiveCamera();mc.matrixAutoUpdate=false;
         scn.add(gp);gp.visible=false;
-        return {name,C,gp,gnd2,gU2,rU,rain,stx,SA,scr,LP,TOPS,RLS,TKS,ROADS,tN,tF,tL,mc,rt:null,mats,hm,hu,vm,FU2}}
+        return {name,C,gp,detailRows,buildingGeometry:geo,inside:pip,detailCleanup:[],gnd2,gU2,rU,rain,stx,SA,scr,LP,TOPS,RLS,TKS,ROADS,tN,tF,tL,mc,rt:null,mats,hm,hu,vm,FU2}}
       /* the street: painted plan, puddles when wet, baked light, and the city mirrored in it */
       const SHGF=`uniform sampler2D uN,uF,uLM,uMir;uniform float uMO,uTime,uWet,uNE,uFE,uLK;uniform vec2 uC;varying vec3 vGW;varying vec4 vMP;vec3 gA,gE;float gR;${NOISE}
         void sgnd(){vec2 p=vec2(vGW.x,-vGW.z),pc=p-uC;vec3 cf=texture2D(uF,pc/(2.*uFE)+.5).rgb,cn=texture2D(uN,pc/(2.*uNE)+.5).rgb;float nb=1.-smoothstep(uNE*.85,uNE*.97,max(abs(pc.x),abs(pc.y)));vec3 c=mix(cf,cn,nb);
@@ -8907,10 +8909,19 @@ const Sky=(()=>{
         S.gU2.uMM.value.multiplyMatrices(mc.projectionMatrix,mc.matrixWorldInverse);S.gU2.uMO.value=0;
         const hide=[S.gnd2,S.rain,gnd].filter(Boolean),vis=hide.map(o=>o.visible);hide.forEach(o=>o.visible=false);const au=R.shadowMap.autoUpdate;R.shadowMap.autoUpdate=false;
         R.setRenderTarget(S.rt);R.render(scn,mc);R.setRenderTarget(null);R.shadowMap.autoUpdate=au;hide.forEach((o,i)=>o.visible=vis[i]);S.gU2.uMO.value=1}
-      function areaFree(){for(const k of Object.keys(ARS)){const S=ARS[k];try{S.gp.traverse(o=>{if(o.geometry)o.geometry.dispose()});for(const m of S.mats)m.dispose();for(const t of [S.stx,S.tN,S.tF,S.tL])if(t)t.dispose();if(S.rt)S.rt.dispose()}catch(e){}delete ARS[k]}AV=null;AQ=[]}
+      function areaFree(){for(const k of Object.keys(ARS)){const S=ARS[k];S.closed=true;for(const dispose of S.detailCleanup)dispose();try{S.gp.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.geometry)o.geometry.dispose()});for(const m of S.mats)m.dispose();for(const t of [S.stx,S.tN,S.tF,S.tL])if(t)t.dispose();if(S.rt)S.rt.dispose()}catch(e){}delete ARS[k]}AV=null;AQ=[]}
       /* build the places one at a time, a moment apart, so the film keeps playing */
       let AQ=[];function areaQueue(first){AQ=Object.keys(ACFG).filter(k=>!ARS[k]&&k!==first);if(first)areaOne(first);const r0=R,step=()=>{if(!R||R!==r0||!AQ.length)return;areaOne(AQ.shift());setTimeout(step,60)};setTimeout(step,60)}
-      function areaSet(k,o){if(!ARS[k])areaOne(k);AV=ARS[k]||null;shv=AV?(o||{}):null;return !!AV}
+      function areaSet(k,o){if(!ARS[k])areaOne(k);AV=ARS[k]||null;shv=AV?(o||{}):null;
+        if(AV && !AV.detailStarted){
+          const S=AV;S.detailStarted=true;
+          const paths={xing:[XF(0,-16),...LNP],koen:KRP,shib:[[-22,-15],SC0,[22,18]],
+            tower:[[-640,-300],[-330,-150],RFM,[1,1],[-10,-345]]};
+          import("./assets/unmei-buildings/detail.mjs").then(m=>S.closed?null:m.populate(T,S,paths[k],S.inside))
+            .catch(e=>console.warn("Seihantai film: detailed buildings unavailable",e))
+            .finally(()=>{S.detailDone=true});
+        }
+        return !!AV}
       function areaOne(k){if(ARS[k])return;try{ARS[k]=areaBuild(k)}catch(e){console.warn("Seihantai film: streets for "+k+" unavailable",e)}}
       /* ---------- rendering ---------- */
       function resize(force2){const w=cv?cv.width:2,h=cv?cv.height:2;if(!R||(!force2&&w===ww&&h===hh&&comp))return;ww=w;hh=h;R.setSize(w,h,false);
