@@ -1,4 +1,7 @@
-﻿// The crater is the common landmark. Its shore, the leaning island pine and the
+﻿import { AERIAL, buildTown } from '../itomori-town.mjs';
+import { addPowerZones, districtPower } from '../itomori-power.mjs';
+
+// The crater is the common landmark. Its shore, the leaning island pine and the
 // lantern paper recur at different scales over the nine cuts.
 const TAU = 2 * Math.PI;
 const clamp = x => Math.max(0, Math.min(1, x));
@@ -152,9 +155,10 @@ const MOODS = {
   tree: { sky:['#689caa','#88b7c0','#bcd5cf','#dbe4d8'], fog:'#accbc8', water:'#5e9497', sun:'#e7fae4', glow:.11, stars:0, ridge:'#80a5a3' },
   drift: { sky:['#78a2b1','#9bbfc4','#c6d7cf','#d8e1d5'], fog:'#b4ccca', water:'#639295', sun:'#fff0d7', glow:.09, stars:0, ridge:'#8aa6a0' },
   rim: { sky:['#202447','#505583','#938bac','#eed0bb'], fog:'#9998b3', water:'#4d597f', sun:'#ffdcbd', glow:.15, stars:.12, ridge:'#858197' },
-  night: { sky:['#070f26','#142344','#2d4366','#7385a2'], fog:'#384c68', water:'#24496a', sun:'#a0c9ff', glow:.12, stars:.75, ridge:'#3f5871' },
+  night: { sky:['#081934','#183454','#365a7c','#6685a3'], fog:'#202e44', water:'#294a71', sun:'#a0c9ff', glow:.10, stars:.75, ridge:'#4d5c77' },
+  festival: { sky:['#0a1931','#203c5a','#3e6277','#6c8394'], fog:'#384658', water:'#304c65', sun:'#c0d7f0', glow:.14, stars:.42, ridge:'#a4b4bb' },
   mirror: { sky:['#1a2549','#464776','#a28aa1','#d7a8a0'], fog:'#8f839e', water:'#464663', sun:'#f9c6b3', glow:.10, stars:.21, ridge:'#827d95' },
-  day: { sky:['#5c97b6','#95bdc9','#dbe2c9','#e6dfc0'], fog:'#b8c6b6', water:'#428b87', sun:'#fff4bd', glow:.19, stars:0, ridge:'#e0f4d8' }
+  day: { sky:['#4178ac','#92b6d4','#d0dcea','#fbdec3'], fog:'#7e9cad', water:'#304d61', sun:'#fff4bd', glow:.19, stars:0, ridge:'#e0f4d8' }
 };
 const WATER_V = `
 varying vec3 vWorld;
@@ -168,13 +172,17 @@ const WATER_F = `
 uniform sampler2D uReflection,uSky;
 uniform vec3 uWater,uSun,uLight,uLantern;
 uniform vec2 uRippleCenter;
-uniform float uTime,uMotion,uPulse,uRing,uSunPower,uHero;
+uniform float uTime,uMotion,uPulse,uRing,uSunPower,uHero,uLive,uDay,uNight;
 varying vec3 vWorld;
 varying vec4 vClip;
+float waterHash(vec2 p){
+  return fract(sin(dot(p,vec2(121.3,37.7)))*43758.545);
+}
 float noise2(vec2 p){
-  vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-  vec4 h=fract(sin(dot(i,vec2(121.3,37.7))+vec4(0.,121.3,37.7,159.))*43758.545);
-  return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+  vec2 i=floor(p), f=fract(p);
+  f=f*f*(3.-2.*f);
+  return mix(mix(waterHash(i),waterHash(i+vec2(1.,0.)),f.x),
+             mix(waterHash(i+vec2(0.,1.)),waterHash(i+vec2(1.,1.)),f.x),f.y);
 }
 void main(){
   vec2 p=vWorld.xz;
@@ -190,9 +198,11 @@ void main(){
   float ring=exp(-crest*crest)*exp(-max(uRing,0.)*1.85)*step(0.,uRing);
   off.y+=ring*.006;
   vec3 refl;
-#ifdef LIVE_MIRROR
-  refl=texture2D(uReflection,clamp(uv+off,.001,.999)).rgb;
-#else
+  if(uNight>.5){
+    refl=vec3(.022,.096,.165);
+  } else if(uLive>.5){
+    refl=texture2D(uReflection,clamp(uv+off,.001,.999)).rgb;
+} else {
   vec3 reflected=reflect(ray,normalize(vec3(ink*.07,1.,wave*.016*uMotion)));
   refl=texture2D(uSky,vec2(.5,1.-pow(max(reflected.y,0.),.6))).rgb;
   float hills=.042+.021*sin(reflected.x*29.)+.013*sin(reflected.x*63.+reflected.z*8.);
@@ -201,26 +211,34 @@ void main(){
   vec3 gap=vWorld+max(dist,0.)*reflected-uLantern;
   float body=length(gap/vec3(.34,.49,.34));
   refl+=vec3(1.35,.58,.15)*uHero*step(0.,dist)*(1.-smoothstep(.80,1.04,body)+.20*exp(-body*body*.65));
-#endif
+}
   float grazing=pow(1.-max(-ray.y,0.),2.);
   vec3 color=mix(uWater,refl,.32+.55*grazing);
+  // Broad moonlit cloud bands read across the basin during the aerial cut.
+  float cloudBands=noise2(p*vec2(.045,.072)+vec2(uTime*.015,0.));
+  color+=uNight*vec3(.025,.070,.091)*smoothstep(.18,.88,cloudBands);
   vec3 halfVec=normalize(uLight-ray);
   float glint=pow(max(dot(halfVec,normalize(vec3(ink*.072,1.,wave*.043*uMotion))),0.),340.);
   color+=uSun*uSunPower*glint*(.35+brush*.9);
+  // Long, broken glints where the wind-ruffled surface catches the low sun.
+  float alignment=dot(normalize(ray.xz),normalize(uLight.xz));
+  float path=smoothstep(.91,.995,alignment)*smoothstep(.06,.27,-ray.y);
+  float ripple=noise2(vec2(p.x*3.7+p.y*.7,p.y*11.)+vec2(.19,-.36)*uTime);
+  color+=uDay*path*vec3(1.,.78,.53)*(.34+.53*smoothstep(.77,.95,ripple));
   float fleck=smoothstep(.65,.92,brush)*smoothstep(.5,.96,wave)*att;
   color+=(uWater+.12)*fleck*(.35+uPulse*.12)*uMotion;
   color+=vec3(.35,.30,.24)*ring*.54;
   gl_FragColor=vec4(color,1.);
 }`;
-function lakeSurface(THREE, tier) {
-  const target=tier==='saver'?null:new THREE.WebGLRenderTarget(1,1,{ type:THREE.HalfFloatType });
+function lakeSurface(THREE) {
+  const target=new THREE.WebGLRenderTarget(1,1,{ type:THREE.HalfFloatType });
   const uniforms = {
-    uReflection:{value:target?.texture || null},uSky:{value:null},uWater:{value:new THREE.Color()},
+    uLive:{value:0},uDay:{value:0},uNight:{value:0},uReflection:{value:target.texture},uSky:{value:null},uWater:{value:new THREE.Color()},
     uSun:{value:new THREE.Color()},uLight:{value:new THREE.Vector3()},uRippleCenter:{value:new THREE.Vector2()},
     uTime:{value:0},uMotion:{value:1},uPulse:{value:0},uRing:{value:-1},uSunPower:{value:0},
     uLantern:{value:new THREE.Vector3()},uHero:{value:0}
   };
-  const material = new THREE.ShaderMaterial({uniforms, defines:target?{LIVE_MIRROR:1}:{},
+  const material = new THREE.ShaderMaterial({uniforms,
     vertexShader:WATER_V,fragmentShader:WATER_F});
   const mesh=new THREE.Mesh(new THREE.CircleGeometry(44,96).rotateX(-Math.PI/2),material);
   mesh.renderOrder=-5;
@@ -248,7 +266,7 @@ function paintPaper(g,w,h) {
     stroke(g,x,h*.9,x+4,y,1,'#b46d42');stroke(g,x+2,h*.81,x-3,y+2,1.4,'#cb8f54');
   }
 }
-function terrainWash(g,w,h) {
+export function terrainWash(g,w,h) {
   const rng=random(85);
   g.fillStyle='#f0eddf';g.fillRect(0,0,w,h);
   for(let i=0;i<12500;i++){
@@ -256,16 +274,18 @@ function terrainWash(g,w,h) {
     stroke(g,x,y,x+size,y-size*(rng()*.9),.6+rng()*1.6,i%4?'rgba(69,88,74,.22)':'rgba(255,253,213,.63)');
   }
 }
-function tintTopography(THREE, geo) {
+export function tintTopography(THREE, geo) {
   const pos=geo.attributes.position;
   geo.computeVertexNormals();
   const norm=geo.attributes.normal, colors=new Float32Array(pos.count*3), uv=new Float32Array(pos.count*2);
-  const low=new THREE.Color('#809d4f'), woods=new THREE.Color('#3f7252'), crag=new THREE.Color('#b3afa1'), color=new THREE.Color();
+  const low=new THREE.Color('#83925e'), woods=new THREE.Color('#345644'), crag=new THREE.Color('#a89987'), color=new THREE.Color();
   for(let i=0;i<pos.count;i++){
     const x=pos.getX(i),z=pos.getZ(i),y=pos.getY(i);
     const grove=.52+.22*Math.sin(x*.22+Math.cos(z*.36))+.25*Math.sin(z*.28+x*.12);
     color.copy(low).lerp(woods,clamp(grove)).lerp(crag,clamp((1-norm.getY(i))*2.8+(y-18)*.035));
-    color.multiplyScalar(.90+.1*Math.sin(x*.85+z*.31));
+    const headland = Math.exp(-(((Math.atan2(-z,x)-2.67)/.58)**2));
+    const bluff = headland * clamp((1-norm.getY(i)) * 2.8) * clamp(1-y/12);
+    color.lerp(crag,bluff).multiplyScalar(.90+.1*Math.sin(x*.85+z*.31));
     color.toArray(colors,i*3);uv.set([(x+131)/262,(z+131)/262],i*2);
     // Lower the outermost edge of the rectangular Blender grid into far fog.
     const boundary=Math.max(Math.abs(x),Math.abs(z));
@@ -291,8 +311,9 @@ function fixedGlow(kit, coords, options) {
   pointPositions(points,coords);return points;
 }
 export async function create({THREE,scene,camera,back2d,ctx2d,renderer,kit,tier,seed,timing,base,jsm}) {
-  const {GLTFLoader}=await import(jsm+'loaders/GLTFLoader.js');
-  const gltf=await new GLTFLoader().loadAsync(base+'lake.glb');
+  const [{GLTFLoader},{MeshoptDecoder}]=await Promise.all([import(jsm+'loaders/GLTFLoader.js'),import(jsm+'libs/meshopt_decoder.module.js')]);
+  // lake.glb is meshopt-compressed (EXT_meshopt_compression).
+  const gltf=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(base+'lake.glb');
   const rng=random(392+(seed||0)), root=new THREE.Group(), world=new THREE.Group(), geos=new Set(), instances=[];
   root.add(world);scene.add(root);
   const geom=g=>(geos.add(g),g);
@@ -319,7 +340,7 @@ export async function create({THREE,scene,camera,back2d,ctx2d,renderer,kit,tier,
     c=mix(c,mix(uCloudInk,uCloudLight,lit),cloud.a*.74);
     gl_FragColor=vec4(c,1.);`);
   const ramps={};for(const [name,m] of Object.entries(MOODS))ramps[name]=kit.ramp(m.sky);
-  const lake=lakeSurface(THREE,tier), water=lake.mesh, wu=lake.uniforms;root.add(water);
+  const lake=lakeSurface(THREE), water=lake.mesh, wu=lake.uniforms;root.add(water);
   const basin=group(world);
   const terrain=gltf.scene.getObjectByName('terrain'), gate=gltf.scene.getObjectByName('torii'), stone=gltf.scene.getObjectByName('toro');
   const oldMaterials=new Set();
@@ -328,6 +349,22 @@ export async function create({THREE,scene,camera,back2d,ctx2d,renderer,kit,tier,
   tintTopography(THREE,terrain.geometry);
   const land=painted({section:'outro',vertexColors:true,lightDir:[-.65,.48,-.51],soft:.23,rimK:.12,ambient:.42},kit.paint(512,512,terrainWash));
   terrain.material=land;basin.add(terrain);
+  const village = gltf.scene.getObjectByName('lakeside');
+  const villagePaint = kit.toon({vertexColors:true, lightDir:[-.65,.62,-.22], shade:'#8ea4ad', light:'#fcf3dc', ambient:.40, rimK:.025});
+  village.material = villagePaint;
+  const groves = gltf.scene.getObjectByName('groves');
+  groves.traverse(tree => {
+    if (tree.isInstancedMesh) {
+      tree.material = villagePaint;
+      instances.push(tree);
+    }
+  });
+  const woodlandFloor = gltf.scene.getObjectByName("woodland_floor");
+  woodlandFloor.material = villagePaint;
+  const fixtureColor = new THREE.Color(2.4, 2.05, 1.7);
+  const newFixtures = new THREE.MeshBasicMaterial({ color: fixtureColor });
+  const town = buildTown(THREE, { terrain, village, groves, material: villagePaint, glow: newFixtures, gate });
+  basin.add(village, groves, woodlandFloor, town.root);
   // Water is the only surface with a specialised shader. Clip the submerged
   // lake floor out of the reflected terrain, including when looking straight down.
   land.uniforms.uReflect={value:0};
@@ -386,18 +423,41 @@ export async function create({THREE,scene,camera,back2d,ctx2d,renderer,kit,tier,
   });
   world.add(ridgeFog);
 
-  const settlements = [], shore = terrain.geometry.attributes.position;
-  // Place windows on the actual terrain so the near rim does not bury them.
-  for (let i = 0; i < shore.count; i++) {
-    const x = shore.getX(i), y = shore.getY(i), z = shore.getZ(i);
-    const radius = Math.hypot(x,z), village = Math.cos(12*Math.atan2(z,x)+radius*.31);
-    if (radius < 37 || radius > 49 || y < .25 || village < -.23) continue;
-    settlements.push([x,y+.27,z]);
-  }
-  const townLights = fixedGlow(kit, settlements, {
-    color:'#ffa65d', color2:'#ffe2b1', size:.67, opacity:.85, intensity:4.6
+  const lightPositions = flat => {
+    const positions = [];
+    for (let i=0; i<flat.length; i+=3) positions.push(flat.slice(i,i+3));
+    return positions;
+  };
+  const powerUniform={value:new THREE.Vector4(1,1,1,1)};
+  const gridGlow=(coords,options)=>{
+    const points=fixedGlow(kit,coords,options);
+    addPowerZones(THREE,points.geometry,coords);
+    points.material.uniforms.uGridPower=powerUniform;
+    points.material.vertexShader='attribute vec4 aPowerZone; uniform vec4 uGridPower;\n'+
+      points.material.vertexShader.replace('gl_PointSize=','vA*=dot(aPowerZone,uGridPower);gl_PointSize=');
+    return points;
+  };
+  const windows = gridGlow([...lightPositions(village.userData.windows).filter((_, i) => i % 7 < 5), ...town.windows], {
+    color:'#ffb775', color2:'#ffe6bb', size:.34, opacity:.73, intensity:4.8, twinkle:0, beat:0
   });
-  world.add(townLights);
+  const lampPositions = [...lightPositions(village.userData.lamps), ...town.lamps];
+  const lamps = gridGlow(lampPositions, {
+    color:'#ffc36d', color2:'#fff0cc', size:.80, opacity:.86, intensity:6.8, twinkle:0, beat:0, seed:17
+  });
+  const streetGlow = gridGlow(lampPositions.map(([x,y,z]) => [x,y-.54,z]), {
+    color:'#ef9d48', color2:'#ffd28a', size:2.25, opacity:.34, intensity:1.55, twinkle:0, beat:0, seed:23
+  });
+  const settlement = gridGlow(town.aerialLights, {
+    color:'#ffcf8c', color2:'#f8e8c6', size:.83, opacity:.91, intensity:6.1, twinkle:0, beat:0, seed:53
+  });
+  const festivalGlow=fixedGlow(kit,town.lamps.filter(([x,y,z])=>x>-34&&x<-26&&y>19&&z<-48), {
+    color:'#ffba6b',color2:'#ffe4ae',size:.29,opacity:.58,intensity:3.6,twinkle:0,beat:0
+  });
+  const emitters = gltf.scene.getObjectByName('town_emitters');
+  const bakedColor=new THREE.Color(2.3,2.1,1.85);
+  emitters.material = new THREE.MeshBasicMaterial({vertexColors:true,color:bakedColor,side:THREE.DoubleSide});
+  const townLights = group(world);
+  townLights.add(streetGlow, windows, lamps, settlement, festivalGlow, emitters);
 
   const forest = kit.paint(1024, 660, paintForest).image;
   const leaves = kit.paint(480, 300, paintLeaves).image;
@@ -419,9 +479,10 @@ export async function create({THREE,scene,camera,back2d,ctx2d,renderer,kit,tier,
     drift:{ from:[-3,1.55,4], travel:[.75,.09,-1.2], aim:[-.30,1.5,-9], fov:39 },
     torii:{ from:[-2.6,1.7,12.7], travel:[1.1,.22,-1.9], aim:[.1,3.06,0], fov:46 },
     rim:{ from:[-51,32,58], travel:[10,-1,-8], aim:[-1,10,-21], fov:48 },
-    night:{ from:[14,62,64], travel:[3,30,27], aim:[0,1.5,-6], fov:49 },
+    night:{ ...AERIAL, travel:[-3,9,7] },
+    festival:{ from:[-24.45,23.25,-45.80], travel:[-.57,-.43,-.70], aim:[-29.77,19.70,-50.21], fov:46 },
     mirror:{ from:[.2,1.66,9.1], travel:[.13,-.52,-4.9], aim:[.35,.30,-4], fov:35 },
-    day:{ from:[-44,83,73], travel:[17,-6,-10], aim:[0,3,-4], fov:52 }
+    day:{ from:[-27.4,11.4,48.8], travel:[.65,-.24,-.55], aim:[-12,-3,-19], fov:48 }
   };
   const fog = new THREE.FogExp2('#a7c2c4', .018);
   scene.fog = fog;
@@ -462,7 +523,8 @@ export async function create({THREE,scene,camera,back2d,ctx2d,renderer,kit,tier,
   }
 
   function reflect(f) {
-    const width = Math.max(1, f.W >> 1), height = Math.max(1, f.H >> 1);
+    const scale = tier === 'saver' ? .25 : .5;
+    const width = Math.max(1, Math.round(f.W*scale)), height = Math.max(1, Math.round(f.H*scale));
     target.setSize(width, height);
     const previous = renderer.getRenderTarget();
     const cubeFace = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
@@ -508,21 +570,33 @@ export async function create({THREE,scene,camera,back2d,ctx2d,renderer,kit,tier,
       shrine.visible = name === 'torii';
       sky.visible = basin.visible = water.visible = !shrine.visible;
       mist.visible = key === 'mist';
-      ridgeFog.visible = name === 'rim' || name === 'night';
+      ridgeFog.visible = name === 'rim';
       island.visible = mist.visible;
       flotilla.visible = name === 'lanterns';
       hero.visible = name === 'mirror' || name === 'drift';
-      townLights.visible = name === 'night';
+      const poweredShot=name === 'night'||name === 'festival';
+      const power=districtPower(name === 'night' ? (u-.36)/.61 : 0);
+      const powerMean=power.reduce((sum,level)=>sum+level,0)/power.length;
+      powerUniform.value.set(...power);
+      townLights.visible=poweredShot&&powerMean>.001;
+      town.lights.visible=poweredShot&&powerMean>.08;
+      newFixtures.color.copy(fixtureColor).multiplyScalar(powerMean);
+      emitters.material.color.copy(bakedColor).multiplyScalar(powerMean);
+      settlement.visible=name === 'night';
+      streetGlow.visible=name !== 'festival';
+      lamps.visible=name !== 'festival';
+      festivalGlow.visible=name === 'festival';
       hero.position.set(name === 'drift' ? 1.12-eased*.92 : .35, .90+.024*Math.sin(f.t*1.3),
         name === 'drift' ? -4.7-travel*3.05 : -4);
       crown.rotation.y = Math.atan2(camera.position.x-island.position.x,camera.position.z-island.position.z);
       fog.color.set(mood.fog);
-      fog.density = mist.visible ? .033 : name === 'day' ? .0026 : .0065;
-      land.uniforms.uColor.value.set(mood.ridge);
+      fog.density = mist.visible ? .033 : name === 'day' ? .0095 : name === 'night' ? .0035 : .0065;
+      villagePaint.uniforms.uColor.value.set(name === 'day' ? '#fff8ed' : mood.ridge);
+      land.uniforms.uColor.value.set(name === 'day' ? '#ecf1d6' : mood.ridge);
       land.uniforms.uLight.value.set(name === 'day' ? '#fff9e4' : mood.fog);
       land.uniforms.uShade.value.set(name === 'day' ? '#a4b6bf' : '#7793b2');
       paper.uniforms.uEmissive.value.setRGB(.34,.11,.018).multiplyScalar(1+.23*f.fastPulse);
-      light.set(name === 'day' ? -.42 : .26, name === 'day' ? .29 : .094,-1).normalize();
+      light.set(name === 'day' ? .66 : .26, name === 'day' ? .27 : .094,-1).normalize();
       skyU.uRamp.value = ramps[name] || ramps.day;
       skyU.uSunDir.value.copy(light);
       skyU.uSunCol.value.set(mood.sun);
@@ -530,7 +604,7 @@ export async function create({THREE,scene,camera,back2d,ctx2d,renderer,kit,tier,
       skyU.uStars.value = mood.stars;
       skyU.uCloudInk.value.set(mood.sky[1]).multiplyScalar(.70);
       skyU.uCloudLight.value.set(mood.sky[2]).multiplyScalar(1.14);
-      kit.tick(f,sky,mist,ridgeFog,lanternGlow,fleetGlow,townLights);
+      kit.tick(f,sky,mist,ridgeFog,lanternGlow,fleetGlow,windows,lamps,streetGlow,settlement,festivalGlow);
       wu.uTime.value = f.t;
       wu.uWater.value.set(mood.water);
       wu.uSky.value = skyU.uRamp.value;
@@ -546,16 +620,19 @@ export async function create({THREE,scene,camera,back2d,ctx2d,renderer,kit,tier,
       const downbeat = name === 'mirror' ? timing.downbeats.find(t => t >= f.shot.t0 && t < f.shot.t1) : undefined;
       wu.uRing.value = downbeat === undefined ? -1 : f.t-downbeat;
 
-      if (target && water.visible) reflect(f);
+      wu.uDay.value = Number(name === 'day');
+      wu.uNight.value = Number(name === 'night');
+      wu.uLive.value = Number(!poweredShot && (tier !== 'saver' || name === 'day' || name === 'rim'));
+      if (wu.uLive.value && water.visible) reflect(f);
       paintAir(f,name,travel);
       subject.copy(hero.position).project(camera);
       const rays = hero.visible ? {rays:.13, rayX:.5+.5*subject.x, rayY:.5+.5*subject.y} : {};
       kit.look({
-        bloom: name === 'day' ? .29 : .41, glow:mist.visible ? .33 : .24,
-        tilt:name === 'day' || name === 'night' ? .13 : .05, focus:.51,
+        bloom: name === 'day' ? .29 : name === 'night' ? .68 : name === 'festival' ? .51 : .41, glow:mist.visible ? .33 : .24,
+        tilt:name === 'day' ? .13 : name === 'night' ? .025 : .05, focus:.51,
         sat: name === 'mist' ? .72 : name === 'day' ? 1.02 : .92,
-        exposure:name === 'day' ? 1.20 : name === 'night' ? 1.03 : 1.09,
-        ...(name === 'day' ? {lift:[.035,.047,.039], gain:[1.04,1.08,1], vignette:.19} : {}),
+        exposure:name === 'day' ? .92 : name === 'night' ? 1.03 : 1.09,
+        ...(name === 'day' ? {lift:[.004,.006,.009], gain:[1.01,1,1.02], vignette:.19} : name === 'night' ? {lift:[.013,.025,.035], gain:[.95,1.06,1.13], vignette:.21, sat:1.07} : {}),
         ...(name === 'torii' ? {leak:.14+.18*f.downPulse,leakX:.66,leakY:.66,rays:.17,rayX:.66,rayY:.66} : rays)
       });
     },
@@ -565,6 +642,9 @@ export async function create({THREE,scene,camera,back2d,ctx2d,renderer,kit,tier,
       scene.fog = null;
       for (const instance of instances) instance.dispose();
       for (const geometry of geos) geometry.dispose();
+      town.dispose();
+      newFixtures.dispose();
+      emitters.material.dispose();
       water.geometry.dispose();
       water.material.dispose();
       target?.dispose();
