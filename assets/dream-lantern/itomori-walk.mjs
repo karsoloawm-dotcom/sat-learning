@@ -1,13 +1,10 @@
-import { AERIAL, BRIDGE, buildTown, LANDMARKS, START } from './itomori-town.mjs';
+import { AERIAL, BRIDGE, buildTown, LANDMARKS, START, WORLD_SCALE, HEIGHT_SCALE } from './itomori-town.mjs';
 import { addPowerZones, districtPower } from './itomori-power.mjs';
 import { tintTopography } from './scenes/lake.mjs';
 
 const BASE=new URL('./',import.meta.url);
 const LOADER='https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
-// One authored shoreline unit now spans four times the uploaded map's 3.25 metres.
-const WORLD_SCALE=13;
 const SUN_DIRECTION=[-.23,.39,-1];
-const HEIGHT_SCALE=5.5; // Keep doorways and street furniture at pedestrian height.
 // Navigation and the minimap use the town's original coordinates.
 const EYE_HEIGHT=1.65/HEIGHT_SCALE;
 const WALK_SPEED=1.65/WORLD_SCALE;
