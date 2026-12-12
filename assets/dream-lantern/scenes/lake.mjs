@@ -172,7 +172,7 @@ const WATER_F = `
 uniform sampler2D uReflection,uSky;
 uniform vec3 uWater,uSun,uLight,uLantern;
 uniform vec2 uRippleCenter;
-uniform float uTime,uMotion,uPulse,uRing,uSunPower,uHero,uLive,uDay,uNight;
+uniform float uTime,uMotion,uPulse,uRing,uSunPower,uHero,uLive,uDay,uNight,uMapScale;
 varying vec3 vWorld;
 varying vec4 vClip;
 float waterHash(vec2 p){
@@ -185,9 +185,9 @@ float noise2(vec2 p){
              mix(waterHash(i+vec2(0.,1.)),waterHash(i+vec2(1.,1.)),f.x),f.y);
 }
 void main(){
-  vec2 p=vWorld.xz;
+  vec2 p=vWorld.xz/uMapScale;
   vec3 eye=vWorld-cameraPosition, ray=normalize(eye);
-  float att=1./(1.+length(eye)*.036);
+  float att=1./(1.+length(eye)*.036/uMapScale);
   float brush=noise2(p*vec2(.78,2.8)+vec2(uTime*.14,0.));
   float wave=sin(p.y*3.+brush*6.+uTime*.32);
   float ink=(brush-.5)*uMotion;
@@ -230,10 +230,10 @@ void main(){
   color+=vec3(.35,.30,.24)*ring*.54;
   gl_FragColor=vec4(color,1.);
 }`;
-function lakeSurface(THREE) {
+export function lakeSurface(THREE, mapScale=1) {
   const target=new THREE.WebGLRenderTarget(1,1,{ type:THREE.HalfFloatType });
   const uniforms = {
-    uLive:{value:0},uDay:{value:0},uNight:{value:0},uReflection:{value:target.texture},uSky:{value:null},uWater:{value:new THREE.Color()},
+    uMapScale:{value:mapScale},uLive:{value:0},uDay:{value:0},uNight:{value:0},uReflection:{value:target.texture},uSky:{value:null},uWater:{value:new THREE.Color()},
     uSun:{value:new THREE.Color()},uLight:{value:new THREE.Vector3()},uRippleCenter:{value:new THREE.Vector2()},
     uTime:{value:0},uMotion:{value:1},uPulse:{value:0},uRing:{value:-1},uSunPower:{value:0},
     uLantern:{value:new THREE.Vector3()},uHero:{value:0}

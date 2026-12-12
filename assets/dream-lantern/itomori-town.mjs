@@ -3,6 +3,9 @@ import { buildClipDetails, DETAIL_PLOTS, FACADE_APPROACH, FESTIVAL_END,
   LOWER_GATE, STAIR_BASE, TERRACE_HOUSE_APPROACH, UPPER_GATE, UTILITY_APPROACH } from './itomori-clip-details.mjs';
 
 // Coordinates are in the lake GLB's XZ plane. Shared by the film and the walk.
+// Metres per authored unit in the walkable version.
+export const WORLD_SCALE = 13;
+export const HEIGHT_SCALE = 5.5;
 export const START = [-32.2, 27.6];
 export const BRIDGE = [23,39.55];
 export const AERIAL = { from:[-14,123,58], aim:[-4,3,5], fov:48 };
